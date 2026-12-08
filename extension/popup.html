@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>ADM</title>
+  <style>
+    body { font-family: "Microsoft YaHei", system-ui, sans-serif; width: 350px; margin: 0; padding: 12px; background: #0f172a; color: #e2e8f0; }
+    h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #334155; }
+    .badge.ws { background: #15803d; }
+    .badge.native { background: #0369a1; }
+    .section { margin-top: 12px; border-top: 1px solid #1e293b; padding-top: 8px; }
+    .item { background: #1e293b; border-radius: 6px; padding: 8px; margin-bottom: 6px; font-size: 12px; }
+    .url { word-break: break-all; color: #94a3b8; font-size: 11px; margin: 4px 0; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+    button:hover { background: #1d4ed8; }
+    .empty { color: #64748b; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h3>
+    <span id="title">ADM 下载器</span>
+    <span id="status" class="badge">未连接</span>
+  </h3>
+  <button id="reconnect">重新连接</button>
+
+  <div class="section">
+    <h3 id="sec-media">嗅探到的流媒体 (HLS / DASH / MP4)</h3>
+    <div id="media"></div>
+  </div>
+
+  <div class="section">
+    <h3 id="sec-tasks">下载任务</h3>
+    <div id="tasks"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

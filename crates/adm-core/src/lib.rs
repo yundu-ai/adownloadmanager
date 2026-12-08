@@ -1,0 +1,19 @@
+pub mod engine;
+pub mod error;
+pub mod probe;
+pub mod proxy;
+pub mod rate_limiter;
+pub mod scheduler;
+pub mod storage;
+mod worker;
+
+pub use engine::{
+    DownloadControl, DownloadEngine, DownloadRequest, DownloadSummary, ProgressEvent,
+    DEFAULT_USER_AGENT,
+};
+pub use error::{format_error_chain, AdmError, Result};
+pub use probe::{probe_url, ProbeInfo};
+pub use proxy::{apply_proxy, normalize_proxy_url, resolve_proxy, ProxyConfig, ResolvedProxy};
+pub use rate_limiter::TokenBucketLimiter;
+pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};
+pub use storage::{checkpoint_path_for, load_checkpoint, DownloadCheckpoint, RandomAccessFile};

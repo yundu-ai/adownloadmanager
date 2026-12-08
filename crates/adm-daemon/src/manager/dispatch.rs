@@ -1,0 +1,145 @@
+use adm_core::ProxyConfig;
+use adm_ipc::{Envelope, MessageBody, PROTOCOL_VERSION};
+use adm_media::RemuxBackend;
+use adm_store::AppSettings;
+use tracing::info;
+
+use super::{infer_name_from_url, DownloadManager};
+
+pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
+    match s.proxy_mode.as_str() {
+        "direct" => ProxyConfig::Direct,
+        "manual" => s
+            .manual_proxy_url()
+            .map(ProxyConfig::Custom)
+            .unwrap_or(ProxyConfig::Direct),
+        _ => ProxyConfig::System,
+    }
+}
+
+impl DownloadManager {
+    pub async fn handle_envelope(&self, env: Envelope) -> Envelope {
+        let reply_seq = self.next_seq();
+        let body = match env.body {
+            MessageBody::Hello {
+                client_version,
+                browser,
+                ..
+            } => {
+                info!(%client_version, %browser, "extension connected");
+                let cfg = self.settings().await;
+                MessageBody::Welcome {
+                    protocol_version: PROTOCOL_VERSION,
+                    daemon_version: env!("CARGO_PKG_VERSION").to_string(),
+                    ws_url: format!("ws://127.0.0.1:{}", self.ws_port),
+                    auth_token: self.auth_token.clone(),
+                    capture_extensions: cfg.capture_extensions,
+                    excluded_domains: cfg.excluded_domains,
+                }
+            }
+            MessageBody::Ping => MessageBody::Pong,
+            MessageBody::OfferDownload {
+                url,
+                final_url,
+                filename,
+                referer,
+                cookies,
+                user_agent,
+                mut headers,
+                ..
+            } => {
+                let target_url = final_url.unwrap_or(url);
+                if let Some(r) = referer {
+                    headers.insert("Referer".into(), r);
+                }
+                if let Some(c) = cookies {
+                    headers.insert("Cookie".into(), c);
+                }
+                if let Some(ua) = user_agent {
+                    headers.insert("User-Agent".into(), ua);
+                }
+                let fname = filename
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| infer_name_from_url(&target_url));
+                let cfg = self.settings().await;
+                let limit = (cfg.global_speed_limit_kbps > 0)
+                    .then_some(cfg.global_speed_limit_kbps * 1024);
+                let task_id = self
+                    .spawn_file_download(
+                        target_url,
+                        fname,
+                        headers,
+                        cfg.default_max_connections,
+                        limit,
+                    )
+                    .await;
+                MessageBody::DownloadDecision {
+                    accepted: true,
+                    task_id: Some(task_id),
+                    reason: None,
+                }
+            }
+            MessageBody::MediaDetected {
+                tab_id,
+                page_url,
+                media_url,
+                media_kind,
+                ..
+            } => {
+                info!(tab_id, %media_kind, %media_url, %page_url, "sniffed media stream reported");
+                MessageBody::Ack {
+                    ok: true,
+                    message: Some("media recorded".into()),
+                }
+            }
+            MessageBody::DownloadMedia {
+                manifest_url,
+                filename,
+                headers,
+            } => {
+                let raw_name = filename.unwrap_or_default();
+                let task_id = self
+                    .spawn_media_download(manifest_url, raw_name, headers, RemuxBackend::Auto)
+                    .await;
+                MessageBody::DownloadDecision {
+                    accepted: true,
+                    task_id: Some(task_id),
+                    reason: None,
+                }
+            }
+            MessageBody::ListTasks => MessageBody::TaskList {
+                tasks: self.list_tasks_snapshot().await,
+            },
+            MessageBody::CancelTask { task_id } => {
+                let ok = self.pause_task(&task_id).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok { "paused".into() } else { "not found".into() }),
+                }
+            }
+            MessageBody::ResumeTask { task_id } => {
+                let ok = self.resume_task(&task_id).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok { "resumed".into() } else { "cannot resume".into() }),
+                }
+            }
+            MessageBody::DeleteTask {
+                task_id,
+                delete_file,
+            } => {
+                let ok = self.delete_task(&task_id, delete_file).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok { "deleted".into() } else { "not found".into() }),
+                }
+            }
+            other => MessageBody::Error {
+                code: "unexpected_message".into(),
+                message: format!("daemon cannot handle client message: {other:?}"),
+            },
+        };
+
+        Envelope::reply(reply_seq, env.seq, body)
+    }
+}

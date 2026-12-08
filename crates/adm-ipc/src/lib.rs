@@ -1,0 +1,13 @@
+pub mod auth;
+pub mod framing;
+pub mod protocol;
+
+pub use auth::{is_trusted_extension_origin, load_or_create_token, token_file_path};
+pub use framing::{
+    read_frame_async, read_frame_sync, write_frame_async, write_frame_sync, FrameError,
+    MAX_NATIVE_MESSAGE_BYTES,
+};
+pub use protocol::{
+    default_capture_extensions, Envelope, MessageBody, SegmentDto, TaskStatusDto, DEFAULT_WS_PORT,
+    NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
+};

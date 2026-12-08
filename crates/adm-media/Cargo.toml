@@ -1,0 +1,19 @@
+[package]
+name = "adm-media"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+adm-core = { path = "../adm-core" }
+tokio.workspace = true
+reqwest.workspace = true
+quick-xml.workspace = true
+aes.workspace = true
+cbc.workspace = true
+bytes.workspace = true
+url.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+hex.workspace = true

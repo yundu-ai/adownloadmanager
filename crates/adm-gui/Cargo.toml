@@ -1,0 +1,15 @@
+[package]
+name = "adm-gui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+adm-core = { path = "../adm-core" }
+adm-daemon = { path = "../adm-daemon" }
+adm-ipc = { path = "../adm-ipc" }
+adm-media = { path = "../adm-media" }
+adm-store = { path = "../adm-store" }
+eframe.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

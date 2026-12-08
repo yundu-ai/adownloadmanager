@@ -1,0 +1,10 @@
+[package]
+name = "adm-native-host"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+adm-ipc = { path = "../adm-ipc" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true

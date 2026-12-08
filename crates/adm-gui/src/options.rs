@@ -1,0 +1,267 @@
+use adm_store::{
+    default_capture_extensions, default_excluded_domains, default_user_agent, AppSettings,
+};
+use eframe::egui;
+
+use crate::i18n::{tr, Language};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OptionsTab {
+    General,
+    FileTypes,
+    Download,
+    Connection,
+    Proxy,
+}
+
+pub struct OptionsDialogState {
+    pub open: bool,
+    pub tab: OptionsTab,
+    pub draft: AppSettings,
+    pub exts_text: String,
+    pub excluded_text: String,
+    pub global_limit_text: String,
+}
+
+impl OptionsDialogState {
+    pub fn from_settings(settings: AppSettings) -> Self {
+        let exts_text = settings
+            .capture_extensions
+            .iter()
+            .map(|s| s.to_ascii_uppercase())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let excluded_text = settings.excluded_domains.join(" ");
+        let global_limit_text = settings.global_speed_limit_kbps.to_string();
+        Self {
+            open: false,
+            tab: OptionsTab::General,
+            draft: settings,
+            exts_text,
+            excluded_text,
+            global_limit_text,
+        }
+    }
+
+    pub fn open_with(&mut self, settings: AppSettings) {
+        *self = Self::from_settings(settings);
+        self.open = true;
+    }
+
+    /// Renders the IDM-style multi-tab Options window. Returns `Some(AppSettings)` when user clicks OK.
+    pub fn show(&mut self, ctx: &egui::Context, lang: Language) -> Option<AppSettings> {
+        if !self.open {
+            return None;
+        }
+        let s = tr(lang);
+        let mut keep_open = true;
+        let mut saved: Option<AppSettings> = None;
+
+        egui::Window::new(s.options_title)
+            .open(&mut keep_open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(540.0)
+            .show(ctx, |ui| {
+                // IDM-style top tab strip
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.tab, OptionsTab::General, s.tab_general);
+                    ui.selectable_value(&mut self.tab, OptionsTab::FileTypes, s.tab_file_types);
+                    ui.selectable_value(&mut self.tab, OptionsTab::Download, s.tab_download);
+                    ui.selectable_value(&mut self.tab, OptionsTab::Connection, s.tab_connection);
+                    ui.selectable_value(&mut self.tab, OptionsTab::Proxy, s.tab_proxy);
+                });
+                ui.separator();
+                ui.add_space(6.0);
+
+                match self.tab {
+                    OptionsTab::General => {
+                        ui.horizontal(|ui| {
+                            ui.label(s.opt_language);
+                            let mut draft_lang = Language::from_code(&self.draft.language);
+                            egui::ComboBox::from_id_salt("opt_lang_combo")
+                                .selected_text(draft_lang.display_name())
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut draft_lang, Language::ZhCn, "简体中文");
+                                    ui.selectable_value(&mut draft_lang, Language::En, "English");
+                                });
+                            self.draft.language = draft_lang.code().to_string();
+                        });
+                        ui.add_space(8.0);
+                        ui.label(s.opt_save_dir);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.draft.download_dir)
+                                .desired_width(500.0),
+                        );
+                    }
+                    OptionsTab::FileTypes => {
+                        ui.label(s.opt_capture_exts);
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.exts_text)
+                                .desired_width(500.0)
+                                .desired_rows(3),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.small(s.opt_space_separated);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button(s.btn_reset_default).clicked() {
+                                    self.exts_text = default_capture_extensions()
+                                        .iter()
+                                        .map(|e| e.to_ascii_uppercase())
+                                        .collect::<Vec<_>>()
+                                        .join(" ");
+                                }
+                            });
+                        });
+                        ui.add_space(8.0);
+                        ui.label(s.opt_excluded_domains);
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.excluded_text)
+                                .desired_width(500.0)
+                                .desired_rows(3),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.small(s.opt_space_separated);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button(s.btn_reset_default).clicked() {
+                                    self.excluded_text = default_excluded_domains().join(" ");
+                                }
+                            });
+                        });
+                    }
+                    OptionsTab::Download => {
+                        ui.label(s.opt_user_agent);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.draft.default_user_agent)
+                                .desired_width(500.0),
+                        );
+                        ui.add_space(4.0);
+                        if ui.button(s.btn_reset_default).clicked() {
+                            self.draft.default_user_agent = default_user_agent();
+                        }
+                    }
+                    OptionsTab::Connection => {
+                        ui.horizontal(|ui| {
+                            ui.label(s.opt_default_conns);
+                            egui::ComboBox::from_id_salt("opt_conns_combo")
+                                .selected_text(self.draft.default_max_connections.to_string())
+                                .show_ui(ui, |ui| {
+                                    for n in [1usize, 2, 4, 8, 16, 24, 32] {
+                                        ui.selectable_value(
+                                            &mut self.draft.default_max_connections,
+                                            n,
+                                            n.to_string(),
+                                        );
+                                    }
+                                });
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.label(s.opt_global_limit);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.global_limit_text)
+                                    .desired_width(90.0),
+                            );
+                        });
+                    }
+                    OptionsTab::Proxy => {
+                        ui.radio_value(
+                            &mut self.draft.proxy_mode,
+                            "direct".to_string(),
+                            s.opt_proxy_direct,
+                        );
+                        ui.radio_value(
+                            &mut self.draft.proxy_mode,
+                            "system".to_string(),
+                            s.opt_proxy_system,
+                        );
+                        ui.radio_value(
+                            &mut self.draft.proxy_mode,
+                            "manual".to_string(),
+                            s.opt_proxy_manual,
+                        );
+
+                        ui.add_space(6.0);
+                        ui.add_enabled_ui(self.draft.proxy_mode == "manual", |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(s.opt_proxy_scheme);
+                                egui::ComboBox::from_id_salt("opt_proxy_scheme")
+                                    .selected_text(&self.draft.proxy_scheme)
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            &mut self.draft.proxy_scheme,
+                                            "http".into(),
+                                            "http",
+                                        );
+                                        ui.selectable_value(
+                                            &mut self.draft.proxy_scheme,
+                                            "https".into(),
+                                            "https",
+                                        );
+                                        ui.selectable_value(
+                                            &mut self.draft.proxy_scheme,
+                                            "socks5h".into(),
+                                            "socks5h",
+                                        );
+                                    });
+                                ui.label(s.opt_proxy_host);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.draft.proxy_host)
+                                        .desired_width(150.0),
+                                );
+                                ui.label(s.opt_proxy_port);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.draft.proxy_port)
+                                        .desired_width(60.0),
+                                );
+                            });
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.label(s.opt_proxy_user);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.draft.proxy_username)
+                                        .desired_width(140.0),
+                                );
+                                ui.label(s.opt_proxy_pass);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.draft.proxy_password)
+                                        .password(true)
+                                        .desired_width(140.0),
+                                );
+                            });
+                        });
+                    }
+                }
+
+                ui.add_space(12.0);
+                ui.separator();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(s.btn_cancel).clicked() {
+                        self.open = false;
+                    }
+                    if ui.button(s.btn_ok).clicked() {
+                        self.draft.capture_extensions = self
+                            .exts_text
+                            .split_whitespace()
+                            .map(|w| w.trim_start_matches('.').to_ascii_lowercase())
+                            .filter(|w| !w.is_empty())
+                            .collect();
+                        self.draft.excluded_domains = self
+                            .excluded_text
+                            .split_whitespace()
+                            .map(String::from)
+                            .collect();
+                        self.draft.global_speed_limit_kbps =
+                            self.global_limit_text.trim().parse().unwrap_or(0);
+                        saved = Some(self.draft.clone());
+                        self.open = false;
+                    }
+                });
+            });
+
+        if !keep_open {
+            self.open = false;
+        }
+        saved
+    }
+}
