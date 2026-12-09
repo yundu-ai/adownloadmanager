@@ -1,23 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dialogs;
 mod fonts;
 mod i18n;
+mod ipc_client;
 mod options;
 mod widgets;
 
-use adm_daemon::{run_pipe_server, run_ws_server, DownloadManager};
-use adm_ipc::{load_or_create_token, TaskStatusDto, DEFAULT_WS_PORT};
-use adm_media::RemuxBackend;
-use adm_store::{default_download_dir, AppSettings, TaskStore};
+use adm_ipc::{load_or_create_token, AppSettings, MessageBody, TaskStatusDto, DEFAULT_WS_PORT};
 use eframe::egui;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::runtime::Runtime;
-use tracing::{error, info};
 
+use dialogs::AddDialogsState;
 use i18n::{tr, translate_category, translate_status, Language};
+use ipc_client::DaemonClient;
 use options::OptionsDialogState;
-use widgets::{draw_segment_visualizer, format_bytes, infer_name};
+use widgets::{draw_segment_visualizer, format_bytes};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SidebarFilter {
@@ -29,92 +28,45 @@ enum SidebarFilter {
 }
 
 struct AdmGuiApp {
-    rt: Arc<Runtime>,
-    manager: DownloadManager,
-    cached_tasks: Arc<Mutex<Vec<TaskStatusDto>>>,
+    _rt: Arc<Runtime>,
+    client: DaemonClient,
     selected_task_id: Option<String>,
     filter: SidebarFilter,
     lang: Language,
     settings: AppSettings,
+    seen_settings_version: u64,
     options_dlg: OptionsDialogState,
-    show_add_url: bool,
-    new_url: String,
-    new_filename: String,
-    new_referer: String,
-    new_connections: usize,
-    new_limit_kbps: String,
-    show_add_media: bool,
-    new_media_url: String,
-    new_media_filename: String,
-    new_media_referer: String,
-    new_media_backend: RemuxBackend,
-    proxy_label: Arc<Mutex<String>>,
-    status_msg: String,
+    add_dialogs: AddDialogsState,
+    status_override: Option<String>,
 }
 
 impl AdmGuiApp {
-    fn new(
-        rt: Arc<Runtime>,
-        manager: DownloadManager,
-        settings: AppSettings,
-        initial_proxy: String,
-    ) -> Self {
-        let cached_tasks = Arc::new(Mutex::new(Vec::new()));
-        let poll_mgr = manager.clone();
-        let poll_cache = cached_tasks.clone();
-        rt.spawn(async move {
-            loop {
-                let list = poll_mgr.list_tasks_snapshot().await;
-                if let Ok(mut g) = poll_cache.lock() {
-                    *g = list;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            }
-        });
-
-        let lang = Language::from_code(&settings.language);
-        let default_conns = settings.default_max_connections;
-        let options_dlg = OptionsDialogState::from_settings(settings.clone());
+    fn new(rt: Arc<Runtime>, client: DaemonClient) -> Self {
+        let initial = AppSettings::default();
+        let lang = Language::from_code(&initial.language);
+        let default_conns = initial.default_max_connections;
+        let options_dlg = OptionsDialogState::from_settings(initial.clone());
 
         Self {
-            rt,
-            manager,
-            cached_tasks,
+            _rt: rt,
+            client,
             selected_task_id: None,
             filter: SidebarFilter::All,
             lang,
-            settings,
+            settings: initial,
+            seen_settings_version: 0,
             options_dlg,
-            show_add_url: false,
-            new_url: String::new(),
-            new_filename: String::new(),
-            new_referer: String::new(),
-            new_connections: default_conns,
-            new_limit_kbps: "0".into(),
-            show_add_media: false,
-            new_media_url: String::new(),
-            new_media_filename: String::new(),
-            new_media_referer: String::new(),
-            new_media_backend: RemuxBackend::Auto,
-            proxy_label: Arc::new(Mutex::new(initial_proxy)),
-            status_msg: format!("WS 127.0.0.1:{DEFAULT_WS_PORT} & Named Pipe"),
+            add_dialogs: AddDialogsState::new(default_conns),
+            status_override: None,
         }
     }
 
     fn apply_new_settings(&mut self, next: AppSettings) {
         self.lang = Language::from_code(&next.language);
-        self.new_connections = next.default_max_connections;
+        self.add_dialogs.new_connections = next.default_max_connections;
         self.settings = next.clone();
-        self.status_msg = tr(self.lang).opt_saved_msg.to_string();
-        let mgr = self.manager.clone();
-        let lbl = self.proxy_label.clone();
-        self.rt.spawn(async move {
-            if let Ok(r) = mgr.apply_settings(next).await {
-                if let Ok(mut g) = lbl.lock() {
-                    *g = format_resolved_proxy(&r);
-                }
-            }
-        });
+        self.status_override = Some(tr(self.lang).opt_saved_msg.to_string());
+        self.client.send(MessageBody::UpdateSettings { settings: next });
     }
 
     fn matches_filter(&self, t: &TaskStatusDto) -> bool {
@@ -135,20 +87,32 @@ impl AdmGuiApp {
 impl eframe::App for AdmGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
-        let s = tr(self.lang);
-        let tasks_all = self.cached_tasks.lock().map(|g| g.clone()).unwrap_or_default();
-        let proxy_text = self.proxy_label.lock().map(|g| g.clone()).unwrap_or_default();
+        let snap = self.client.snapshot();
+        if snap.settings_version != self.seen_settings_version {
+            self.seen_settings_version = snap.settings_version;
+            self.settings = snap.settings.clone();
+            self.lang = Language::from_code(&self.settings.language);
+            self.add_dialogs.new_connections = self.settings.default_max_connections;
+        }
 
-        // Top toolbar (IDM-style)
+        let s = tr(self.lang);
+        let tasks_all = snap.tasks;
+        let proxy_text = snap.resolved_proxy;
+        let status_line = self
+            .status_override
+            .clone()
+            .unwrap_or_else(|| snap.status_msg.clone());
+
+        // Top toolbar
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if ui.button(format!("+ {}", s.btn_new_task)).clicked() {
-                    self.new_connections = self.settings.default_max_connections;
-                    self.show_add_url = true;
+                    self.add_dialogs.new_connections = self.settings.default_max_connections;
+                    self.add_dialogs.show_add_url = true;
                 }
                 if ui.button(s.btn_media_stream).clicked() {
-                    self.show_add_media = true;
+                    self.add_dialogs.show_add_media = true;
                 }
                 ui.separator();
 
@@ -157,32 +121,31 @@ impl eframe::App for AdmGuiApp {
 
                 if ui.add_enabled(has_sel, egui::Button::new(s.btn_resume)).clicked() {
                     if let Some(id) = sel_id.clone() {
-                        let mgr = self.manager.clone();
-                        self.rt.spawn(async move { mgr.resume_task(&id).await; });
+                        self.client.send(MessageBody::ResumeTask { task_id: id });
                     }
                 }
                 if ui.add_enabled(has_sel, egui::Button::new(s.btn_stop)).clicked() {
                     if let Some(id) = sel_id.clone() {
-                        let mgr = self.manager.clone();
-                        self.rt.spawn(async move { mgr.pause_task(&id).await; });
+                        self.client.send(MessageBody::CancelTask { task_id: id });
                     }
                 }
                 if ui.button(s.btn_stop_all).clicked() {
-                    let mgr = self.manager.clone();
-                    self.rt.spawn(async move { mgr.stop_all_tasks().await; });
+                    self.client.send(MessageBody::StopAllTasks);
                 }
                 ui.separator();
 
                 if ui.add_enabled(has_sel, egui::Button::new(s.btn_delete)).clicked() {
                     if let Some(id) = sel_id {
-                        let mgr = self.manager.clone();
-                        self.rt.spawn(async move { mgr.delete_task(&id, false).await; });
+                        self.client.send(MessageBody::DeleteTask {
+                            task_id: id,
+                            delete_file: false,
+                        });
                         self.selected_task_id = None;
                     }
                 }
                 if ui.button(s.btn_delete_all).clicked() {
-                    let mgr = self.manager.clone();
-                    self.rt.spawn(async move { mgr.delete_all_tasks().await; });
+                    self.client
+                        .send(MessageBody::DeleteAllTasks { delete_files: false });
                     self.selected_task_id = None;
                 }
                 ui.separator();
@@ -191,7 +154,6 @@ impl eframe::App for AdmGuiApp {
                     self.options_dlg.open_with(self.settings.clone());
                 }
 
-                // Quick Language Switcher right in the toolbar!
                 let mut picked_lang = self.lang;
                 egui::ComboBox::from_id_salt("toolbar_lang")
                     .width(92.0)
@@ -254,7 +216,7 @@ impl eframe::App for AdmGuiApp {
                 ui.separator();
                 ui.small(format!(
                     "{} | {}: {} | {}: {}",
-                    self.status_msg,
+                    status_line,
                     s.proxy_label,
                     proxy_text,
                     s.save_path_label,
@@ -342,8 +304,15 @@ impl eframe::App for AdmGuiApp {
                             }
                             ui.label(translate_category(self.lang, &t.category));
                             let size_str = match t.total_bytes {
-                                Some(tot) if t.task_kind == "media" && !t.status.starts_with("completed") => {
-                                    format!("{} / ~{}", format_bytes(t.downloaded_bytes), format_bytes(tot))
+                                Some(tot)
+                                    if t.task_kind == "media"
+                                        && !t.status.starts_with("completed") =>
+                                {
+                                    format!(
+                                        "{} / ~{}",
+                                        format_bytes(t.downloaded_bytes),
+                                        format_bytes(tot)
+                                    )
                                 }
                                 Some(tot) => format!(
                                     "{} / {}",
@@ -353,15 +322,28 @@ impl eframe::App for AdmGuiApp {
                                 None => format_bytes(t.downloaded_bytes),
                             };
                             ui.label(size_str);
-                            let frac = if t.task_kind == "media" && !t.segments.is_empty() && !t.status.starts_with("completed") {
-                                let done = t.segments.iter().filter(|sg| sg.state == "completed").count();
+                            let frac = if t.task_kind == "media"
+                                && !t.segments.is_empty()
+                                && !t.status.starts_with("completed")
+                            {
+                                let done = t
+                                    .segments
+                                    .iter()
+                                    .filter(|sg| sg.state == "completed")
+                                    .count();
                                 (done as f32 / t.segments.len() as f32).clamp(0.0, 1.0)
                             } else {
                                 match t.total_bytes {
                                     Some(tot) if tot > 0 => {
                                         (t.downloaded_bytes as f32 / tot as f32).clamp(0.0, 1.0)
                                     }
-                                    _ => if t.status.starts_with("completed") { 1.0 } else { 0.0 },
+                                    _ => {
+                                        if t.status.starts_with("completed") {
+                                            1.0
+                                        } else {
+                                            0.0
+                                        }
+                                    }
                                 }
                             };
                             ui.add(
@@ -382,159 +364,10 @@ impl eframe::App for AdmGuiApp {
             });
         });
 
-        self.show_add_dialogs(ctx);
+        self.add_dialogs.show(ctx, self.lang, &self.client);
         if let Some(updated) = self.options_dlg.show(ctx, self.lang) {
             self.apply_new_settings(updated);
         }
-    }
-}
-
-impl AdmGuiApp {
-    fn show_add_dialogs(&mut self, ctx: &egui::Context) {
-        let s = tr(self.lang);
-
-        if self.show_add_url {
-            let mut open = true;
-            egui::Window::new(s.dlg_add_url_title)
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(s.field_url);
-                    ui.add(egui::TextEdit::singleline(&mut self.new_url).desired_width(430.0));
-                    ui.label(s.field_filename_opt);
-                    ui.add(egui::TextEdit::singleline(&mut self.new_filename).desired_width(430.0));
-                    ui.label(s.field_referer_opt);
-                    ui.add(egui::TextEdit::singleline(&mut self.new_referer).desired_width(430.0));
-                    ui.horizontal(|ui| {
-                        ui.label(s.field_max_conns);
-                        ui.add(egui::Slider::new(&mut self.new_connections, 1..=32));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(s.field_speed_limit);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.new_limit_kbps)
-                                .desired_width(80.0),
-                        );
-                    });
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if ui.button(s.btn_start_download).clicked()
-                            && !self.new_url.trim().is_empty()
-                        {
-                            let url = self.new_url.trim().to_string();
-                            let fname = if self.new_filename.trim().is_empty() {
-                                infer_name(&url)
-                            } else {
-                                self.new_filename.trim().to_string()
-                            };
-                            let mut headers = HashMap::new();
-                            if !self.new_referer.trim().is_empty() {
-                                headers.insert("Referer".into(), self.new_referer.trim().to_string());
-                            }
-                            let conns = self.new_connections;
-                            let limit = self
-                                .new_limit_kbps
-                                .trim()
-                                .parse::<u64>()
-                                .ok()
-                                .filter(|&k| k > 0)
-                                .map(|k| k * 1024);
-                            let mgr = self.manager.clone();
-                            self.rt.spawn(async move {
-                                mgr.spawn_file_download(url, fname, headers, conns, limit).await;
-                            });
-                            self.new_url.clear();
-                            self.new_filename.clear();
-                            self.new_referer.clear();
-                            self.show_add_url = false;
-                        }
-                        if ui.button(s.btn_cancel).clicked() {
-                            self.show_add_url = false;
-                        }
-                    });
-                });
-            if !open {
-                self.show_add_url = false;
-            }
-        }
-
-        if self.show_add_media {
-            let mut open = true;
-            egui::Window::new(s.dlg_add_media_title)
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(s.field_manifest_url);
-                    ui.add(egui::TextEdit::singleline(&mut self.new_media_url).desired_width(430.0));
-                    ui.label(s.field_output_mp4);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.new_media_filename)
-                            .desired_width(430.0),
-                    );
-                    ui.label(s.field_referer_opt);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.new_media_referer)
-                            .desired_width(430.0),
-                    );
-                    ui.horizontal(|ui| {
-                        ui.label(s.field_remux_backend);
-                        ui.selectable_value(
-                            &mut self.new_media_backend,
-                            RemuxBackend::Auto,
-                            s.backend_auto,
-                        );
-                        ui.selectable_value(
-                            &mut self.new_media_backend,
-                            RemuxBackend::NativePureRust,
-                            s.backend_native,
-                        );
-                        ui.selectable_value(
-                            &mut self.new_media_backend,
-                            RemuxBackend::FfmpegCopy,
-                            s.backend_ffmpeg,
-                        );
-                    });
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if ui.button(s.btn_start_media).clicked()
-                            && !self.new_media_url.trim().is_empty()
-                        {
-                            let url = self.new_media_url.trim().to_string();
-                            let fname = self.new_media_filename.trim().to_string();
-                            let mut headers = HashMap::new();
-                            if !self.new_media_referer.trim().is_empty() {
-                                headers.insert(
-                                    "Referer".into(),
-                                    self.new_media_referer.trim().to_string(),
-                                );
-                            }
-                            let backend = self.new_media_backend;
-                            let mgr = self.manager.clone();
-                            self.rt.spawn(async move {
-                                mgr.spawn_media_download(url, fname, headers, backend).await;
-                            });
-                            self.new_media_url.clear();
-                            self.new_media_referer.clear();
-                            self.show_add_media = false;
-                        }
-                        if ui.button(s.btn_cancel).clicked() {
-                            self.show_add_media = false;
-                        }
-                    });
-                });
-            if !open {
-                self.show_add_media = false;
-            }
-        }
-    }
-}
-
-fn format_resolved_proxy(r: &adm_core::ResolvedProxy) -> String {
-    match &r.url {
-        Some(u) => format!("{u} ({})", r.source),
-        None => r.source.to_string(),
     }
 }
 
@@ -554,33 +387,11 @@ fn main() -> eframe::Result<()> {
     );
 
     let token = load_or_create_token().expect("failed to init IPC token");
-    let store = TaskStore::open(&TaskStore::default_db_path()).expect("failed to open SQLite DB");
-    let manager = DownloadManager::new(default_download_dir(), token, DEFAULT_WS_PORT, store)
-        .expect("failed to initialize download manager");
-
-    let (settings, initial_proxy) = rt.block_on(async {
-        let s = manager.settings().await;
-        let p = format_resolved_proxy(&manager.resolved_proxy().await);
-        (s, p)
-    });
-    let lang = Language::from_code(&settings.language);
-
-    let ws_mgr = manager.clone();
-    let pipe_mgr = manager.clone();
-    rt.spawn(async move {
-        if let Err(e) = run_ws_server(DEFAULT_WS_PORT, ws_mgr).await {
-            info!(error = %e, "embedded WS server skipped (another adm-daemon may be running)");
-        }
-    });
-    rt.spawn(async move {
-        if let Err(e) = run_pipe_server(pipe_mgr).await {
-            error!(error = %e, "embedded Named Pipe server exited");
-        }
-    });
+    let client = DaemonClient::connect(&rt, DEFAULT_WS_PORT, token);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(tr(lang).app_title)
+            .with_title(tr(Language::ZhCn).app_title)
             .with_inner_size([1080.0, 680.0]),
         ..Default::default()
     };
@@ -590,7 +401,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             fonts::install_cjk_fonts(&cc.egui_ctx);
-            Ok(Box::new(AdmGuiApp::new(rt, manager, settings, initial_proxy)))
+            Ok(Box::new(AdmGuiApp::new(rt, client)))
         }),
     )
 }

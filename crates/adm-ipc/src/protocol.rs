@@ -1,14 +1,16 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use crate::settings::AppSettings;
+
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_WS_PORT: u16 = 17890;
 pub const NATIVE_HOST_NAME: &str = "com.adm.downloader";
-pub const WINDOWS_PIPE_NAME: &str = r"\\.\pipe\adm-ipc-v1";
+pub const WINDOWS_PIPE_NAME: &str = adm_platform::paths::WINDOWS_PIPE_NAME;
 
 /// Canonical message envelope shared across BOTH channels:
 /// 1. Primary low-latency channel: Local WebSocket (`ws://127.0.0.1:17890`)
-/// 2. Fallback / auto-launch channel: Chrome Native Messaging (`stdio`) -> Named Pipe -> `adm-daemon`
+/// 2. Fallback / auto-launch channel: Chrome/Firefox Native Messaging (`stdio`) -> Local Socket -> `adm-daemon`
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
     /// Monotonic sequence number used for async request/response correlation.
@@ -23,7 +25,7 @@ pub struct Envelope {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MessageBody {
-    /// Extension handshake sent immediately upon opening WS or Native Messaging port.
+    /// Extension or GUI client handshake sent upon opening WS or Native Messaging port.
     Hello {
         client_version: String,
         browser: String,
@@ -62,7 +64,19 @@ pub enum MessageBody {
         #[serde(default)]
         headers: HashMap<String, String>,
     },
-    /// Daemon decision telling the extension whether to `downloads.cancel` or `downloads.resume`.
+    /// Explicit direct file download request initiated from GUI or CLI.
+    DownloadFile {
+        url: String,
+        #[serde(default)]
+        filename: Option<String>,
+        #[serde(default)]
+        headers: HashMap<String, String>,
+        #[serde(default)]
+        max_connections: Option<usize>,
+        #[serde(default)]
+        speed_limit_bps: Option<u64>,
+    },
+    /// Daemon decision telling the caller whether a download was accepted and its task ID.
     DownloadDecision {
         accepted: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,6 +106,9 @@ pub enum MessageBody {
         filename: Option<String>,
         #[serde(default)]
         headers: HashMap<String, String>,
+        /// Optional remux backend preference: `"auto"` | `"native"` | `"ffmpeg"`.
+        #[serde(default)]
+        remux_backend: Option<String>,
     },
     ListTasks,
     TaskList {
@@ -100,6 +117,7 @@ pub enum MessageBody {
     CancelTask {
         task_id: String,
     },
+    StopAllTasks,
     ResumeTask {
         task_id: String,
     },
@@ -107,6 +125,25 @@ pub enum MessageBody {
         task_id: String,
         #[serde(default)]
         delete_file: bool,
+    },
+    DeleteAllTasks {
+        #[serde(default)]
+        delete_files: bool,
+    },
+    GetSettings,
+    SettingsSnapshot {
+        settings: AppSettings,
+        resolved_proxy: String,
+    },
+    UpdateSettings {
+        settings: AppSettings,
+    },
+    SettingsUpdated {
+        settings: AppSettings,
+        resolved_proxy: String,
+    },
+    SetGlobalSpeedLimit {
+        rate_bps: Option<u64>,
     },
     TaskProgress {
         task_id: String,
@@ -177,14 +214,4 @@ impl Envelope {
             body,
         }
     }
-}
-
-pub fn default_capture_extensions() -> Vec<String> {
-    [
-        "zip", "rar", "7z", "tar", "gz", "xz", "exe", "msi", "iso", "dmg", "mp4", "mkv", "webm",
-        "mp3", "flac", "pdf", "apk", "bin",
-    ]
-    .into_iter()
-    .map(String::from)
-    .collect()
 }

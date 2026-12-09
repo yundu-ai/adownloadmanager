@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+adm-platform = { path = "../adm-platform" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

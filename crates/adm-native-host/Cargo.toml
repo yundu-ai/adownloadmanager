@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+adm-platform = { path = "../adm-platform" }
 adm-ipc = { path = "../adm-ipc" }
 tokio.workspace = true
 serde.workspace = true

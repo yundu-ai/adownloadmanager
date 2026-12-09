@@ -1,10 +1,12 @@
 mod dispatch;
+mod lifecycle;
 pub mod title;
 mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy};
 use adm_ipc::{Envelope, TaskStatusDto, DEFAULT_WS_PORT};
 use adm_media::{MediaDownloader, RemuxBackend};
+use adm_platform::{OsPlatform, RealOsPlatform};
 use adm_store::{classify_category, unix_now, AppSettings, StoredTask, TaskStore};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -31,6 +33,7 @@ pub struct DownloadManager {
     engine: Arc<RwLock<Arc<DownloadEngine>>>,
     media: Arc<RwLock<Arc<MediaDownloader>>>,
     settings: Arc<RwLock<AppSettings>>,
+    platform: Arc<dyn OsPlatform>,
     pub(crate) store: TaskStore,
     pub(crate) auth_token: String,
     pub(crate) ws_port: u16,
@@ -46,7 +49,29 @@ impl DownloadManager {
         ws_port: u16,
         store: TaskStore,
     ) -> adm_core::Result<Self> {
-        let mut settings = store.load_settings().unwrap_or_default();
+        Self::with_platform(
+            download_dir,
+            auth_token,
+            ws_port,
+            store,
+            Arc::new(RealOsPlatform),
+        )
+    }
+
+    pub fn with_platform(
+        download_dir: PathBuf,
+        auth_token: String,
+        ws_port: u16,
+        store: TaskStore,
+        platform: Arc<dyn OsPlatform>,
+    ) -> adm_core::Result<Self> {
+        let mut settings = match store.load_saved_settings() {
+            Ok(Some(saved)) => saved,
+            _ => AppSettings {
+                download_dir: download_dir.display().to_string(),
+                ..AppSettings::default()
+            },
+        };
         if settings.download_dir.trim().is_empty() {
             settings.download_dir = download_dir.display().to_string();
         }
@@ -98,6 +123,7 @@ impl DownloadManager {
             engine: Arc::new(RwLock::new(engine)),
             media: Arc::new(RwLock::new(media)),
             settings: Arc::new(RwLock::new(settings)),
+            platform,
             store,
             auth_token,
             ws_port,
@@ -105,6 +131,18 @@ impl DownloadManager {
             events_tx,
             seq_gen: Arc::new(AtomicU64::new(1000)),
         })
+    }
+
+    pub fn platform(&self) -> &Arc<dyn OsPlatform> {
+        &self.platform
+    }
+
+    pub async fn resolved_proxy_label(&self) -> String {
+        let r = self.resolved_proxy().await;
+        match r.url {
+            Some(u) => format!("{u} ({})", r.source),
+            None => r.source.to_string(),
+        }
     }
 
     pub async fn settings(&self) -> AppSettings {
@@ -386,161 +424,6 @@ impl DownloadManager {
             cancel_flag,
         );
         task_id
-    }
-
-    pub async fn pause_task(&self, task_id: &str) -> bool {
-        let mut guard = self.tasks.write().await;
-        let Some(entry) = guard.get_mut(task_id) else {
-            return false;
-        };
-        let mut stopped = false;
-        if let Some(ctrl) = entry.control.take() {
-            ctrl.cancel();
-            stopped = true;
-        }
-        if let Some(flag) = entry.media_cancel.take() {
-            flag.store(true, Ordering::SeqCst);
-            stopped = true;
-        }
-        for h in entry.abort_handles.drain(..) {
-            h.abort();
-            stopped = true;
-        }
-        if stopped || entry.status.status.starts_with("downloading") || entry.status.status == "remuxing" || entry.status.status == "fetching manifest" {
-            entry.status.status = "paused".into();
-            entry.status.speed_bps = 0;
-            entry.status.active_workers = 0;
-            let _ = self.store.update_progress(
-                task_id,
-                entry.status.downloaded_bytes,
-                entry.status.total_bytes,
-                entry.status.total_splits,
-                "paused",
-            );
-            return true;
-        }
-        false
-    }
-
-    pub async fn stop_all_tasks(&self) {
-        let ids: Vec<String> = self.tasks.read().await.keys().cloned().collect();
-        for id in ids {
-            self.pause_task(&id).await;
-        }
-    }
-
-    pub async fn resume_task(&self, task_id: &str) -> bool {
-        let mut guard = self.tasks.write().await;
-        let Some(entry) = guard.get_mut(task_id) else {
-            return false;
-        };
-        if entry.status.status == "downloading" || entry.status.status.starts_with("completed") {
-            return false;
-        }
-
-        if entry.status.task_kind == "media" || is_media_manifest_url(&entry.status.url) {
-            let url = entry.status.url.clone();
-            let output_path = PathBuf::from(&entry.status.output_path);
-            let headers = entry.headers.clone();
-            let cancel_flag = Arc::new(AtomicBool::new(false));
-            entry.media_cancel = Some(cancel_flag.clone());
-            entry.status.task_kind = "media".into();
-            entry.status.status = "fetching manifest".into();
-            let _ = self.store.update_progress(
-                task_id,
-                entry.status.downloaded_bytes,
-                entry.status.total_bytes,
-                0,
-                "downloading",
-            );
-            drop(guard);
-            self.launch_media_worker(
-                task_id.to_string(),
-                url,
-                output_path,
-                headers,
-                RemuxBackend::Auto,
-                cancel_flag,
-            );
-            return true;
-        }
-
-        let control = DownloadControl::new(entry.speed_limit_bps);
-        entry.control = Some(control.clone());
-        entry.status.status = "downloading".into();
-        let url = entry.status.url.clone();
-        let filename = entry.status.filename.clone();
-        let output_path = PathBuf::from(&entry.status.output_path);
-        let headers = entry.headers.clone();
-        let max_conns = entry.max_connections;
-        let speed_limit = entry.speed_limit_bps;
-        let _ = self.store.update_progress(
-            task_id,
-            entry.status.downloaded_bytes,
-            entry.status.total_bytes,
-            entry.status.total_splits,
-            "downloading",
-        );
-        drop(guard);
-
-        self.launch_file_worker(
-            task_id.to_string(),
-            url,
-            filename,
-            output_path,
-            headers,
-            max_conns,
-            speed_limit,
-            control,
-        );
-        true
-    }
-
-    pub async fn delete_task(&self, task_id: &str, delete_file: bool) -> bool {
-        let removed = self.tasks.write().await.remove(task_id);
-        let Some(entry) = removed else {
-            return false;
-        };
-        if let Some(ctrl) = entry.control {
-            ctrl.cancel();
-        }
-        if let Some(flag) = entry.media_cancel {
-            flag.store(true, Ordering::SeqCst);
-        }
-        for h in entry.abort_handles {
-            h.abort();
-        }
-        let _ = self.store.delete_task(task_id);
-        let p = PathBuf::from(&entry.status.output_path);
-        let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&p));
-        if delete_file {
-            let _ = std::fs::remove_file(&p);
-        }
-        true
-    }
-
-    pub async fn delete_all_tasks(&self) {
-        let ids: Vec<String> = self.tasks.read().await.keys().cloned().collect();
-        for id in ids {
-            self.delete_task(&id, false).await;
-        }
-    }
-
-    pub async fn set_global_speed_limit(&self, rate_bps: Option<u64>) {
-        let controls: Vec<DownloadControl> = {
-            let mut guard = self.tasks.write().await;
-            let mut list = Vec::new();
-            for entry in guard.values_mut() {
-                entry.speed_limit_bps = rate_bps;
-                if let Some(c) = &entry.control {
-                    list.push(c.clone());
-                }
-            }
-            list
-        };
-        for c in controls {
-            c.set_speed_limit(rate_bps).await;
-        }
     }
 }
 

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/adm-platform",
     "crates/adm-core",
     "crates/adm-media",
     "crates/adm-ipc",

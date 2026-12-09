@@ -17,6 +17,14 @@ pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
     }
 }
 
+fn parse_remux_backend(raw: Option<&str>) -> RemuxBackend {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("native") => RemuxBackend::NativePureRust,
+        Some("ffmpeg") => RemuxBackend::FfmpegCopy,
+        _ => RemuxBackend::Auto,
+    }
+}
+
 impl DownloadManager {
     pub async fn handle_envelope(&self, env: Envelope) -> Envelope {
         let reply_seq = self.next_seq();
@@ -26,7 +34,7 @@ impl DownloadManager {
                 browser,
                 ..
             } => {
-                info!(%client_version, %browser, "extension connected");
+                info!(%client_version, %browser, "client connected");
                 let cfg = self.settings().await;
                 MessageBody::Welcome {
                     protocol_version: PROTOCOL_VERSION,
@@ -79,6 +87,30 @@ impl DownloadManager {
                     reason: None,
                 }
             }
+            MessageBody::DownloadFile {
+                url,
+                filename,
+                headers,
+                max_connections,
+                speed_limit_bps,
+            } => {
+                let fname = filename
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| infer_name_from_url(&url));
+                let cfg = self.settings().await;
+                let conns = max_connections.unwrap_or(cfg.default_max_connections).max(1);
+                let limit = speed_limit_bps.or_else(|| {
+                    (cfg.global_speed_limit_kbps > 0).then_some(cfg.global_speed_limit_kbps * 1024)
+                });
+                let task_id = self
+                    .spawn_file_download(url, fname, headers, conns, limit)
+                    .await;
+                MessageBody::DownloadDecision {
+                    accepted: true,
+                    task_id: Some(task_id),
+                    reason: None,
+                }
+            }
             MessageBody::MediaDetected {
                 tab_id,
                 page_url,
@@ -96,10 +128,12 @@ impl DownloadManager {
                 manifest_url,
                 filename,
                 headers,
+                remux_backend,
             } => {
                 let raw_name = filename.unwrap_or_default();
+                let backend = parse_remux_backend(remux_backend.as_deref());
                 let task_id = self
-                    .spawn_media_download(manifest_url, raw_name, headers, RemuxBackend::Auto)
+                    .spawn_media_download(manifest_url, raw_name, headers, backend)
                     .await;
                 MessageBody::DownloadDecision {
                     accepted: true,
@@ -117,11 +151,22 @@ impl DownloadManager {
                     message: Some(if ok { "paused".into() } else { "not found".into() }),
                 }
             }
+            MessageBody::StopAllTasks => {
+                self.stop_all_tasks().await;
+                MessageBody::Ack {
+                    ok: true,
+                    message: Some("all tasks paused".into()),
+                }
+            }
             MessageBody::ResumeTask { task_id } => {
                 let ok = self.resume_task(&task_id).await;
                 MessageBody::Ack {
                     ok,
-                    message: Some(if ok { "resumed".into() } else { "cannot resume".into() }),
+                    message: Some(if ok {
+                        "resumed".into()
+                    } else {
+                        "cannot resume".into()
+                    }),
                 }
             }
             MessageBody::DeleteTask {
@@ -132,6 +177,46 @@ impl DownloadManager {
                 MessageBody::Ack {
                     ok,
                     message: Some(if ok { "deleted".into() } else { "not found".into() }),
+                }
+            }
+            MessageBody::DeleteAllTasks { delete_files } => {
+                self.delete_all_tasks_with_files(delete_files).await;
+                MessageBody::Ack {
+                    ok: true,
+                    message: Some("all tasks deleted".into()),
+                }
+            }
+            MessageBody::GetSettings => {
+                let settings = self.settings().await;
+                let resolved_proxy = self.resolved_proxy_label().await;
+                MessageBody::SettingsSnapshot {
+                    settings,
+                    resolved_proxy,
+                }
+            }
+            MessageBody::UpdateSettings { settings } => match self.apply_settings(settings).await {
+                Ok(_) => {
+                    let current = self.settings().await;
+                    let resolved_proxy = self.resolved_proxy_label().await;
+                    let event = MessageBody::SettingsUpdated {
+                        settings: current.clone(),
+                        resolved_proxy: resolved_proxy.clone(),
+                    };
+                    let _ = self
+                        .events_tx
+                        .send(Envelope::request(self.next_seq(), event.clone()));
+                    event
+                }
+                Err(e) => MessageBody::Error {
+                    code: "settings_apply_failed".into(),
+                    message: e.to_string(),
+                },
+            },
+            MessageBody::SetGlobalSpeedLimit { rate_bps } => {
+                self.set_global_speed_limit(rate_bps).await;
+                MessageBody::Ack {
+                    ok: true,
+                    message: Some("speed limit updated".into()),
                 }
             }
             other => MessageBody::Error {

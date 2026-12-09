@@ -2,6 +2,7 @@ use adm_core::{DownloadControl, DownloadEngine, DownloadRequest};
 use adm_daemon::{run_pipe_server, run_ws_server, DownloadManager};
 use adm_ipc::{load_or_create_token, DEFAULT_WS_PORT, NATIVE_HOST_NAME};
 use adm_media::{MediaDownloadOptions, MediaDownloader, RemuxBackend};
+use adm_platform::{daemon_lock_path, data_dir, default_download_dir, SingleInstanceLock};
 use adm_store::TaskStore;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -86,6 +87,19 @@ async fn main() {
     let cli = Cli::parse();
     match cli.command {
         Commands::Serve { port, download_dir } => {
+            let lock_path = daemon_lock_path();
+            let _instance_lock = match SingleInstanceLock::try_acquire(&lock_path) {
+                Ok(Some(lock)) => lock,
+                Ok(None) => {
+                    info!(lock = %lock_path.display(), "another adm-daemon instance is already running; exiting");
+                    return;
+                }
+                Err(e) => {
+                    error!(error = %e, "failed to acquire adm-daemon single-instance lock");
+                    std::process::exit(1);
+                }
+            };
+
             let dir = download_dir.unwrap_or_else(default_download_dir);
             let token = load_or_create_token().expect("failed to initialize IPC token");
             let db_path = TaskStore::default_db_path();
@@ -101,7 +115,7 @@ async fn main() {
                     if let Err(e) = res { error!(error = %e, "WS server exited"); }
                 }
                 res = run_pipe_server(pipe_mgr) => {
-                    if let Err(e) = res { error!(error = %e, "Named Pipe server exited"); }
+                    if let Err(e) = res { error!(error = %e, "local IPC server exited"); }
                 }
             }
         }
@@ -186,10 +200,7 @@ async fn main() {
                     .unwrap_or_else(|| PathBuf::from("adm-native-host.exe"))
             });
             let manifest_path = manifest_out.unwrap_or_else(|| {
-                let base = std::env::var_os("LOCALAPPDATA")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(std::env::temp_dir);
-                base.join("ADM").join(format!("{NATIVE_HOST_NAME}.json"))
+                data_dir().join(format!("{NATIVE_HOST_NAME}.json"))
             });
             if let Some(parent) = manifest_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -218,10 +229,4 @@ async fn main() {
             );
         }
     }
-}
-
-fn default_download_dir() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .map(|p| PathBuf::from(p).join("Downloads").join("ADM"))
-        .unwrap_or_else(|| PathBuf::from("downloads"))
 }

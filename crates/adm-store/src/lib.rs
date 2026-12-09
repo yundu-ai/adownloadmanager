@@ -1,3 +1,4 @@
+mod migrations;
 pub mod settings;
 
 use rusqlite::{params, Connection};
@@ -7,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
+pub use migrations::CURRENT_SCHEMA_VERSION;
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
     AppSettings,
@@ -56,28 +58,36 @@ impl TaskStore {
                 std::fs::create_dir_all(parent)?;
             }
         }
-        let conn = Connection::open(path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        init_schema(&conn)?;
-        Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
-        })
+        match open_and_migrate_file(path) {
+            Ok(conn) => Ok(Self {
+                conn: Arc::new(Mutex::new(conn)),
+            }),
+            Err(err) if migrations::is_corruption_error(&err) => {
+                migrations::backup_corrupt_db(path)?;
+                let conn = open_and_migrate_file(path)?;
+                Ok(Self {
+                    conn: Arc::new(Mutex::new(conn)),
+                })
+            }
+            Err(err) => Err(err),
+        }
     }
 
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
-        init_schema(&conn)?;
+        migrations::run_migrations(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
     }
 
+    pub fn schema_version(&self) -> Result<u32> {
+        let conn = self.conn.lock().unwrap();
+        migrations::read_schema_version(&conn)
+    }
+
     pub fn default_db_path() -> PathBuf {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        base.join("ADM").join("adm.db")
+        adm_platform::data_dir().join("adm.db")
     }
 
     pub fn upsert_task(&self, task: &StoredTask) -> Result<()> {
@@ -209,36 +219,23 @@ impl TaskStore {
         settings::load_settings_from_conn(&conn)
     }
 
+    pub fn load_saved_settings(&self) -> Result<Option<AppSettings>> {
+        let conn = self.conn.lock().unwrap();
+        settings::load_saved_settings_from_conn(&conn)
+    }
+
     pub fn save_settings(&self, app_settings: &AppSettings) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         settings::save_settings_to_conn(&conn, app_settings)
     }
 }
 
-fn init_schema(conn: &Connection) -> Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS tasks (
-            task_id TEXT PRIMARY KEY,
-            url TEXT NOT NULL,
-            filename TEXT NOT NULL,
-            output_path TEXT NOT NULL,
-            category TEXT NOT NULL,
-            task_kind TEXT NOT NULL,
-            status TEXT NOT NULL,
-            downloaded_bytes INTEGER NOT NULL DEFAULT 0,
-            total_bytes INTEGER,
-            total_splits INTEGER NOT NULL DEFAULT 0,
-            max_connections INTEGER NOT NULL DEFAULT 8,
-            speed_limit_bps INTEGER,
-            headers_json TEXT NOT NULL DEFAULT '{}',
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
-        CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at DESC);",
-    )?;
-    settings::init_settings_table(conn)?;
-    Ok(())
+fn open_and_migrate_file(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    migrations::run_migrations(&conn)?;
+    Ok(conn)
 }
 
 fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {

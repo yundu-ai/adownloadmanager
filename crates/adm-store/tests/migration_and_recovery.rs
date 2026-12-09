@@ -1,0 +1,98 @@
+use adm_store::{AppSettings, TaskStore, CURRENT_SCHEMA_VERSION};
+use rusqlite::Connection;
+use std::path::PathBuf;
+
+fn temp_db_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "adm_store_{label}_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn migrates_legacy_unversioned_db_preserving_tasks_and_settings() {
+    let dir = temp_db_dir("legacy");
+    let db_path = dir.join("adm.db");
+
+    // Create a legacy v0 database (no schema_version / user_version == 0).
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (
+                task_id TEXT PRIMARY KEY,
+                url TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                output_path TEXT NOT NULL,
+                category TEXT NOT NULL,
+                task_kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                total_bytes INTEGER,
+                total_splits INTEGER NOT NULL DEFAULT 0,
+                max_connections INTEGER NOT NULL DEFAULT 8,
+                speed_limit_bps INTEGER,
+                headers_json TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE app_settings (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tasks (task_id, url, filename, output_path, category, task_kind, status, downloaded_bytes, total_bytes, total_splits, max_connections, headers_json, created_at, updated_at)
+             VALUES ('legacy-1', 'https://example.com/a.zip', 'a.zip', '/tmp/a.zip', 'Compressed', 'file', 'paused', 512, 2048, 2, 8, '{}', 100, 100)",
+            [],
+        )
+        .unwrap();
+        let mut s = AppSettings::default();
+        s.language = "en".into();
+        s.default_max_connections = 16;
+        conn.execute(
+            "INSERT INTO app_settings (key, value_json) VALUES ('main', ?1)",
+            [serde_json::to_string(&s).unwrap()],
+        )
+        .unwrap();
+    }
+
+    let store = TaskStore::open(&db_path).expect("legacy db should migrate cleanly");
+    assert_eq!(store.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+    let tasks = store.list_tasks().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].task_id, "legacy-1");
+    assert_eq!(tasks[0].downloaded_bytes, 512);
+
+    let loaded_settings = store.load_settings().unwrap();
+    assert_eq!(loaded_settings.language, "en");
+    assert_eq!(loaded_settings.default_max_connections, 16);
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn backs_up_corrupt_database_to_bak_and_rebuilds_clean_store() {
+    let dir = temp_db_dir("corrupt");
+    let db_path = dir.join("adm.db");
+    let corrupt_bytes = b"definitely-not-a-valid-sqlite-database-header";
+    std::fs::write(&db_path, corrupt_bytes).unwrap();
+
+    let store = TaskStore::open(&db_path).expect("corrupt db should auto-backup and rebuild");
+    assert_eq!(store.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+    assert!(store.list_tasks().unwrap().is_empty());
+
+    let bak_path = dir.join("adm.db.bak");
+    assert!(bak_path.exists(), "corrupt db must be backed up to adm.db.bak");
+    assert_eq!(std::fs::read(&bak_path).unwrap(), corrupt_bytes);
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}

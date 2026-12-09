@@ -1,0 +1,74 @@
+use rusqlite::{Connection, ErrorCode};
+use std::path::{Path, PathBuf};
+
+use crate::{settings, Result, StoreError};
+
+/// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+
+pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
+    let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    Ok(ver.max(0) as u32)
+}
+
+pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
+    let mut version = read_schema_version(conn)?;
+
+    if version < 1 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS tasks (
+                task_id TEXT PRIMARY KEY,
+                url TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                output_path TEXT NOT NULL,
+                category TEXT NOT NULL,
+                task_kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                total_bytes INTEGER,
+                total_splits INTEGER NOT NULL DEFAULT 0,
+                max_connections INTEGER NOT NULL DEFAULT 8,
+                speed_limit_bps INTEGER,
+                headers_json TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+            CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at DESC);",
+        )?;
+        settings::init_settings_table(conn)?;
+        conn.pragma_update(None, "user_version", 1u32)?;
+        version = 1;
+    }
+
+    let _ = version;
+    Ok(())
+}
+
+pub(crate) fn is_corruption_error(err: &StoreError) -> bool {
+    match err {
+        StoreError::Sqlite(rusqlite::Error::SqliteFailure(inner, _)) => matches!(
+            inner.code,
+            ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt
+        ),
+        _ => false,
+    }
+}
+
+pub(crate) fn backup_corrupt_db(path: &Path) -> std::io::Result<PathBuf> {
+    let mut bak_name = path.as_os_str().to_os_string();
+    bak_name.push(".bak");
+    let bak_path = PathBuf::from(bak_name);
+    if bak_path.exists() {
+        let _ = std::fs::remove_file(&bak_path);
+    }
+    if path.exists() {
+        std::fs::rename(path, &bak_path)?;
+    }
+    for suffix in ["-wal", "-shm"] {
+        let mut side = path.as_os_str().to_os_string();
+        side.push(suffix);
+        let _ = std::fs::remove_file(PathBuf::from(side));
+    }
+    Ok(bak_path)
+}

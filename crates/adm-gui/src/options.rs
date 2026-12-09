@@ -1,4 +1,4 @@
-use adm_store::{
+use adm_ipc::{
     default_capture_extensions, default_excluded_domains, default_user_agent, AppSettings,
 };
 use eframe::egui;

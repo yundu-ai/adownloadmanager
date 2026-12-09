@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+adm-ipc = { path = "../adm-ipc" }
+adm-platform = { path = "../adm-platform" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

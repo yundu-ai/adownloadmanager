@@ -1,4 +1,4 @@
-use adm_ipc::{is_trusted_extension_origin, Envelope};
+use adm_ipc::{is_authorized_ws_client, Envelope};
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use tokio::net::{TcpListener, TcpStream};
@@ -10,10 +10,19 @@ use tracing::{info, warn};
 use crate::manager::DownloadManager;
 
 /// Primary low-latency local WebSocket server (`ws://127.0.0.1:<port>`).
-/// Validates Origin header to block drive-by web page CSRF attempts.
+/// Validates Origin header and local bearer token to block drive-by web page CSRF attempts.
 pub async fn run_ws_server(port: u16, manager: DownloadManager) -> std::io::Result<()> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = TcpListener::bind(addr).await?;
+    run_ws_server_on_listener(listener, manager).await
+}
+
+/// Serve WebSocket IPC on an already-bound `TcpListener` (supports ephemeral port `0` in tests).
+pub async fn run_ws_server_on_listener(
+    listener: TcpListener,
+    manager: DownloadManager,
+) -> std::io::Result<()> {
+    let addr = listener.local_addr()?;
     info!(%addr, "ADM WebSocket IPC server listening");
 
     loop {
@@ -41,26 +50,18 @@ async fn handle_ws_connection(
             let query_token = req
                 .uri()
                 .query()
-                .and_then(|q| {
-                    q.split('&')
-                        .find_map(|kv| kv.strip_prefix("token="))
-                });
+                .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("token=")));
 
-            let trusted_origin = is_trusted_extension_origin(origin);
-            let valid_token = query_token == Some(expected_token.as_str());
-
-            if !trusted_origin && !valid_token {
-                let err = ErrorResponse::new(Some("untrusted origin".into()));
+            if !is_authorized_ws_client(origin, query_token, &expected_token) {
+                let err = ErrorResponse::new(Some("unauthorized origin or token".into()));
                 return Err(err);
             }
 
             if let Some(proto) = req.headers().get("sec-websocket-protocol") {
                 if let Ok(p) = proto.to_str() {
                     if p.split(',').any(|s| s.trim() == "adm.v1") {
-                        resp.headers_mut().insert(
-                            "Sec-WebSocket-Protocol",
-                            "adm.v1".parse().unwrap(),
-                        );
+                        resp.headers_mut()
+                            .insert("Sec-WebSocket-Protocol", "adm.v1".parse().unwrap());
                     }
                 }
             }

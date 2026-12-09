@@ -4,12 +4,12 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-adm-core = { path = "../adm-core" }
-adm-daemon = { path = "../adm-daemon" }
 adm-ipc = { path = "../adm-ipc" }
-adm-media = { path = "../adm-media" }
-adm-store = { path = "../adm-store" }
+adm-platform = { path = "../adm-platform" }
 eframe.workspace = true
+futures-util.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
+tokio-tungstenite.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
