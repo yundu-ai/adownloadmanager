@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::path::PathBuf;
+
+/// Placeholder used when redacting secrets in broadcast IPC payloads and debug logs (ADR-0005).
+pub const REDACTED_SECRET: &str = "***";
 
 /// Strategy when a downloaded file's target path already exists on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -18,7 +22,7 @@ pub struct HostConnectionRule {
     pub max_connections: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SiteLogin {
     pub pattern: String,
     pub username: String,
@@ -27,7 +31,25 @@ pub struct SiteLogin {
     pub domain: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+impl fmt::Debug for SiteLogin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SiteLogin")
+            .field("pattern", &self.pattern)
+            .field("username", &self.username)
+            .field(
+                "password",
+                &if self.password.is_empty() {
+                    ""
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field("domain", &self.domain)
+            .finish()
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AppSettings {
     /// UI language code: `"zh-CN"` or `"en"`.
@@ -82,7 +104,52 @@ impl Default for AppSettings {
     }
 }
 
+impl fmt::Debug for AppSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppSettings")
+            .field("language", &self.language)
+            .field("download_dir", &self.download_dir)
+            .field("default_max_connections", &self.default_max_connections)
+            .field("speed_limiter_enabled", &self.speed_limiter_enabled)
+            .field("global_speed_limit_kbps", &self.global_speed_limit_kbps)
+            .field("default_user_agent", &self.default_user_agent)
+            .field("capture_extensions", &self.capture_extensions)
+            .field("excluded_domains", &self.excluded_domains)
+            .field("host_connection_rules", &self.host_connection_rules)
+            .field("site_logins", &self.site_logins)
+            .field("proxy_mode", &self.proxy_mode)
+            .field("proxy_scheme", &self.proxy_scheme)
+            .field("proxy_host", &self.proxy_host)
+            .field("proxy_port", &self.proxy_port)
+            .field("proxy_username", &self.proxy_username)
+            .field(
+                "proxy_password",
+                &if self.proxy_password.is_empty() {
+                    ""
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field("conflict_policy", &self.conflict_policy)
+            .finish()
+    }
+}
+
 impl AppSettings {
+    /// Return a copy with secret fields redacted for broadcast IPC events and diagnostics (ADR-0005).
+    pub fn redacted(&self) -> Self {
+        let mut copy = self.clone();
+        if !copy.proxy_password.is_empty() {
+            copy.proxy_password = REDACTED_SECRET.to_string();
+        }
+        for login in &mut copy.site_logins {
+            if !login.password.is_empty() {
+                login.password = REDACTED_SECRET.to_string();
+            }
+        }
+        copy
+    }
+
     /// Build a custom proxy URL when `proxy_mode == "manual"`.
     pub fn manual_proxy_url(&self) -> Option<String> {
         let host = self.proxy_host.trim();
@@ -137,4 +204,31 @@ pub fn default_excluded_domains() -> Vec<String> {
     .into_iter()
     .map(String::from)
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacts_passwords_in_debug_and_broadcast_copy() {
+        let mut settings = AppSettings::default();
+        settings.proxy_password = "super-secret-proxy-pw".into();
+        settings.site_logins.push(SiteLogin {
+            pattern: "*.example.com".into(),
+            username: "alice".into(),
+            password: "super-secret-site-pw".into(),
+            domain: None,
+        });
+
+        let dbg = format!("{settings:?}");
+        assert!(!dbg.contains("super-secret-proxy-pw"));
+        assert!(!dbg.contains("super-secret-site-pw"));
+        assert!(dbg.contains("[REDACTED]"));
+
+        let safe = settings.redacted();
+        assert_eq!(safe.proxy_password, REDACTED_SECRET);
+        assert_eq!(safe.site_logins[0].password, REDACTED_SECRET);
+        assert_eq!(settings.proxy_password, "super-secret-proxy-pw");
+    }
 }

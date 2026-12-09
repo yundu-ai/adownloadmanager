@@ -27,6 +27,7 @@ class PostRequestCache {
       method: "POST",
       postBodyB64: encoded.base64,
       contentType: encoded.contentType,
+      isFormEncoded: encoded.isFormEncoded,
       ts: now,
     };
 
@@ -48,7 +49,9 @@ class PostRequestCache {
   attachContentType(details) {
     if (!details?.requestId || !Array.isArray(details.requestHeaders)) return;
     const entry = this.byRequestId.get(details.requestId);
-    if (!entry) return;
+    // Keep synthetic application/x-www-form-urlencoded when body was serialized from formData,
+    // so an original multipart/form-data header cannot mismatch the re-encoded body.
+    if (!entry || entry.isFormEncoded) return;
     const ct = details.requestHeaders.find(
       (h) => String(h.name || "").toLowerCase() === "content-type"
     );
@@ -98,6 +101,7 @@ function encodeRequestBody(requestBody, maxBodyBytes) {
     return {
       base64: bytesToBase64(bytes),
       contentType: "application/x-www-form-urlencoded",
+      isFormEncoded: true,
     };
   }
 
@@ -122,6 +126,7 @@ function encodeRequestBody(requestBody, maxBodyBytes) {
     return {
       base64: bytesToBase64(merged),
       contentType: null,
+      isFormEncoded: false,
     };
   }
 

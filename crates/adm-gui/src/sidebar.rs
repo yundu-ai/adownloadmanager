@@ -1,4 +1,6 @@
-use adm_ipc::{CategoryRule, MessageBody, QueueDto, TaskStatusDto, MAIN_QUEUE_ID};
+use adm_ipc::{
+    is_active_task_status, CategoryRule, MessageBody, QueueDto, TaskStatusDto, MAIN_QUEUE_ID,
+};
 use eframe::egui;
 
 use crate::i18n::{tr, translate_category, Language};
@@ -16,9 +18,7 @@ pub enum SidebarFilter {
 }
 
 pub fn is_active_status(status: &str) -> bool {
-    status.starts_with("downloading")
-        || status == "remuxing"
-        || status == "fetching manifest"
+    is_active_task_status(status)
 }
 
 pub fn matches_filter(filter: &SidebarFilter, t: &TaskStatusDto) -> bool {

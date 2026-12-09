@@ -9,7 +9,7 @@ mod workers;
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{
     ConflictPolicy, Envelope, QueueDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    MAIN_QUEUE_ID,
+    MAIN_QUEUE_ID, REDACTED_SECRET,
 };
 use adm_media::{MediaDownloader, RemuxBackend};
 use adm_platform::{OsPlatform, RealOsPlatform};
@@ -31,6 +31,7 @@ pub struct TaskEntry {
     pub method: String,
     pub post_body_b64: Option<String>,
     pub max_connections: usize,
+    pub explicit_max_connections: Option<usize>,
     pub speed_limit_bps: Option<u64>,
     pub conflict_policy: Option<ConflictPolicy>,
     pub remux_backend: RemuxBackend,
@@ -160,6 +161,7 @@ impl DownloadManager {
                         method: r.method,
                         post_body_b64: r.post_body_b64,
                         max_connections: r.max_connections,
+                        explicit_max_connections: None,
                         speed_limit_bps: r.speed_limit_bps,
                         conflict_policy: None,
                         remux_backend: RemuxBackend::Auto,
@@ -205,7 +207,24 @@ impl DownloadManager {
         self.settings.read().await.clone()
     }
 
-    pub async fn apply_settings(&self, next: AppSettings) -> adm_core::Result<ResolvedProxy> {
+    pub async fn apply_settings(&self, mut next: AppSettings) -> adm_core::Result<ResolvedProxy> {
+        // Preserve stored secrets if a client sent back redacted placeholders (ADR-0005).
+        {
+            let prev = self.settings.read().await;
+            if next.proxy_password == REDACTED_SECRET {
+                next.proxy_password = prev.proxy_password.clone();
+            }
+            for login in &mut next.site_logins {
+                if login.password == REDACTED_SECRET {
+                    if let Some(old) = prev.site_logins.iter().find(|o| {
+                        o.pattern.eq_ignore_ascii_case(&login.pattern)
+                            && o.username == login.username
+                    }) {
+                        login.password = old.password.clone();
+                    }
+                }
+            }
+        }
         if !next.download_dir.trim().is_empty() {
             let _ = std::fs::create_dir_all(&next.download_dir);
         }

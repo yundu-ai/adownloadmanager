@@ -60,7 +60,13 @@ impl DownloadManager {
             let resolved_name = self.resolve_media_filename(&url, &filename, &headers).await;
             info!(%url, output = %resolved_name, "auto-routing manifest URL to HLS/DASH media pipeline");
             return self
-                .spawn_media_download(url, resolved_name, headers, RemuxBackend::Auto)
+                .spawn_media_download_with_limit(
+                    url,
+                    resolved_name,
+                    headers,
+                    RemuxBackend::Auto,
+                    speed_limit_bps.filter(|&r| r > 0),
+                )
                 .await;
         }
 
@@ -75,9 +81,32 @@ impl DownloadManager {
         let queue_id = MAIN_QUEUE_ID.to_string();
         let now = unix_now();
 
-        let (launch_control, dto) = {
+        let (launch_control, dto, final_filename, final_output_path) = {
             let queues_guard = self.queues.read().await;
             let mut tasks_guard = self.tasks.write().await;
+
+            // Prevent concurrent same-name tasks from writing into the same `.admpart` file
+            // when AutoRename is active by pre-reserving a unique target path.
+            let mut target_path = output_path;
+            if effective_policy == ConflictPolicy::AutoRename {
+                let mut candidate = target_path.clone();
+                let mut suffix = 1u32;
+                while tasks_guard.values().any(|e| {
+                    (super::queue::is_active_status(&e.status.status)
+                        || e.status.status == "queued")
+                        && e.status.output_path == candidate.display().to_string()
+                }) {
+                    candidate = adm_core::numbered_candidate(&target_path, suffix);
+                    suffix += 1;
+                }
+                target_path = candidate;
+            }
+            let target_filename = target_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&filename)
+                .to_string();
+
             let queue_order = self.store.next_queue_order(&queue_id).unwrap_or(1);
             let (q_running, q_limit) = queues_guard
                 .get(&queue_id)
@@ -97,8 +126,8 @@ impl DownloadManager {
             let stored = StoredTask {
                 task_id: task_id.clone(),
                 url: url.clone(),
-                filename: filename.clone(),
-                output_path: output_path.display().to_string(),
+                filename: target_filename.clone(),
+                output_path: target_path.display().to_string(),
                 category: category.clone(),
                 queue_id: queue_id.clone(),
                 queue_order,
@@ -122,8 +151,8 @@ impl DownloadManager {
             let dto = TaskStatusDto {
                 task_id: task_id.clone(),
                 url: url.clone(),
-                filename: filename.clone(),
-                output_path: output_path.display().to_string(),
+                filename: target_filename.clone(),
+                output_path: target_path.display().to_string(),
                 category,
                 queue_id,
                 queue_order,
@@ -145,6 +174,7 @@ impl DownloadManager {
                     method: normalized_method.clone(),
                     post_body_b64: post_body_b64.clone(),
                     max_connections: effective_conns,
+                    explicit_max_connections,
                     speed_limit_bps,
                     conflict_policy,
                     remux_backend: RemuxBackend::Auto,
@@ -155,15 +185,20 @@ impl DownloadManager {
                     abort_handles: vec![],
                 },
             );
-            (control.map(|c| (c, launch_id)), dto)
+            (
+                control.map(|c| (c, launch_id)),
+                dto,
+                target_filename,
+                target_path,
+            )
         };
 
         if let Some((control, launch_id)) = launch_control {
             self.launch_file_worker(
                 task_id.clone(),
                 url,
-                filename,
-                output_path,
+                final_filename,
+                final_output_path,
                 headers,
                 normalized_method,
                 post_body_b64,
@@ -228,6 +263,19 @@ impl DownloadManager {
         headers: HashMap<String, String>,
         backend: RemuxBackend,
     ) -> String {
+        self.spawn_media_download_with_limit(manifest_url, filename, headers, backend, None)
+            .await
+    }
+
+    pub async fn spawn_media_download_with_limit(
+        &self,
+        manifest_url: String,
+        filename: String,
+        headers: HashMap<String, String>,
+        backend: RemuxBackend,
+        speed_limit_bps: Option<u64>,
+    ) -> String {
+        let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
         let filename = self
             .resolve_media_filename(&manifest_url, &filename, &headers)
             .await;
@@ -256,7 +304,10 @@ impl DownloadManager {
             let launch_id = if start_now { self.next_seq() } else { 0 };
             let cancel_flag = start_now.then(|| Arc::new(AtomicBool::new(false)));
             let control = start_now.then(|| {
-                DownloadControl::with_global_limiter(Some(self.global_limiter.clone()), None)
+                DownloadControl::with_global_limiter(
+                    Some(self.global_limiter.clone()),
+                    speed_limit_bps,
+                )
             });
 
             let stored = StoredTask {
@@ -273,7 +324,7 @@ impl DownloadManager {
                 total_bytes: None,
                 total_splits: 0,
                 max_connections: 8,
-                speed_limit_bps: None,
+                speed_limit_bps,
                 headers: headers.clone(),
                 method: "GET".into(),
                 post_body_b64: None,
@@ -297,7 +348,7 @@ impl DownloadManager {
                 active_workers: if start_now { 8 } else { 0 },
                 total_splits: 0,
                 status: dto_status.into(),
-                speed_limit_bps: None,
+                speed_limit_bps,
                 segments: vec![],
             };
             tasks_guard.insert(
@@ -308,7 +359,8 @@ impl DownloadManager {
                     method: "GET".into(),
                     post_body_b64: None,
                     max_connections: 8,
-                    speed_limit_bps: None,
+                    explicit_max_connections: None,
+                    speed_limit_bps,
                     conflict_policy: None,
                     remux_backend: backend,
                     created_at: now,

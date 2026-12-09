@@ -1,4 +1,4 @@
-use adm_ipc::DEFAULT_MAIN_QUEUE_MAX_CONCURRENT;
+use adm_ipc::{ConflictPolicy, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT};
 use adm_store::AppSettings;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -207,5 +207,24 @@ impl DownloadManager {
             warn!(task_id, error = %e, "failed to persist per-task speed limit");
         }
         true
+    }
+
+    /// Resolve a task paused in `"conflict"` state under `ConflictPolicy::Ask` by applying a concrete
+    /// policy (`AutoRename`, `Overwrite`, or `Skip`) and resuming it through the queue scheduler.
+    pub async fn resolve_conflict(&self, task_id: &str, policy: ConflictPolicy) -> bool {
+        if policy == ConflictPolicy::Ask {
+            return false;
+        }
+        {
+            let mut guard = self.tasks.write().await;
+            let Some(entry) = guard.get_mut(task_id) else {
+                return false;
+            };
+            if entry.status.status != "conflict" {
+                return false;
+            }
+            entry.conflict_policy = Some(policy);
+        }
+        self.resume_task(task_id).await
     }
 }

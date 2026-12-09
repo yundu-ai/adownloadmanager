@@ -213,6 +213,11 @@ pub enum MessageBody {
         task_id: String,
         rate_bps: Option<u64>,
     },
+    /// Resolve a task paused in `"conflict"` state under `ConflictPolicy::Ask`.
+    ResolveConflict {
+        task_id: String,
+        policy: ConflictPolicy,
+    },
     /// Broadcast to bring an already-running `adm-gui` window to the foreground.
     FocusGui,
     TaskProgress {
@@ -301,4 +306,9 @@ impl Envelope {
             body,
         }
     }
+}
+
+/// Returns true if a task status string represents an actively running download or remux stage.
+pub fn is_active_task_status(status: &str) -> bool {
+    status.starts_with("downloading") || status == "remuxing" || status == "fetching manifest"
 }

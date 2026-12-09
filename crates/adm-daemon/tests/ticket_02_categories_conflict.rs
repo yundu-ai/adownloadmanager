@@ -445,7 +445,8 @@ async fn conflict_policies_auto_rename_overwrite_skip_and_ask() {
     assert_eq!(std::fs::read(&skip_path).unwrap(), b"KEEP_ME");
     assert!(!comp_dir.join("skipme.zip.admpart").exists());
 
-    // 4. Ask preserves both existing file and .admpart and marks status "conflict"
+    // 4. Ask preserves both existing file and .admpart and marks status "conflict",
+    //    then ResolveConflict completes the task with AutoRename without touching the original.
     let ask_path = comp_dir.join("askme.zip");
     std::fs::write(&ask_path, b"KEEP_ASK").unwrap();
     let tid5 = submit_file(&mut ws, 8, &url, "askme.zip", Some(ConflictPolicy::Ask)).await;
@@ -453,6 +454,22 @@ async fn conflict_policies_auto_rename_overwrite_skip_and_ask() {
     assert_eq!(st5, "conflict");
     assert_eq!(std::fs::read(&ask_path).unwrap(), b"KEEP_ASK");
     assert!(comp_dir.join("askme.zip.admpart").exists());
+
+    let res_ack = send_reply(
+        &mut ws,
+        9,
+        MessageBody::ResolveConflict {
+            task_id: tid5.clone(),
+            policy: ConflictPolicy::AutoRename,
+        },
+    )
+    .await;
+    assert!(matches!(res_ack.body, MessageBody::Ack { ok: true, .. }));
+    let (st5_res, fname5_res, _) = wait_terminal(&mut ws, &tid5).await;
+    assert_eq!(st5_res, "completed");
+    assert_eq!(fname5_res, "askme (1).zip");
+    assert_eq!(std::fs::read(&ask_path).unwrap(), b"KEEP_ASK");
+    assert_eq!(std::fs::read(comp_dir.join("askme (1).zip")).unwrap(), payload);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,5 +1,8 @@
 use adm_core::DownloadControl;
-use adm_ipc::{ConflictPolicy, Envelope, MessageBody, QueueDto, TaskStatusDto, MAIN_QUEUE_ID};
+use adm_ipc::{
+    is_active_task_status, ConflictPolicy, Envelope, MessageBody, QueueDto, TaskStatusDto,
+    MAIN_QUEUE_ID,
+};
 use adm_media::RemuxBackend;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -9,9 +12,7 @@ use std::sync::Arc;
 use super::{is_media_manifest_url, DownloadManager, TaskEntry};
 
 pub(crate) fn is_active_status(status: &str) -> bool {
-    status.starts_with("downloading")
-        || status == "remuxing"
-        || status == "fetching manifest"
+    is_active_task_status(status)
 }
 
 pub(crate) fn active_count_in_queue(
@@ -33,7 +34,7 @@ pub(crate) enum LaunchSpec {
         headers: HashMap<String, String>,
         method: String,
         post_body_b64: Option<String>,
-        max_connections: usize,
+        explicit_max_connections: Option<usize>,
         speed_limit_bps: Option<u64>,
         conflict_policy: ConflictPolicy,
         control: DownloadControl,
@@ -88,14 +89,14 @@ impl DownloadManager {
                 headers,
                 method,
                 post_body_b64,
-                max_connections,
+                explicit_max_connections,
                 speed_limit_bps,
                 conflict_policy,
                 control,
                 launch_id,
             } => {
                 let effective_conns = self
-                    .resolve_effective_connections(&url, Some(max_connections))
+                    .resolve_effective_connections(&url, explicit_max_connections)
                     .await;
                 self.launch_file_worker(
                     task_id,
@@ -193,7 +194,7 @@ impl DownloadManager {
                 headers: entry.headers.clone(),
                 method: entry.method.clone(),
                 post_body_b64: entry.post_body_b64.clone(),
-                max_connections: entry.max_connections.max(1),
+                explicit_max_connections: entry.explicit_max_connections,
                 speed_limit_bps: entry.speed_limit_bps,
                 conflict_policy: entry.conflict_policy.unwrap_or(default_policy),
                 control,

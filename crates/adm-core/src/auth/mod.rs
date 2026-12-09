@@ -8,6 +8,7 @@ use bytes::Bytes;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, WWW_AUTHENTICATE};
 use reqwest::{Client, Method, Response, StatusCode};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tokio::time::Duration;
 use url::Url;
@@ -20,12 +21,29 @@ use ntlm::{build_ntlm_type1, build_ntlm_type3, current_windows_filetime, parse_n
 static DIGEST_NC_COUNTER: AtomicU32 = AtomicU32::new(1);
 
 /// Credentials used to answer HTTP `401 Unauthorized` challenges (Basic, Digest, NTLM).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HttpAuth {
     pub username: String,
     pub password: String,
     #[serde(default)]
     pub domain: Option<String>,
+}
+
+impl fmt::Debug for HttpAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpAuth")
+            .field("username", &self.username)
+            .field(
+                "password",
+                &if self.password.is_empty() {
+                    ""
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field("domain", &self.domain)
+            .finish()
+    }
 }
 
 impl HttpAuth {

@@ -11,8 +11,8 @@ mod speed_limiter_ui;
 mod widgets;
 
 use adm_ipc::{
-    AppSettings, MessageBody, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT,
-    MAIN_QUEUE_ID,
+    AppSettings, ConflictPolicy, MessageBody, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    DEFAULT_WS_PORT, MAIN_QUEUE_ID,
 };
 use adm_platform::{gui_lock_path, SingleInstanceLock};
 use eframe::egui;
@@ -238,6 +238,26 @@ impl eframe::App for AdmGuiApp {
                             &self.client,
                         );
                     });
+                    if task.status == "conflict" {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(250, 204, 21),
+                                translate_status(self.lang, &task.status),
+                            );
+                            for (label, policy) in [
+                                (s.conflict_auto_rename, ConflictPolicy::AutoRename),
+                                (s.conflict_overwrite, ConflictPolicy::Overwrite),
+                                (s.conflict_skip, ConflictPolicy::Skip),
+                            ] {
+                                if ui.small_button(label).clicked() {
+                                    self.client.send(MessageBody::ResolveConflict {
+                                        task_id: task.task_id.clone(),
+                                        policy,
+                                    });
+                                }
+                            }
+                        });
+                    }
                     if task.status.starts_with("failed:") {
                         ui.colored_label(
                             egui::Color32::from_rgb(248, 113, 113),

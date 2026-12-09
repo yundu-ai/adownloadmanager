@@ -24,7 +24,7 @@ pub use engine::{
 pub use error::{format_error_chain, AdmError, Result};
 pub use host_rules::{
     extract_host, match_host_rule, matches_host_pattern, resolve_max_connections,
-    HostConnectionRule,
+    select_best_host_match, HostConnectionRule,
 };
 pub use probe::{probe_request, probe_url, ProbeInfo, ProbeOutcome};
 pub use proxy::{apply_proxy, normalize_proxy_url, resolve_proxy, ProxyConfig, ResolvedProxy};

@@ -71,17 +71,18 @@ pub fn matches_host_pattern(pattern: &str, host: &str) -> bool {
     h == pat
 }
 
-/// Select the most specific matching rule for `url_or_host`:
+/// Select the most specific matching item for `url_or_host`:
 /// exact match > longest wildcard suffix > `*`.
-pub fn match_host_rule<'a>(
+pub fn select_best_host_match<'a, T>(
     url_or_host: &str,
-    rules: &'a [HostConnectionRule],
-) -> Option<&'a HostConnectionRule> {
+    items: &'a [T],
+    pattern_of: impl Fn(&'a T) -> &'a str,
+) -> Option<&'a T> {
     let host = extract_host(url_or_host)?;
-    let mut best: Option<(u8, usize, &'a HostConnectionRule)> = None;
+    let mut best: Option<(u8, usize, &'a T)> = None;
 
-    for rule in rules {
-        let pat = normalize_host(&rule.pattern);
+    for item in items {
+        let pat = normalize_host(pattern_of(item));
         if !matches_host_pattern(&pat, &host) {
             continue;
         }
@@ -97,11 +98,20 @@ pub fn match_host_rule<'a>(
             Some((b_rank, b_spec, _)) => (rank, specificity) > (b_rank, b_spec),
         };
         if better {
-            best = Some((rank, specificity, rule));
+            best = Some((rank, specificity, item));
         }
     }
 
-    best.map(|(_, _, r)| r)
+    best.map(|(_, _, item)| item)
+}
+
+/// Select the most specific matching rule for `url_or_host`:
+/// exact match > longest wildcard suffix > `*`.
+pub fn match_host_rule<'a>(
+    url_or_host: &str,
+    rules: &'a [HostConnectionRule],
+) -> Option<&'a HostConnectionRule> {
+    select_best_host_match(url_or_host, rules, |r| r.pattern.as_str())
 }
 
 /// Resolve the effective `max_connections` for a URL given global default, optional per-request

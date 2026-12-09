@@ -1,6 +1,5 @@
 use adm_core::{
-    extract_host, matches_host_pattern, resolve_max_connections, HostConnectionRule, HttpAuth,
-    ProxyConfig,
+    resolve_max_connections, select_best_host_match, HostConnectionRule, HttpAuth, ProxyConfig,
 };
 use adm_ipc::{Envelope, MessageBody, RemuxBackendPreference, PROTOCOL_VERSION};
 use adm_media::RemuxBackend;
@@ -44,32 +43,11 @@ impl DownloadManager {
     }
 
     pub async fn resolve_site_auth(&self, url: &str) -> Option<HttpAuth> {
-        let host = extract_host(url)?;
         let cfg = self.settings().await;
-        let mut best: Option<(u8, usize, HttpAuth)> = None;
-        for login in &cfg.site_logins {
-            let pat = login.pattern.trim().to_ascii_lowercase();
-            if !matches_host_pattern(&pat, &host) {
-                continue;
-            }
-            let (rank, spec) = if pat == "*" {
-                (0u8, 0usize)
-            } else if let Some(s) = pat.strip_prefix("*.") {
-                (1u8, s.len())
-            } else {
-                (2u8, pat.len())
-            };
-            let better = match &best {
-                None => true,
-                Some((br, bs, _)) => (rank, spec) > (*br, *bs),
-            };
-            if better {
-                let mut auth = HttpAuth::new(login.username.clone(), login.password.clone());
-                auth.domain = login.domain.clone();
-                best = Some((rank, spec, auth));
-            }
-        }
-        best.map(|(_, _, a)| a)
+        let login = select_best_host_match(url, &cfg.site_logins, |l| l.pattern.as_str())?;
+        let mut auth = HttpAuth::new(login.username.clone(), login.password.clone());
+        auth.domain = login.domain.clone();
+        Some(auth)
     }
 
     pub async fn handle_envelope(&self, env: Envelope) -> Envelope {
@@ -278,11 +256,11 @@ impl DownloadManager {
             }
             MessageBody::UpdateSettings { settings } => match self.apply_settings(settings).await {
                 Ok(_) => {
-                    let current = self.settings().await;
+                    let current = self.settings().await.redacted();
                     let resolved_proxy = self.resolved_proxy_label().await;
                     let event = MessageBody::SettingsUpdated {
-                        settings: current.clone(),
-                        resolved_proxy: resolved_proxy.clone(),
+                        settings: current,
+                        resolved_proxy,
                     };
                     let _ = self
                         .events_tx
@@ -315,7 +293,10 @@ impl DownloadManager {
                 enabled,
                 limit_kbps,
             } => {
-                let settings = self.set_global_speed_limiter(enabled, limit_kbps).await;
+                let settings = self
+                    .set_global_speed_limiter(enabled, limit_kbps)
+                    .await
+                    .redacted();
                 let resolved_proxy = self.resolved_proxy_label().await;
                 let event = MessageBody::SettingsUpdated {
                     settings,
@@ -334,6 +315,17 @@ impl DownloadManager {
                         "task speed limit updated".into()
                     } else {
                         "task not found".into()
+                    }),
+                }
+            }
+            MessageBody::ResolveConflict { task_id, policy } => {
+                let ok = self.resolve_conflict(&task_id, policy).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "conflict resolution applied".into()
+                    } else {
+                        "cannot resolve conflict".into()
                     }),
                 }
             }
