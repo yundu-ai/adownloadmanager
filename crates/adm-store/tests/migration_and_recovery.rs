@@ -124,6 +124,7 @@ fn preserves_partial_legacy_settings_json_when_fields_missing() {
     let loaded = store.load_settings().unwrap();
     assert_eq!(loaded.language, "en");
     assert_eq!(loaded.default_max_connections, 12);
+    assert!(!loaded.speed_limiter_enabled);
     assert!(!loaded.capture_extensions.is_empty());
     assert_eq!(loaded.conflict_policy, adm_ipc::ConflictPolicy::AutoRename);
 

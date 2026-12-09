@@ -18,6 +18,6 @@ pub use engine::{
 pub use error::{format_error_chain, AdmError, Result};
 pub use probe::{probe_url, ProbeInfo};
 pub use proxy::{apply_proxy, normalize_proxy_url, resolve_proxy, ProxyConfig, ResolvedProxy};
-pub use rate_limiter::TokenBucketLimiter;
+pub use rate_limiter::{TokenBucketLimiter, TwoTierLimiter};
 pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};
 pub use storage::{checkpoint_path_for, load_checkpoint, DownloadCheckpoint, RandomAccessFile};

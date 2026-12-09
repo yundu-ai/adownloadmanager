@@ -207,6 +207,8 @@ impl OptionsDialogState {
                                 });
                         });
                         ui.add_space(8.0);
+                        ui.checkbox(&mut self.draft.speed_limiter_enabled, s.opt_enable_limiter);
+                        ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.label(s.opt_global_limit);
                             ui.add(

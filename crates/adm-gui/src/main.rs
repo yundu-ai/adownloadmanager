@@ -6,6 +6,7 @@ mod fonts;
 mod i18n;
 mod ipc_client;
 mod options;
+mod speed_limiter_ui;
 mod widgets;
 
 use adm_ipc::{AppSettings, MessageBody, TaskStatusDto, DEFAULT_WS_PORT};
@@ -19,6 +20,7 @@ use dialogs::AddDialogsState;
 use i18n::{tr, translate_category, translate_status, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
 use options::OptionsDialogState;
+use speed_limiter_ui::SpeedLimiterUiState;
 use widgets::{draw_segment_visualizer, format_bytes};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -42,6 +44,7 @@ struct AdmGuiApp {
     seen_focus_counter: u64,
     options_dlg: OptionsDialogState,
     add_dialogs: AddDialogsState,
+    speed_limiter_ui: SpeedLimiterUiState,
     transient_status: Option<(String, Instant)>,
 }
 
@@ -50,6 +53,7 @@ impl AdmGuiApp {
         let initial = AppSettings::default();
         let lang = Language::from_code(&initial.language);
         let default_conns = initial.default_max_connections;
+        let initial_limit_kbps = initial.global_speed_limit_kbps;
         let options_dlg = OptionsDialogState::from_settings(initial.clone());
 
         Self {
@@ -64,6 +68,7 @@ impl AdmGuiApp {
             seen_focus_counter: 0,
             options_dlg,
             add_dialogs: AddDialogsState::new(default_conns),
+            speed_limiter_ui: SpeedLimiterUiState::new(initial_limit_kbps),
             transient_status: None,
         }
     }
@@ -71,6 +76,7 @@ impl AdmGuiApp {
     fn apply_new_settings(&mut self, next: AppSettings) {
         self.lang = Language::from_code(&next.language);
         self.add_dialogs.new_connections = next.default_max_connections;
+        self.speed_limiter_ui.sync_from_settings(&next);
         self.settings = next.clone();
         self.transient_status = Some((
             tr(self.lang).opt_saved_msg.to_string(),
@@ -105,6 +111,7 @@ impl eframe::App for AdmGuiApp {
             self.settings = snap.settings.clone();
             self.lang = Language::from_code(&self.settings.language);
             self.add_dialogs.new_connections = self.settings.default_max_connections;
+            self.speed_limiter_ui.sync_from_settings(&self.settings);
         }
         if snap.focus_counter != self.seen_focus_counter {
             self.seen_focus_counter = snap.focus_counter;
@@ -181,6 +188,15 @@ impl eframe::App for AdmGuiApp {
                 if ui.button(s.btn_options).clicked() {
                     self.options_dlg.open_with(self.settings.clone());
                 }
+                ui.separator();
+
+                self.speed_limiter_ui.draw_toolbar_controls(
+                    ui,
+                    self.lang,
+                    &mut self.settings,
+                    &self.client,
+                );
+                ui.separator();
 
                 let mut picked_lang = self.lang;
                 egui::ComboBox::from_id_salt("toolbar_lang")
@@ -229,6 +245,12 @@ impl eframe::App for AdmGuiApp {
                             s.save_path_label,
                             task.output_path
                         ));
+                        self.speed_limiter_ui.draw_task_limit_control(
+                            ui,
+                            self.lang,
+                            task,
+                            &self.client,
+                        );
                     });
                     if task.status.starts_with("failed:") {
                         ui.colored_label(

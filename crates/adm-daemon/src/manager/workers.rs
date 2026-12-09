@@ -172,6 +172,7 @@ impl DownloadManager {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn launch_media_worker(
         &self,
         task_id: String,
@@ -180,6 +181,7 @@ impl DownloadManager {
         headers: HashMap<String, String>,
         backend: RemuxBackend,
         cancel_flag: Arc<AtomicBool>,
+        control: DownloadControl,
     ) {
         let (prog_tx, mut prog_rx) = broadcast::channel::<MediaProgressEvent>(64);
         let mgr_p = self.clone();
@@ -265,6 +267,8 @@ impl DownloadManager {
                         remux_backend: backend,
                         headers,
                         max_segment_retries: 4,
+                        global_limiter: control.global_limiter().cloned(),
+                        task_limiter: Some(control.task_limiter().clone()),
                     },
                     Some(cancel_flag.clone()),
                     Some(prog_tx),
@@ -288,6 +292,7 @@ impl DownloadManager {
                 entry.status.status = status.clone();
                 entry.status.active_workers = 0;
                 entry.status.speed_bps = 0;
+                entry.control = None;
                 entry.media_cancel = None;
                 entry.abort_handles.clear();
                 if let Some(b) = bytes {
@@ -301,6 +306,23 @@ impl DownloadManager {
                     entry.status.total_splits,
                     &status,
                 );
+                let st = entry.status.clone();
+                let _ = mgr.events_tx.send(Envelope::request(
+                    mgr.next_seq(),
+                    MessageBody::TaskProgress {
+                        task_id: st.task_id,
+                        url: st.url,
+                        filename: st.filename,
+                        output_path: st.output_path,
+                        downloaded_bytes: st.downloaded_bytes,
+                        total_bytes: st.total_bytes,
+                        speed_bps: 0,
+                        active_workers: 0,
+                        total_splits: st.total_splits,
+                        status,
+                        segments: st.segments,
+                    },
+                ));
             }
         });
 

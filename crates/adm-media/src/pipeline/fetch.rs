@@ -1,4 +1,4 @@
-use adm_core::format_error_chain;
+use adm_core::{format_error_chain, TwoTierLimiter};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 use std::collections::HashMap;
@@ -50,6 +50,7 @@ pub(crate) async fn fetch_text_retry(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn fetch_bytes_retry(
     client: &Client,
     url: &str,
@@ -58,6 +59,7 @@ pub(crate) async fn fetch_bytes_retry(
     max_retries: u32,
     live_bytes: Option<&Arc<AtomicU64>>,
     cancel_flag: Option<&Arc<AtomicBool>>,
+    rate_limiter: Option<&TwoTierLimiter>,
 ) -> Result<Vec<u8>, MediaPipelineError> {
     let mut attempt = 0;
     loop {
@@ -81,6 +83,12 @@ pub(crate) async fn fetch_bytes_retry(
                             }
                             match chunk_res {
                                 Ok(chunk) => {
+                                    if let Some(limiter) = rate_limiter {
+                                        limiter.acquire(chunk.len()).await;
+                                    }
+                                    if is_cancelled(cancel_flag) {
+                                        return Err(MediaPipelineError::Cancelled);
+                                    }
                                     if let Some(counter) = live_bytes {
                                         counter.fetch_add(chunk.len() as u64, Ordering::Relaxed);
                                     }

@@ -70,15 +70,13 @@ impl DownloadManager {
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| infer_name_from_url(&target_url));
                 let cfg = self.settings().await;
-                let limit = (cfg.global_speed_limit_kbps > 0)
-                    .then_some(cfg.global_speed_limit_kbps * 1024);
                 let task_id = self
                     .spawn_file_download(
                         target_url,
                         fname,
                         headers,
                         cfg.default_max_connections,
-                        limit,
+                        None,
                         None,
                     )
                     .await;
@@ -101,11 +99,15 @@ impl DownloadManager {
                     .unwrap_or_else(|| infer_name_from_url(&url));
                 let cfg = self.settings().await;
                 let conns = max_connections.unwrap_or(cfg.default_max_connections).max(1);
-                let limit = speed_limit_bps.or_else(|| {
-                    (cfg.global_speed_limit_kbps > 0).then_some(cfg.global_speed_limit_kbps * 1024)
-                });
                 let task_id = self
-                    .spawn_file_download(url, fname, headers, conns, limit, conflict_policy)
+                    .spawn_file_download(
+                        url,
+                        fname,
+                        headers,
+                        conns,
+                        speed_limit_bps.filter(|&r| r > 0),
+                        conflict_policy,
+                    )
                     .await;
                 MessageBody::DownloadDecision {
                     accepted: true,
@@ -231,6 +233,32 @@ impl DownloadManager {
                     message,
                 },
             },
+            MessageBody::SetGlobalSpeedLimiter {
+                enabled,
+                limit_kbps,
+            } => {
+                let settings = self.set_global_speed_limiter(enabled, limit_kbps).await;
+                let resolved_proxy = self.resolved_proxy_label().await;
+                let event = MessageBody::SettingsUpdated {
+                    settings,
+                    resolved_proxy,
+                };
+                let _ = self
+                    .events_tx
+                    .send(Envelope::request(self.next_seq(), event.clone()));
+                event
+            }
+            MessageBody::SetTaskSpeedLimit { task_id, rate_bps } => {
+                let ok = self.set_task_speed_limit(&task_id, rate_bps).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "task speed limit updated".into()
+                    } else {
+                        "task not found".into()
+                    }),
+                }
+            }
             MessageBody::FocusGui => {
                 let _ = self
                     .events_tx

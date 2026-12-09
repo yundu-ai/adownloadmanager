@@ -4,7 +4,7 @@ mod lifecycle;
 pub mod title;
 mod workers;
 
-use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy};
+use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{ConflictPolicy, Envelope, TaskStatusDto, DEFAULT_WS_PORT};
 use adm_media::{MediaDownloader, RemuxBackend};
 use adm_platform::{OsPlatform, RealOsPlatform};
@@ -34,6 +34,7 @@ pub struct TaskEntry {
 pub struct DownloadManager {
     engine: Arc<RwLock<Arc<DownloadEngine>>>,
     media: Arc<RwLock<Arc<MediaDownloader>>>,
+    global_limiter: TokenBucketLimiter,
     settings: Arc<RwLock<AppSettings>>,
     platform: Arc<dyn OsPlatform>,
     pub(crate) store: TaskStore,
@@ -84,7 +85,14 @@ impl DownloadManager {
             &proxy,
             &settings.default_user_agent,
         )?);
-        let media = Arc::new(MediaDownloader::new(engine.client().clone()));
+        let global_rate = (settings.global_speed_limit_kbps > 0)
+            .then_some(settings.global_speed_limit_kbps * 1024);
+        let global_limiter =
+            TokenBucketLimiter::with_enabled(global_rate, settings.speed_limiter_enabled);
+        let media = Arc::new(MediaDownloader::with_global_limiter(
+            engine.client().clone(),
+            global_limiter.clone(),
+        ));
         let (events_tx, _) = broadcast::channel(256);
 
         let _ = store.recover_interrupted_tasks();
@@ -104,6 +112,7 @@ impl DownloadManager {
                     active_workers: 0,
                     total_splits: r.total_splits,
                     status: r.status.clone(),
+                    speed_limit_bps: r.speed_limit_bps,
                     segments: vec![],
                 };
                 initial.insert(
@@ -125,6 +134,7 @@ impl DownloadManager {
         Ok(Self {
             engine: Arc::new(RwLock::new(engine)),
             media: Arc::new(RwLock::new(media)),
+            global_limiter,
             settings: Arc::new(RwLock::new(settings)),
             platform,
             store,
@@ -162,7 +172,10 @@ impl DownloadManager {
             &next.default_user_agent,
         )?);
         let resolved = new_engine.resolved_proxy().clone();
-        let new_media = Arc::new(MediaDownloader::new(new_engine.client().clone()));
+        let new_media = Arc::new(MediaDownloader::with_global_limiter(
+            new_engine.client().clone(),
+            self.global_limiter.clone(),
+        ));
 
         *self.engine.write().await = new_engine;
         *self.media.write().await = new_media;
@@ -170,8 +183,10 @@ impl DownloadManager {
         if let Err(e) = self.store.save_settings(&next) {
             warn!(error = %e, "failed to save settings to SQLite");
         }
-        let limit = (next.global_speed_limit_kbps > 0).then_some(next.global_speed_limit_kbps * 1024);
-        self.set_global_speed_limit(limit).await;
+        let limit =
+            (next.global_speed_limit_kbps > 0).then_some(next.global_speed_limit_kbps * 1024);
+        self.global_limiter.set_rate(limit).await;
+        self.global_limiter.set_enabled(next.speed_limiter_enabled);
         Ok(resolved)
     }
 
@@ -196,7 +211,10 @@ impl DownloadManager {
         }
         let new_engine = Arc::new(DownloadEngine::with_proxy_and_ua(&config, &s.default_user_agent)?);
         let resolved = new_engine.resolved_proxy().clone();
-        let new_media = Arc::new(MediaDownloader::new(new_engine.client().clone()));
+        let new_media = Arc::new(MediaDownloader::with_global_limiter(
+            new_engine.client().clone(),
+            self.global_limiter.clone(),
+        ));
         *self.engine.write().await = new_engine;
         *self.media.write().await = new_media;
         *self.settings.write().await = s.clone();
@@ -240,6 +258,7 @@ impl DownloadManager {
                 .await;
         }
 
+        let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
         let (category, dir) = self.resolve_category_and_dir(&filename, "file").await;
         let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
         let task_id = Uuid::new_v4().to_string();
@@ -280,10 +299,14 @@ impl DownloadManager {
             active_workers: 0,
             total_splits: 0,
             status: "downloading".into(),
+            speed_limit_bps,
             segments: vec![],
         };
 
-        let control = DownloadControl::new(speed_limit_bps);
+        let control = DownloadControl::with_global_limiter(
+            Some(self.global_limiter.clone()),
+            speed_limit_bps,
+        );
         self.tasks.write().await.insert(
             task_id.clone(),
             TaskEntry {
@@ -402,8 +425,10 @@ impl DownloadManager {
             active_workers: 8,
             total_splits: 0,
             status: "fetching manifest".into(),
+            speed_limit_bps: None,
             segments: vec![],
         };
+        let control = DownloadControl::with_global_limiter(Some(self.global_limiter.clone()), None);
         let cancel_flag = Arc::new(AtomicBool::new(false));
         self.tasks.write().await.insert(
             task_id.clone(),
@@ -413,7 +438,7 @@ impl DownloadManager {
                 max_connections: 8,
                 speed_limit_bps: None,
                 conflict_policy: None,
-                control: None,
+                control: Some(control.clone()),
                 media_cancel: Some(cancel_flag.clone()),
                 abort_handles: vec![],
             },
@@ -426,6 +451,7 @@ impl DownloadManager {
             headers,
             backend,
             cancel_flag,
+            control,
         );
         task_id
     }

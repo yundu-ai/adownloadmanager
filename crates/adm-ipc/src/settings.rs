@@ -19,6 +19,8 @@ pub struct AppSettings {
     pub language: String,
     pub download_dir: String,
     pub default_max_connections: usize,
+    #[serde(default)]
+    pub speed_limiter_enabled: bool,
     pub global_speed_limit_kbps: u64,
     pub default_user_agent: String,
     pub capture_extensions: Vec<String>,
@@ -41,6 +43,7 @@ impl Default for AppSettings {
             language: "zh-CN".to_string(),
             download_dir: default_download_dir().display().to_string(),
             default_max_connections: 8,
+            speed_limiter_enabled: false,
             global_speed_limit_kbps: 0,
             default_user_agent: default_user_agent(),
             capture_extensions: default_capture_extensions(),

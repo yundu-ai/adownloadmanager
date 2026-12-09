@@ -14,7 +14,7 @@ use crate::conflict::{finalize_part_file, part_path_for, ConflictPolicy};
 use crate::error::{AdmError, Result};
 use crate::probe::{probe_url, ProbeInfo};
 use crate::proxy::{apply_proxy, ProxyConfig, ResolvedProxy};
-use crate::rate_limiter::TokenBucketLimiter;
+pub use crate::rate_limiter::DownloadControl;
 use crate::scheduler::{DynamicSegmentScheduler, Segment};
 use crate::storage::{
     load_checkpoint, remove_checkpoint, save_checkpoint_atomic, DownloadCheckpoint,
@@ -93,44 +93,6 @@ pub struct DownloadSummary {
     pub resumed_from_checkpoint: bool,
     #[serde(default)]
     pub skipped: bool,
-}
-
-#[derive(Clone)]
-pub struct DownloadControl {
-    cancelled: Arc<AtomicBool>,
-    cancel_notify: Arc<Notify>,
-    limiter: TokenBucketLimiter,
-}
-
-impl DownloadControl {
-    pub fn new(speed_limit_bps: Option<u64>) -> Self {
-        Self {
-            cancelled: Arc::new(AtomicBool::new(false)),
-            cancel_notify: Arc::new(Notify::new()),
-            limiter: TokenBucketLimiter::new(speed_limit_bps),
-        }
-    }
-
-    pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::SeqCst);
-        self.cancel_notify.notify_waiters();
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::SeqCst)
-    }
-
-    pub async fn set_speed_limit(&self, rate_bps: Option<u64>) {
-        self.limiter.set_rate(rate_bps).await;
-    }
-
-    pub(crate) async fn acquire_rate(&self, bytes: usize) {
-        self.limiter.acquire(bytes).await;
-    }
-
-    pub(crate) fn cancelled_notified(&self) -> tokio::sync::futures::Notified<'_> {
-        self.cancel_notify.notified()
-    }
 }
 
 pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -414,7 +376,10 @@ impl DownloadEngine {
                 return Err(AdmError::Cancelled);
             }
             let chunk = item?;
-            control.acquire_rate(chunk.len()).await;
+            tokio::select! {
+                _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                _ = control.acquire_rate(chunk.len()) => {}
+            }
             file.write_all_at(offset, &chunk)?;
             offset += chunk.len() as u64;
 

@@ -208,6 +208,19 @@ impl TaskStore {
         Ok(())
     }
 
+    pub fn update_task_speed_limit(&self, task_id: &str, rate_bps: Option<u64>) -> Result<bool> {
+        let now = unix_now();
+        let conn = self.conn.lock().unwrap();
+        let n = conn.execute(
+            "UPDATE tasks
+             SET speed_limit_bps = ?2,
+                 updated_at = ?3
+             WHERE task_id = ?1",
+            params![task_id, rate_bps.map(|v| v as i64), now],
+        )?;
+        Ok(n > 0)
+    }
+
     pub fn list_tasks(&self) -> Result<Vec<StoredTask>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -375,6 +388,11 @@ mod tests {
         };
         assert_eq!(task.category, "Compressed");
         store.upsert_task(&task).unwrap();
+        assert!(store.update_task_speed_limit("t-1", Some(65_536)).unwrap());
+        assert_eq!(
+            store.get_task("t-1").unwrap().unwrap().speed_limit_bps,
+            Some(65_536)
+        );
         store.update_progress("t-1", 2048, Some(4096), 3, "downloading").unwrap();
 
         let recovered = store.recover_interrupted_tasks().unwrap();

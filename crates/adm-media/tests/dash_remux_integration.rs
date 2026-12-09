@@ -125,6 +125,8 @@ async fn end_to_end_dash_download_and_pure_rust_lossless_remux() {
             remux_backend: RemuxBackend::NativePureRust,
             headers: Default::default(),
             max_segment_retries: 2,
+            global_limiter: None,
+            task_limiter: None,
         })
         .await
         .unwrap();

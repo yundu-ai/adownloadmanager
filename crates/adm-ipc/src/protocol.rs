@@ -175,6 +175,16 @@ pub enum MessageBody {
     DeleteCategory {
         id: String,
     },
+    /// Dynamically toggle and/or adjust the shared global Speed Limiter at runtime.
+    SetGlobalSpeedLimiter {
+        enabled: bool,
+        limit_kbps: u64,
+    },
+    /// Dynamically set or clear a per-task speed limit override (in bytes/sec; `None` = unlimited).
+    SetTaskSpeedLimit {
+        task_id: String,
+        rate_bps: Option<u64>,
+    },
     /// Broadcast to bring an already-running `adm-gui` window to the foreground.
     FocusGui,
     TaskProgress {
@@ -228,6 +238,8 @@ pub struct TaskStatusDto {
     pub active_workers: usize,
     pub total_splits: u64,
     pub status: String,
+    #[serde(default)]
+    pub speed_limit_bps: Option<u64>,
     #[serde(default)]
     pub segments: Vec<SegmentDto>,
 }

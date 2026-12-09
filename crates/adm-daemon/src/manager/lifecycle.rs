@@ -1,8 +1,10 @@
 use adm_core::DownloadControl;
 use adm_media::RemuxBackend;
+use adm_store::AppSettings;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tracing::warn;
 
 use super::{is_media_manifest_url, DownloadManager};
 
@@ -69,7 +71,12 @@ impl DownloadManager {
             let url = entry.status.url.clone();
             let output_path = PathBuf::from(&entry.status.output_path);
             let headers = entry.headers.clone();
+            let control = DownloadControl::with_global_limiter(
+                Some(self.global_limiter.clone()),
+                entry.speed_limit_bps,
+            );
             let cancel_flag = Arc::new(AtomicBool::new(false));
+            entry.control = Some(control.clone());
             entry.media_cancel = Some(cancel_flag.clone());
             entry.status.task_kind = "media".into();
             entry.status.status = "fetching manifest".into();
@@ -88,11 +95,15 @@ impl DownloadManager {
                 headers,
                 RemuxBackend::Auto,
                 cancel_flag,
+                control,
             );
             return true;
         }
 
-        let control = DownloadControl::new(entry.speed_limit_bps);
+        let control = DownloadControl::with_global_limiter(
+            Some(self.global_limiter.clone()),
+            entry.speed_limit_bps,
+        );
         entry.control = Some(control.clone());
         entry.status.status = "downloading".into();
         let url = entry.status.url.clone();
@@ -160,20 +171,39 @@ impl DownloadManager {
         }
     }
 
-    pub async fn set_global_speed_limit(&self, rate_bps: Option<u64>) {
-        let controls: Vec<DownloadControl> = {
-            let mut guard = self.tasks.write().await;
-            let mut list = Vec::new();
-            for entry in guard.values_mut() {
-                entry.speed_limit_bps = rate_bps;
-                if let Some(c) = &entry.control {
-                    list.push(c.clone());
-                }
-            }
-            list
+    pub async fn set_global_speed_limiter(&self, enabled: bool, limit_kbps: u64) -> AppSettings {
+        let snapshot = {
+            let mut cfg = self.settings.write().await;
+            cfg.speed_limiter_enabled = enabled;
+            cfg.global_speed_limit_kbps = limit_kbps;
+            cfg.clone()
         };
-        for c in controls {
-            c.set_speed_limit(rate_bps).await;
+        if let Err(e) = self.store.save_settings(&snapshot) {
+            warn!(error = %e, "failed to persist speed limiter settings");
         }
+        let rate_bps = (limit_kbps > 0).then_some(limit_kbps * 1024);
+        self.global_limiter.set_rate(rate_bps).await;
+        self.global_limiter.set_enabled(enabled);
+        snapshot
+    }
+
+    pub async fn set_task_speed_limit(&self, task_id: &str, rate_bps: Option<u64>) -> bool {
+        let normalized = rate_bps.filter(|&r| r > 0);
+        let control = {
+            let mut guard = self.tasks.write().await;
+            let Some(entry) = guard.get_mut(task_id) else {
+                return false;
+            };
+            entry.speed_limit_bps = normalized;
+            entry.status.speed_limit_bps = normalized;
+            entry.control.clone()
+        };
+        if let Some(ctrl) = control {
+            ctrl.set_speed_limit(normalized).await;
+        }
+        if let Err(e) = self.store.update_task_speed_limit(task_id, normalized) {
+            warn!(task_id, error = %e, "failed to persist per-task speed limit");
+        }
+        true
     }
 }
