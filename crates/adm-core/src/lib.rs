@@ -1,13 +1,19 @@
+pub mod auth;
 pub mod conflict;
 pub mod engine;
 pub mod error;
+pub mod host_rules;
 pub mod probe;
 pub mod proxy;
 pub mod rate_limiter;
+pub mod request;
 pub mod scheduler;
 pub mod storage;
 mod worker;
 
+pub use auth::{
+    build_basic_header, parse_www_authenticate, send_with_auth, AuthChallenge, HttpAuth,
+};
 pub use conflict::{
     finalize_part_file, numbered_candidate, part_path_for, ConflictPolicy, FinalizeOutcome,
 };
@@ -16,7 +22,11 @@ pub use engine::{
     DEFAULT_USER_AGENT,
 };
 pub use error::{format_error_chain, AdmError, Result};
-pub use probe::{probe_url, ProbeInfo};
+pub use host_rules::{
+    extract_host, match_host_rule, matches_host_pattern, resolve_max_connections,
+    HostConnectionRule,
+};
+pub use probe::{probe_request, probe_url, ProbeInfo, ProbeOutcome};
 pub use proxy::{apply_proxy, normalize_proxy_url, resolve_proxy, ProxyConfig, ResolvedProxy};
 pub use rate_limiter::{TokenBucketLimiter, TwoTierLimiter};
 pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};

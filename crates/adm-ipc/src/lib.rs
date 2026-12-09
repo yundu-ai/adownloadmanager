@@ -16,5 +16,5 @@ pub use protocol::{
 };
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
-    AppSettings, ConflictPolicy,
+    AppSettings, ConflictPolicy, HostConnectionRule, SiteLogin,
 };

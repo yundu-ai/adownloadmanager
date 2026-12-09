@@ -2,7 +2,7 @@ use rusqlite::{params, Connection};
 
 pub use adm_ipc::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
-    AppSettings,
+    AppSettings, HostConnectionRule, SiteLogin,
 };
 
 use crate::Result;

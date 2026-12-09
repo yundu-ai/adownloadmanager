@@ -144,6 +144,8 @@ async fn main() {
                     max_connections: Some(connections),
                     speed_limit_bps: limit_kbps.map(|k| k * 1024),
                     conflict_policy: None,
+                    method: None,
+                    post_body_b64: None,
                 },
                 detach,
             )

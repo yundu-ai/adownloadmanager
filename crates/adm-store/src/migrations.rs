@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::{categories, settings, Result, StoreError};
 
 /// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+pub const CURRENT_SCHEMA_VERSION: u32 = 3;
 
 pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
     let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -47,7 +47,31 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
         version = 2;
     }
 
+    if version < 3 {
+        ensure_column(conn, "tasks", "method", "TEXT NOT NULL DEFAULT 'GET'")?;
+        ensure_column(conn, "tasks", "post_body_b64", "TEXT")?;
+        conn.pragma_update(None, "user_version", 3u32)?;
+        version = 3;
+    }
+
     let _ = version;
+    Ok(())
+}
+
+fn ensure_column(conn: &Connection, table: &str, col: &str, ddl: &str) -> Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    let mut exists = false;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name.eq_ignore_ascii_case(col) {
+            exists = true;
+            break;
+        }
+    }
+    if !exists {
+        conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {col} {ddl}"), [])?;
+    }
     Ok(())
 }
 

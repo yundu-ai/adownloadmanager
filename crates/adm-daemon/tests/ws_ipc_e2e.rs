@@ -260,6 +260,8 @@ async fn end_to_end_download_settings_and_lifecycle_over_websocket_ipc() {
             max_connections: Some(4),
             speed_limit_bps: None,
             conflict_policy: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;

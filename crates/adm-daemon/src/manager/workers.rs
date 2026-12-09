@@ -31,6 +31,8 @@ impl DownloadManager {
         filename: String,
         output_path: PathBuf,
         headers: HashMap<String, String>,
+        method: String,
+        post_body_b64: Option<String>,
         max_connections: usize,
         speed_limit_bps: Option<u64>,
         conflict_policy: ConflictPolicy,
@@ -39,6 +41,10 @@ impl DownloadManager {
         let output_path_str = output_path.display().to_string();
         let mut req = DownloadRequest::new(url.clone(), output_path);
         req.headers = headers;
+        req.method = method;
+        req.body = post_body_b64
+            .as_deref()
+            .and_then(adm_core::auth::crypto::base64_decode);
         req.max_connections = max_connections;
         req.speed_limit_bps = speed_limit_bps;
         req.conflict_policy = to_core_conflict_policy(conflict_policy);
@@ -105,6 +111,9 @@ impl DownloadManager {
         let tid = task_id;
         tokio::spawn(async move {
             let engine = mgr.current_engine().await;
+            if req.auth.is_none() {
+                req.auth = mgr.resolve_site_auth(&req.url).await;
+            }
             let res = engine.download(req, control, Some(prog_tx)).await;
             let (final_status, total, resolved_path) = match res {
                 Ok(summary) => {
@@ -257,7 +266,10 @@ impl DownloadManager {
         let tid_main = task_id.clone();
         let main_handle = tokio::spawn(async move {
             let media = mgr.current_media().await;
-            let concurrency = mgr.settings().await.default_max_connections.clamp(1, 32);
+            let concurrency = mgr
+                .resolve_effective_connections(&manifest_url, None)
+                .await
+                .clamp(1, 32);
             let res = media
                 .download_with_progress(
                     MediaDownloadOptions {

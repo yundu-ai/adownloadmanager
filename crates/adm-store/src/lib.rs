@@ -16,7 +16,7 @@ pub use categories::{
 pub use migrations::CURRENT_SCHEMA_VERSION;
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
-    AppSettings,
+    AppSettings, HostConnectionRule, SiteLogin,
 };
 
 #[derive(Debug, Error)]
@@ -33,6 +33,10 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
+fn default_http_method() -> String {
+    "GET".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StoredTask {
     pub task_id: String,
@@ -48,6 +52,10 @@ pub struct StoredTask {
     pub max_connections: usize,
     pub speed_limit_bps: Option<u64>,
     pub headers: HashMap<String, String>,
+    #[serde(default = "default_http_method")]
+    pub method: String,
+    #[serde(default)]
+    pub post_body_b64: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -100,12 +108,17 @@ impl TaskStore {
     pub fn upsert_task(&self, task: &StoredTask) -> Result<()> {
         let headers_json = serde_json::to_string(&task.headers)?;
         let conn = self.conn.lock().unwrap();
+        let method = if task.method.trim().is_empty() {
+            "GET"
+        } else {
+            task.method.trim()
+        };
         conn.execute(
             "INSERT INTO tasks (
                 task_id, url, filename, output_path, category, task_kind, status,
                 downloaded_bytes, total_bytes, total_splits, max_connections,
-                speed_limit_bps, headers_json, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                speed_limit_bps, headers_json, method, post_body_b64, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(task_id) DO UPDATE SET
                 url=excluded.url,
                 filename=excluded.filename,
@@ -119,6 +132,8 @@ impl TaskStore {
                 max_connections=excluded.max_connections,
                 speed_limit_bps=excluded.speed_limit_bps,
                 headers_json=excluded.headers_json,
+                method=excluded.method,
+                post_body_b64=excluded.post_body_b64,
                 updated_at=excluded.updated_at",
             params![
                 task.task_id,
@@ -134,6 +149,8 @@ impl TaskStore {
                 task.max_connections as i64,
                 task.speed_limit_bps.map(|v| v as i64),
                 headers_json,
+                method,
+                task.post_body_b64,
                 task.created_at,
                 task.updated_at,
             ],
@@ -226,7 +243,7 @@ impl TaskStore {
         let mut stmt = conn.prepare(
             "SELECT task_id, url, filename, output_path, category, task_kind, status,
                     downloaded_bytes, total_bytes, total_splits, max_connections,
-                    speed_limit_bps, headers_json, created_at, updated_at
+                    speed_limit_bps, headers_json, method, post_body_b64, created_at, updated_at
              FROM tasks
              ORDER BY created_at DESC",
         )?;
@@ -243,7 +260,7 @@ impl TaskStore {
         let mut stmt = conn.prepare(
             "SELECT task_id, url, filename, output_path, category, task_kind, status,
                     downloaded_bytes, total_bytes, total_splits, max_connections,
-                    speed_limit_bps, headers_json, created_at, updated_at
+                    speed_limit_bps, headers_json, method, post_body_b64, created_at, updated_at
              FROM tasks WHERE task_id = ?1",
         )?;
         let mut rows = stmt.query_map(params![task_id], row_to_task)?;
@@ -314,6 +331,7 @@ fn open_and_migrate_file(path: &Path) -> Result<Connection> {
 fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {
     let headers_json: String = row.get(12)?;
     let headers = serde_json::from_str(&headers_json).unwrap_or_default();
+    let method: String = row.get::<_, Option<String>>(13)?.unwrap_or_else(default_http_method);
     Ok(StoredTask {
         task_id: row.get(0)?,
         url: row.get(1)?,
@@ -328,8 +346,10 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {
         max_connections: row.get::<_, i64>(10)?.max(1) as usize,
         speed_limit_bps: row.get::<_, Option<i64>>(11)?.map(|v| v.max(0) as u64),
         headers,
-        created_at: row.get(13)?,
-        updated_at: row.get(14)?,
+        method,
+        post_body_b64: row.get(14)?,
+        created_at: row.get(15)?,
+        updated_at: row.get(16)?,
     })
 }
 
@@ -383,6 +403,8 @@ mod tests {
             max_connections: 8,
             speed_limit_bps: None,
             headers: HashMap::from([("Referer".into(), "https://example.com".into())]),
+            method: "POST".into(),
+            post_body_b64: Some("Zm9vPWJhcg==".into()),
             created_at: now,
             updated_at: now,
         };

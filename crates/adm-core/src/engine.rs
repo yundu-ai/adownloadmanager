@@ -1,99 +1,26 @@
+use bytes::Bytes;
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING};
-use reqwest::Client;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::path::PathBuf;
+use reqwest::{Client, Method, Response};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{broadcast, Notify};
 use tokio::time::{Duration, Instant};
 use tracing::info;
 
-use crate::conflict::{finalize_part_file, part_path_for, ConflictPolicy};
+use crate::auth::send_with_auth;
+use crate::conflict::{finalize_part_file, part_path_for};
 use crate::error::{AdmError, Result};
-use crate::probe::{probe_url, ProbeInfo};
+use crate::probe::{probe_request, ProbeInfo};
 use crate::proxy::{apply_proxy, ProxyConfig, ResolvedProxy};
 pub use crate::rate_limiter::DownloadControl;
-use crate::scheduler::{DynamicSegmentScheduler, Segment};
+pub use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
+use crate::scheduler::DynamicSegmentScheduler;
 use crate::storage::{
     load_checkpoint, remove_checkpoint, save_checkpoint_atomic, DownloadCheckpoint,
     RandomAccessFile,
 };
-use crate::worker::{build_header_map, spawn_reporter, worker_loop};
-
-/// Configuration for a single download task.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DownloadRequest {
-    pub url: String,
-    pub output_path: PathBuf,
-    #[serde(default = "default_connections")]
-    pub max_connections: usize,
-    #[serde(default = "default_min_split_size")]
-    pub min_split_size: u64,
-    #[serde(default = "default_max_retries")]
-    pub max_retries: u32,
-    #[serde(default)]
-    pub speed_limit_bps: Option<u64>,
-    #[serde(default)]
-    pub headers: HashMap<String, String>,
-    #[serde(default = "default_resume")]
-    pub resume: bool,
-    #[serde(default)]
-    pub conflict_policy: ConflictPolicy,
-}
-
-fn default_connections() -> usize {
-    8
-}
-fn default_min_split_size() -> u64 {
-    512 * 1024
-}
-fn default_max_retries() -> u32 {
-    5
-}
-fn default_resume() -> bool {
-    true
-}
-
-impl DownloadRequest {
-    pub fn new(url: impl Into<String>, output_path: impl Into<PathBuf>) -> Self {
-        Self {
-            url: url.into(),
-            output_path: output_path.into(),
-            max_connections: default_connections(),
-            min_split_size: default_min_split_size(),
-            max_retries: default_max_retries(),
-            speed_limit_bps: None,
-            headers: HashMap::new(),
-            resume: true,
-            conflict_policy: ConflictPolicy::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProgressEvent {
-    pub downloaded_bytes: u64,
-    pub total_bytes: Option<u64>,
-    pub speed_bps: u64,
-    pub active_workers: usize,
-    pub total_splits: u64,
-    pub segments: Vec<Segment>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DownloadSummary {
-    pub final_url: String,
-    pub output_path: PathBuf,
-    pub total_bytes: u64,
-    pub elapsed_ms: u64,
-    pub total_splits: u64,
-    pub used_dynamic_segmentation: bool,
-    pub resumed_from_checkpoint: bool,
-    #[serde(default)]
-    pub skipped: bool,
-}
+use crate::worker::{build_header_map, spawn_reporter, worker_loop, WorkerConfig};
 
 pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -156,11 +83,26 @@ impl DownloadEngine {
         progress_tx: Option<broadcast::Sender<ProgressEvent>>,
     ) -> Result<DownloadSummary> {
         let started = Instant::now();
+        let method = req.parsed_method()?;
+        let body_bytes = req.body.as_ref().map(|b| Bytes::copy_from_slice(b));
+        let stall_timeout = req.effective_stall_timeout();
         let extra_headers = build_header_map(&req.headers)?;
-        let probe = probe_url(&self.client, &req.url, &extra_headers).await?;
+
+        let outcome = probe_request(
+            &self.client,
+            &req.url,
+            &method,
+            body_bytes.as_ref(),
+            &extra_headers,
+            req.auth.as_ref(),
+            Some(stall_timeout),
+        )
+        .await?;
+        let probe = outcome.info;
 
         info!(
             url = %probe.final_url,
+            method = %method,
             size = ?probe.total_size,
             range = probe.supports_range,
             filename = %probe.suggested_filename,
@@ -171,9 +113,12 @@ impl DownloadEngine {
             (true, Some(total_size)) if total_size > 0 => {
                 self.download_segmented(
                     req,
+                    method,
+                    body_bytes,
                     probe,
                     total_size,
                     extra_headers,
+                    stall_timeout,
                     control,
                     progress_tx,
                     started,
@@ -200,8 +145,19 @@ impl DownloadEngine {
                 })
             }
             _ => {
-                self.download_single_stream(req, probe, extra_headers, control, progress_tx, started)
-                    .await
+                self.download_single_stream(
+                    req,
+                    method,
+                    body_bytes,
+                    probe,
+                    outcome.single_stream_response,
+                    extra_headers,
+                    stall_timeout,
+                    control,
+                    progress_tx,
+                    started,
+                )
+                .await
             }
         }
     }
@@ -210,9 +166,12 @@ impl DownloadEngine {
     async fn download_segmented(
         &self,
         req: DownloadRequest,
+        method: Method,
+        body: Option<Bytes>,
         probe: ProbeInfo,
         total_size: u64,
         extra_headers: HeaderMap,
+        stall_timeout: Duration,
         control: DownloadControl,
         progress_tx: Option<broadcast::Sender<ProgressEvent>>,
         started: Instant,
@@ -261,21 +220,27 @@ impl DownloadEngine {
         );
 
         let work_notify = Arc::new(Notify::new());
-        let if_range = probe.if_range_validator().map(|s| s.to_string());
-        let mut handles = Vec::with_capacity(max_conns);
+        let worker_cfg = Arc::new(WorkerConfig {
+            client: self.client.clone(),
+            method,
+            url: probe.final_url.clone(),
+            base_headers: extra_headers,
+            body,
+            auth: req.auth.clone(),
+            if_range: probe.if_range_validator().map(|s| s.to_string()),
+            max_retries: req.max_retries,
+            stall_timeout,
+        });
 
+        let mut handles = Vec::with_capacity(max_conns);
         for worker_idx in 0..max_conns {
             handles.push(tokio::spawn(worker_loop(
                 worker_idx,
-                self.client.clone(),
-                probe.final_url.clone(),
-                extra_headers.clone(),
-                if_range.clone(),
+                worker_cfg.clone(),
                 scheduler.clone(),
                 file.clone(),
                 control.clone(),
                 work_notify.clone(),
-                req.max_retries,
             )));
         }
 
@@ -344,25 +309,43 @@ impl DownloadEngine {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn download_single_stream(
         &self,
         req: DownloadRequest,
+        method: Method,
+        body: Option<Bytes>,
         probe: ProbeInfo,
+        existing_resp: Option<Response>,
         extra_headers: HeaderMap,
+        stall_timeout: Duration,
         control: DownloadControl,
         progress_tx: Option<broadcast::Sender<ProgressEvent>>,
         started: Instant,
     ) -> Result<DownloadSummary> {
-        let mut headers = extra_headers;
-        headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-
-        let resp = self.client.get(&probe.final_url).headers(headers).send().await?;
-        if !resp.status().is_success() {
-            return Err(AdmError::HttpStatus {
-                status: resp.status().as_u16(),
-                url: probe.final_url,
-            });
-        }
+        let resp = if let Some(r) = existing_resp {
+            r
+        } else {
+            let mut headers = extra_headers;
+            headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+            let r = send_with_auth(
+                &self.client,
+                &method,
+                &probe.final_url,
+                &headers,
+                body.as_ref(),
+                req.auth.as_ref(),
+                Some(stall_timeout),
+            )
+            .await?;
+            if !r.status().is_success() {
+                return Err(AdmError::HttpStatus {
+                    status: r.status().as_u16(),
+                    url: probe.final_url,
+                });
+            }
+            r
+        };
 
         let part_path = part_path_for(&req.output_path);
         let file = RandomAccessFile::open_or_create(&part_path, probe.total_size, true)?;
@@ -370,16 +353,38 @@ impl DownloadEngine {
         let mut offset = 0u64;
         let mut last_tick = Instant::now();
         let mut last_bytes = 0u64;
+        let mut stall_deadline = Instant::now() + stall_timeout;
 
-        while let Some(item) = stream.next().await {
+        loop {
             if control.is_cancelled() {
                 return Err(AdmError::Cancelled);
             }
+            let next_item = tokio::select! {
+                _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                res = tokio::time::timeout_at(stall_deadline, stream.next()) => {
+                    match res {
+                        Ok(item) => item,
+                        Err(_) => {
+                            return Err(AdmError::Stalled {
+                                segment_id: 0,
+                                timeout_ms: stall_timeout.as_millis() as u64,
+                            });
+                        }
+                    }
+                }
+            };
+            let Some(item) = next_item else {
+                break;
+            };
             let chunk = item?;
+            if chunk.is_empty() {
+                continue;
+            }
             tokio::select! {
                 _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
                 _ = control.acquire_rate(chunk.len()) => {}
             }
+            stall_deadline = Instant::now() + stall_timeout;
             file.write_all_at(offset, &chunk)?;
             offset += chunk.len() as u64;
 

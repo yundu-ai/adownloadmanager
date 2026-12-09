@@ -74,6 +74,8 @@ async fn concurrent_downloads_share_single_global_bandwidth_cap() {
             max_connections: Some(2),
             speed_limit_bps: None,
             conflict_policy: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;
@@ -87,6 +89,8 @@ async fn concurrent_downloads_share_single_global_bandwidth_cap() {
             max_connections: Some(2),
             speed_limit_bps: None,
             conflict_policy: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;
@@ -165,6 +169,8 @@ async fn per_task_speed_limit_caps_individual_task_below_global_cap() {
             max_connections: Some(2),
             speed_limit_bps: Some(64 * 1024),
             conflict_policy: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;
@@ -179,6 +185,8 @@ async fn per_task_speed_limit_caps_individual_task_below_global_cap() {
             max_connections: Some(2),
             speed_limit_bps: None,
             conflict_policy: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;
@@ -277,6 +285,8 @@ async fn dynamic_toggle_off_and_on_takes_effect_immediately_on_active_download()
             max_connections: Some(2),
             speed_limit_bps: None,
             conflict_policy: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;
@@ -332,6 +342,8 @@ async fn dynamic_toggle_off_and_on_takes_effect_immediately_on_active_download()
             max_connections: Some(1),
             speed_limit_bps: None,
             conflict_policy: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;

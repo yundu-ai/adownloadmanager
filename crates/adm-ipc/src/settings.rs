@@ -13,6 +13,21 @@ pub enum ConflictPolicy {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostConnectionRule {
+    pub pattern: String,
+    pub max_connections: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SiteLogin {
+    pub pattern: String,
+    pub username: String,
+    pub password: String,
+    #[serde(default)]
+    pub domain: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AppSettings {
     /// UI language code: `"zh-CN"` or `"en"`.
@@ -25,6 +40,12 @@ pub struct AppSettings {
     pub default_user_agent: String,
     pub capture_extensions: Vec<String>,
     pub excluded_domains: Vec<String>,
+    /// Per-domain max concurrent connection overrides (exact or `*.example.com`).
+    #[serde(default)]
+    pub host_connection_rules: Vec<HostConnectionRule>,
+    /// Site credentials matched by host pattern for HTTP Basic / Digest / NTLM authentication.
+    #[serde(default)]
+    pub site_logins: Vec<SiteLogin>,
     /// `"system"` | `"direct"` | `"manual"`
     pub proxy_mode: String,
     /// `"http"` | `"https"` | `"socks5h"`
@@ -48,6 +69,8 @@ impl Default for AppSettings {
             default_user_agent: default_user_agent(),
             capture_extensions: default_capture_extensions(),
             excluded_domains: default_excluded_domains(),
+            host_connection_rules: Vec::new(),
+            site_logins: Vec::new(),
             proxy_mode: "system".to_string(),
             proxy_scheme: "http".to_string(),
             proxy_host: "127.0.0.1".to_string(),

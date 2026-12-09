@@ -31,6 +31,9 @@ pub enum AdmError {
     #[error("download failed after {attempts} attempts: {reason}")]
     RetriesExhausted { attempts: u32, reason: String },
 
+    #[error("connection stalled on segment {segment_id} (no data for {timeout_ms}ms)")]
+    Stalled { segment_id: u64, timeout_ms: u64 },
+
     #[error("protocol error: {0}")]
     Protocol(String),
 }

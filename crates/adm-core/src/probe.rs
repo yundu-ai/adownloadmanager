@@ -1,11 +1,14 @@
+use bytes::Bytes;
 use reqwest::header::{
     HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, CONTENT_DISPOSITION, CONTENT_LENGTH,
     CONTENT_RANGE, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
 };
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, Method, Response, StatusCode};
 use serde::{Deserialize, Serialize};
+use tokio::time::Duration;
 use url::Url;
 
+use crate::auth::{send_with_auth, HttpAuth};
 use crate::error::{AdmError, Result};
 
 /// Metadata discovered from probing a remote URL before launching workers.
@@ -18,6 +21,13 @@ pub struct ProbeInfo {
     pub last_modified: Option<String>,
     pub content_type: Option<String>,
     pub suggested_filename: String,
+}
+
+/// Probe result together with an optional open `200 OK` response stream so non-Range
+/// downloads (especially single-use POST form submissions) do not re-submit the request.
+pub struct ProbeOutcome {
+    pub info: ProbeInfo,
+    pub single_stream_response: Option<Response>,
 }
 
 impl ProbeInfo {
@@ -34,20 +44,70 @@ impl ProbeInfo {
 }
 
 /// Probe a URL using `GET` + `Range: bytes=0-0` + `Accept-Encoding: identity`.
-///
-/// Using a 1-byte Range GET instead of HEAD is a deliberate download-manager technique
-/// (used by IDM and aria2): many CDNs, signed S3/GCS URLs, and PHP/dynamic scripts
-/// reject `HEAD` or omit `Accept-Ranges`, whereas `Range: bytes=0-0` conclusively proves
-/// 206 Partial Content support and returns the exact raw `Content-Range` total length.
 pub async fn probe_url(client: &Client, url: &str, extra_headers: &HeaderMap) -> Result<ProbeInfo> {
+    let outcome = probe_request(client, url, &Method::GET, None, extra_headers, None, None).await?;
+    Ok(outcome.info)
+}
+
+/// Probe a URL with arbitrary HTTP method (e.g. `GET` or `POST`), optional body, and HTTP auth.
+///
+/// If the server ignores `Range: bytes=0-0` and returns `200 OK`, the live response is retained in
+/// `ProbeOutcome.single_stream_response` so single-stream downloads consume it directly without
+/// re-POSTing form data.
+pub async fn probe_request(
+    client: &Client,
+    url: &str,
+    method: &Method,
+    body: Option<&Bytes>,
+    extra_headers: &HeaderMap,
+    auth: Option<&HttpAuth>,
+    timeout: Option<Duration>,
+) -> Result<ProbeOutcome> {
     let parsed = Url::parse(url)?;
     let mut headers = extra_headers.clone();
     headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
     headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
 
-    let resp = client.get(parsed.as_str()).headers(headers).send().await?;
-    let status = resp.status();
-    let final_url = resp.url().to_string();
+    let mut resp = send_with_auth(
+        client,
+        method,
+        parsed.as_str(),
+        &headers,
+        body,
+        auth,
+        timeout,
+    )
+    .await?;
+    let mut status = resp.status();
+    let mut final_url = resp.url().to_string();
+
+    // Some POST endpoints reject Range headers with 416/501; gracefully retry without Range.
+    if *method != Method::GET
+        && (status == StatusCode::RANGE_NOT_SATISFIABLE || status == StatusCode::NOT_IMPLEMENTED)
+    {
+        let total = resp
+            .headers()
+            .get(CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_range_total);
+        if total != Some(0) {
+            drop(resp);
+            let mut plain_headers = extra_headers.clone();
+            plain_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+            resp = send_with_auth(
+                client,
+                method,
+                parsed.as_str(),
+                &plain_headers,
+                body,
+                auth,
+                timeout,
+            )
+            .await?;
+            status = resp.status();
+            final_url = resp.url().to_string();
+        }
+    }
 
     if !status.is_success() && status != StatusCode::PARTIAL_CONTENT {
         // Some servers return 416 Range Not Satisfiable for empty (0-byte) files.
@@ -58,14 +118,17 @@ pub async fn probe_url(client: &Client, url: &str, extra_headers: &HeaderMap) ->
                 .and_then(|v| v.to_str().ok())
                 .and_then(parse_content_range_total);
             if total == Some(0) {
-                return Ok(ProbeInfo {
-                    suggested_filename: infer_filename(resp.headers(), resp.url()),
-                    final_url,
-                    total_size: Some(0),
-                    supports_range: false,
-                    etag: header_string(resp.headers(), &ETAG),
-                    last_modified: header_string(resp.headers(), &LAST_MODIFIED),
-                    content_type: header_string(resp.headers(), &CONTENT_TYPE),
+                return Ok(ProbeOutcome {
+                    info: ProbeInfo {
+                        suggested_filename: infer_filename(resp.headers(), resp.url()),
+                        final_url,
+                        total_size: Some(0),
+                        supports_range: false,
+                        etag: header_string(resp.headers(), &ETAG),
+                        last_modified: header_string(resp.headers(), &LAST_MODIFIED),
+                        content_type: header_string(resp.headers(), &CONTENT_TYPE),
+                    },
+                    single_stream_response: None,
                 });
             }
         }
@@ -99,9 +162,18 @@ pub async fn probe_url(client: &Client, url: &str, extra_headers: &HeaderMap) ->
         content_type: header_string(resp_headers, &CONTENT_TYPE),
     };
 
-    // Drop response immediately without downloading full body if server ignored Range and returned 200.
-    drop(resp);
-    Ok(info)
+    if supports_range || total_size == Some(0) {
+        drop(resp);
+        Ok(ProbeOutcome {
+            info,
+            single_stream_response: None,
+        })
+    } else {
+        Ok(ProbeOutcome {
+            info,
+            single_stream_response: Some(resp),
+        })
+    }
 }
 
 fn header_string(headers: &HeaderMap, name: &HeaderName) -> Option<String> {

@@ -91,6 +91,8 @@ async fn submit_file(
             max_connections: Some(2),
             speed_limit_bps: None,
             conflict_policy,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;
@@ -268,6 +270,8 @@ async fn category_crud_and_auto_subdirectory_archiving() {
             cookies: None,
             user_agent: None,
             headers: HashMap::new(),
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;

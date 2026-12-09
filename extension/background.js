@@ -3,6 +3,8 @@
 //   1. Primary: Local WebSocket (ws://127.0.0.1:17890, subprotocol "adm.v1")
 //   2. Fallback / Auto-Launch: Native Messaging ("com.adm.downloader") -> adm-native-host -> Named Pipe -> adm-daemon
 
+importScripts("post_cache.js");
+
 const DEFAULT_WS_URL = "ws://127.0.0.1:17890";
 const NATIVE_HOST = "com.adm.downloader";
 const MEDIA_MIME_MAP = {
@@ -28,6 +30,7 @@ class AdmBridge {
     this.excludedDomains = new Set();
     this.altSuppressed = false;
     this.pausedDownloads = new Map(); // downloadId -> { suggest, item }
+    this.postCache = new PostRequestCache();
     this.tabMedia = new Map(); // tabId -> Map<mediaUrl, entry>
     this.tasks = new Map(); // taskId -> TaskStatusDto
     this.keepaliveTimer = null;
@@ -41,6 +44,18 @@ class AdmBridge {
     chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       return this.onDeterminingFilename(item, suggest);
     });
+
+    // Capture POST form/raw bodies in a short-lived cache for POST download takeover
+    chrome.webRequest.onBeforeRequest.addListener(
+      (details) => this.postCache.record(details),
+      { urls: ["<all_urls>"] },
+      ["requestBody"]
+    );
+    chrome.webRequest.onBeforeSendHeaders.addListener(
+      (details) => this.postCache.attachContentType(details),
+      { urls: ["<all_urls>"] },
+      ["requestHeaders"]
+    );
 
     // Passive webRequest header sniffer for HLS / DASH / MP4 streams
     chrome.webRequest.onHeadersReceived.addListener(
@@ -348,6 +363,11 @@ class AdmBridge {
     (async () => {
       try {
         const cookies = await this.collectCookies(url);
+        const postEntry = this.postCache.consume(item.url, item.finalUrl);
+        const extraHeaders = {};
+        if (postEntry?.contentType) {
+          extraHeaders["Content-Type"] = postEntry.contentType;
+        }
         const decision = await this.request(
           {
             type: "offer_download",
@@ -360,6 +380,9 @@ class AdmBridge {
             referer: item.referrer || null,
             cookies,
             user_agent: navigator.userAgent,
+            headers: extraHeaders,
+            method: postEntry ? postEntry.method : null,
+            post_body_b64: postEntry ? postEntry.postBodyB64 : null,
           },
           3000
         );

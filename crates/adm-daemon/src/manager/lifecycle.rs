@@ -110,6 +110,8 @@ impl DownloadManager {
         let filename = entry.status.filename.clone();
         let output_path = PathBuf::from(&entry.status.output_path);
         let headers = entry.headers.clone();
+        let method = entry.method.clone();
+        let post_body_b64 = entry.post_body_b64.clone();
         let max_conns = entry.max_connections;
         let speed_limit = entry.speed_limit_bps;
         let effective_policy = entry.conflict_policy.unwrap_or(default_policy);
@@ -122,13 +124,19 @@ impl DownloadManager {
         );
         drop(guard);
 
+        let effective_conns = self
+            .resolve_effective_connections(&url, Some(max_conns))
+            .await;
+
         self.launch_file_worker(
             task_id.to_string(),
             url,
             filename,
             output_path,
             headers,
-            max_conns,
+            method,
+            post_body_b64,
+            effective_conns,
             speed_limit,
             effective_policy,
             control,

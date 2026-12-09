@@ -94,6 +94,8 @@ impl AddDialogsState {
                                 max_connections: Some(self.new_connections),
                                 speed_limit_bps: limit,
                                 conflict_policy: None,
+                                method: None,
+                                post_body_b64: None,
                             });
                             self.new_url.clear();
                             self.new_filename.clear();

@@ -1,4 +1,7 @@
-use adm_core::ProxyConfig;
+use adm_core::{
+    extract_host, matches_host_pattern, resolve_max_connections, HostConnectionRule, HttpAuth,
+    ProxyConfig,
+};
 use adm_ipc::{Envelope, MessageBody, RemuxBackendPreference, PROTOCOL_VERSION};
 use adm_media::RemuxBackend;
 use adm_store::AppSettings;
@@ -26,6 +29,49 @@ fn to_remux_backend(pref: RemuxBackendPreference) -> RemuxBackend {
 }
 
 impl DownloadManager {
+    pub async fn resolve_effective_connections(
+        &self,
+        url: &str,
+        explicit: Option<usize>,
+    ) -> usize {
+        let cfg = self.settings().await;
+        let rules: Vec<HostConnectionRule> = cfg
+            .host_connection_rules
+            .iter()
+            .map(|r| HostConnectionRule::new(r.pattern.clone(), r.max_connections))
+            .collect();
+        resolve_max_connections(url, cfg.default_max_connections, explicit, &rules)
+    }
+
+    pub async fn resolve_site_auth(&self, url: &str) -> Option<HttpAuth> {
+        let host = extract_host(url)?;
+        let cfg = self.settings().await;
+        let mut best: Option<(u8, usize, HttpAuth)> = None;
+        for login in &cfg.site_logins {
+            let pat = login.pattern.trim().to_ascii_lowercase();
+            if !matches_host_pattern(&pat, &host) {
+                continue;
+            }
+            let (rank, spec) = if pat == "*" {
+                (0u8, 0usize)
+            } else if let Some(s) = pat.strip_prefix("*.") {
+                (1u8, s.len())
+            } else {
+                (2u8, pat.len())
+            };
+            let better = match &best {
+                None => true,
+                Some((br, bs, _)) => (rank, spec) > (*br, *bs),
+            };
+            if better {
+                let mut auth = HttpAuth::new(login.username.clone(), login.password.clone());
+                auth.domain = login.domain.clone();
+                best = Some((rank, spec, auth));
+            }
+        }
+        best.map(|(_, _, a)| a)
+    }
+
     pub async fn handle_envelope(&self, env: Envelope) -> Envelope {
         let reply_seq = self.next_seq();
         let body = match env.body {
@@ -54,6 +100,8 @@ impl DownloadManager {
                 cookies,
                 user_agent,
                 mut headers,
+                method,
+                post_body_b64,
                 ..
             } => {
                 let target_url = final_url.unwrap_or(url);
@@ -69,15 +117,16 @@ impl DownloadManager {
                 let fname = filename
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| infer_name_from_url(&target_url));
-                let cfg = self.settings().await;
                 let task_id = self
-                    .spawn_file_download(
+                    .spawn_file_download_with_options(
                         target_url,
                         fname,
                         headers,
-                        cfg.default_max_connections,
                         None,
                         None,
+                        None,
+                        method,
+                        post_body_b64,
                     )
                     .await;
                 MessageBody::DownloadDecision {
@@ -93,20 +142,22 @@ impl DownloadManager {
                 max_connections,
                 speed_limit_bps,
                 conflict_policy,
+                method,
+                post_body_b64,
             } => {
                 let fname = filename
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| infer_name_from_url(&url));
-                let cfg = self.settings().await;
-                let conns = max_connections.unwrap_or(cfg.default_max_connections).max(1);
                 let task_id = self
-                    .spawn_file_download(
+                    .spawn_file_download_with_options(
                         url,
                         fname,
                         headers,
-                        conns,
+                        max_connections,
                         speed_limit_bps.filter(|&r| r > 0),
                         conflict_policy,
+                        method,
+                        post_body_b64,
                     )
                     .await;
                 MessageBody::DownloadDecision {

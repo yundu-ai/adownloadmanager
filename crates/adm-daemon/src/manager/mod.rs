@@ -5,7 +5,7 @@ pub mod title;
 mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
-use adm_ipc::{ConflictPolicy, Envelope, TaskStatusDto, DEFAULT_WS_PORT};
+use adm_ipc::{ConflictPolicy, Envelope, TaskStatusDto};
 use adm_media::{MediaDownloader, RemuxBackend};
 use adm_platform::{OsPlatform, RealOsPlatform};
 use adm_store::{unix_now, AppSettings, StoredTask, TaskStore};
@@ -18,10 +18,14 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use dispatch::proxy_config_from_settings;
+pub use title::is_media_manifest_url;
+pub(crate) use title::{infer_name_from_url, media_mp4_name};
 
 pub struct TaskEntry {
     pub status: TaskStatusDto,
     pub headers: HashMap<String, String>,
+    pub method: String,
+    pub post_body_b64: Option<String>,
     pub max_connections: usize,
     pub speed_limit_bps: Option<u64>,
     pub conflict_policy: Option<ConflictPolicy>,
@@ -120,6 +124,8 @@ impl DownloadManager {
                     TaskEntry {
                         status: dto,
                         headers: r.headers,
+                        method: r.method,
+                        post_body_b64: r.post_body_b64,
                         max_connections: r.max_connections,
                         speed_limit_bps: r.speed_limit_bps,
                         conflict_policy: None,
@@ -250,7 +256,39 @@ impl DownloadManager {
         speed_limit_bps: Option<u64>,
         conflict_policy: Option<ConflictPolicy>,
     ) -> String {
-        if is_media_manifest_url(&url) {
+        self.spawn_file_download_with_options(
+            url,
+            filename,
+            headers,
+            Some(max_connections),
+            speed_limit_bps,
+            conflict_policy,
+            None,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn spawn_file_download_with_options(
+        &self,
+        url: String,
+        filename: String,
+        headers: HashMap<String, String>,
+        explicit_max_connections: Option<usize>,
+        speed_limit_bps: Option<u64>,
+        conflict_policy: Option<ConflictPolicy>,
+        method: Option<String>,
+        post_body_b64: Option<String>,
+    ) -> String {
+        let normalized_method = method
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(str::to_ascii_uppercase)
+            .unwrap_or_else(|| "GET".to_string());
+
+        if normalized_method == "GET" && is_media_manifest_url(&url) {
             let resolved_name = self.resolve_media_filename(&url, &filename, &headers).await;
             info!(%url, output = %resolved_name, "auto-routing manifest URL to HLS/DASH media pipeline");
             return self
@@ -259,6 +297,9 @@ impl DownloadManager {
         }
 
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
+        let effective_conns = self
+            .resolve_effective_connections(&url, explicit_max_connections)
+            .await;
         let (category, dir) = self.resolve_category_and_dir(&filename, "file").await;
         let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
         let task_id = Uuid::new_v4().to_string();
@@ -276,9 +317,11 @@ impl DownloadManager {
             downloaded_bytes: 0,
             total_bytes: None,
             total_splits: 0,
-            max_connections: max_connections.max(1),
+            max_connections: effective_conns,
             speed_limit_bps,
             headers: headers.clone(),
+            method: normalized_method.clone(),
+            post_body_b64: post_body_b64.clone(),
             created_at: now,
             updated_at: now,
         };
@@ -312,7 +355,9 @@ impl DownloadManager {
             TaskEntry {
                 status: dto,
                 headers: headers.clone(),
-                max_connections: max_connections.max(1),
+                method: normalized_method.clone(),
+                post_body_b64: post_body_b64.clone(),
+                max_connections: effective_conns,
                 speed_limit_bps,
                 conflict_policy,
                 control: Some(control.clone()),
@@ -327,7 +372,9 @@ impl DownloadManager {
             filename,
             output_path,
             headers,
-            max_connections.max(1),
+            normalized_method,
+            post_body_b64,
+            effective_conns,
             speed_limit_bps,
             effective_policy,
             control,
@@ -407,6 +454,8 @@ impl DownloadManager {
             max_connections: 8,
             speed_limit_bps: None,
             headers: headers.clone(),
+            method: "GET".into(),
+            post_body_b64: None,
             created_at: now,
             updated_at: now,
         };
@@ -435,6 +484,8 @@ impl DownloadManager {
             TaskEntry {
                 status: dto,
                 headers: headers.clone(),
+                method: "GET".into(),
+                post_body_b64: None,
                 max_connections: 8,
                 speed_limit_bps: None,
                 conflict_policy: None,
@@ -455,36 +506,4 @@ impl DownloadManager {
         );
         task_id
     }
-}
-
-pub fn is_media_manifest_url(url: &str) -> bool {
-    let clean = url.split('?').next().unwrap_or(url).split('#').next().unwrap_or(url);
-    let lower = clean.to_ascii_lowercase();
-    lower.ends_with(".m3u8") || lower.ends_with(".mpd")
-}
-
-pub(crate) fn ensure_mp4_extension(name: &str) -> String {
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".m3u8") {
-        format!("{}.mp4", &name[..name.len() - 5])
-    } else if lower.ends_with(".mpd") {
-        format!("{}.mp4", &name[..name.len() - 4])
-    } else if lower.ends_with(".mp4") || lower.ends_with(".mkv") {
-        name.to_string()
-    } else {
-        format!("{name}.mp4")
-    }
-}
-
-pub(crate) fn media_mp4_name(url: &str) -> String {
-    let base = infer_name_from_url(url);
-    ensure_mp4_extension(&base)
-}
-
-pub(crate) fn infer_name_from_url(url: &str) -> String {
-    url::Url::parse(url)
-        .ok()
-        .and_then(|u| u.path_segments().and_then(|mut s| s.next_back()).map(str::to_string))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("download_{DEFAULT_WS_PORT}.bin"))
 }

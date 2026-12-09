@@ -1,0 +1,121 @@
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use tokio::time::Duration;
+
+use crate::auth::HttpAuth;
+use crate::conflict::ConflictPolicy;
+use crate::error::{AdmError, Result};
+use crate::scheduler::Segment;
+
+/// Configuration for a single download task.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadRequest {
+    pub url: String,
+    pub output_path: PathBuf,
+    #[serde(default = "default_method")]
+    pub method: String,
+    #[serde(default)]
+    pub body: Option<Vec<u8>>,
+    #[serde(default)]
+    pub auth: Option<HttpAuth>,
+    #[serde(default = "default_stall_timeout_secs")]
+    pub stall_timeout_secs: u64,
+    #[serde(default)]
+    pub stall_timeout_ms: Option<u64>,
+    #[serde(default = "default_connections")]
+    pub max_connections: usize,
+    #[serde(default = "default_min_split_size")]
+    pub min_split_size: u64,
+    #[serde(default = "default_max_retries")]
+    pub max_retries: u32,
+    #[serde(default)]
+    pub speed_limit_bps: Option<u64>,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
+    #[serde(default = "default_resume")]
+    pub resume: bool,
+    #[serde(default)]
+    pub conflict_policy: ConflictPolicy,
+}
+
+fn default_method() -> String {
+    "GET".to_string()
+}
+fn default_stall_timeout_secs() -> u64 {
+    15
+}
+fn default_connections() -> usize {
+    8
+}
+fn default_min_split_size() -> u64 {
+    512 * 1024
+}
+fn default_max_retries() -> u32 {
+    5
+}
+fn default_resume() -> bool {
+    true
+}
+
+impl DownloadRequest {
+    pub fn new(url: impl Into<String>, output_path: impl Into<PathBuf>) -> Self {
+        Self {
+            url: url.into(),
+            output_path: output_path.into(),
+            method: default_method(),
+            body: None,
+            auth: None,
+            stall_timeout_secs: default_stall_timeout_secs(),
+            stall_timeout_ms: None,
+            max_connections: default_connections(),
+            min_split_size: default_min_split_size(),
+            max_retries: default_max_retries(),
+            speed_limit_bps: None,
+            headers: HashMap::new(),
+            resume: true,
+            conflict_policy: ConflictPolicy::default(),
+        }
+    }
+
+    pub fn effective_stall_timeout(&self) -> Duration {
+        if let Some(ms) = self.stall_timeout_ms {
+            Duration::from_millis(ms.max(50))
+        } else {
+            Duration::from_secs(self.stall_timeout_secs.max(1))
+        }
+    }
+
+    pub(crate) fn parsed_method(&self) -> Result<Method> {
+        let trimmed = self.method.trim();
+        if trimmed.is_empty() {
+            return Ok(Method::GET);
+        }
+        Method::from_bytes(trimmed.to_ascii_uppercase().as_bytes())
+            .map_err(|e| AdmError::Protocol(format!("invalid HTTP method '{}': {e}", self.method)))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProgressEvent {
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub speed_bps: u64,
+    pub active_workers: usize,
+    pub total_splits: u64,
+    pub segments: Vec<Segment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadSummary {
+    pub final_url: String,
+    pub output_path: PathBuf,
+    pub total_bytes: u64,
+    pub elapsed_ms: u64,
+    pub total_splits: u64,
+    pub used_dynamic_segmentation: bool,
+    pub resumed_from_checkpoint: bool,
+    #[serde(default)]
+    pub skipped: bool,
+}

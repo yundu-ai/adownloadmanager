@@ -1,8 +1,47 @@
+use adm_ipc::DEFAULT_WS_PORT;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 use std::collections::HashMap;
 use tokio::time::Duration;
 use tracing::debug;
+
+pub fn is_media_manifest_url(url: &str) -> bool {
+    let clean = url
+        .split('?')
+        .next()
+        .unwrap_or(url)
+        .split('#')
+        .next()
+        .unwrap_or(url);
+    let lower = clean.to_ascii_lowercase();
+    lower.ends_with(".m3u8") || lower.ends_with(".mpd")
+}
+
+pub(crate) fn ensure_mp4_extension(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".m3u8") {
+        format!("{}.mp4", &name[..name.len() - 5])
+    } else if lower.ends_with(".mpd") {
+        format!("{}.mp4", &name[..name.len() - 4])
+    } else if lower.ends_with(".mp4") || lower.ends_with(".mkv") {
+        name.to_string()
+    } else {
+        format!("{name}.mp4")
+    }
+}
+
+pub(crate) fn media_mp4_name(url: &str) -> String {
+    let base = infer_name_from_url(url);
+    ensure_mp4_extension(&base)
+}
+
+pub(crate) fn infer_name_from_url(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.path_segments().and_then(|mut s| s.next_back()).map(str::to_string))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("download_{DEFAULT_WS_PORT}.bin"))
+}
 
 /// Extract a clean video filename (`<title>.mp4`) from an HTML document's `<title>`
 /// or `<meta property="og:title" ...>` tag.

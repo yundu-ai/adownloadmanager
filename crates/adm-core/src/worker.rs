@@ -1,6 +1,7 @@
+use bytes::Bytes;
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, IF_RANGE, RANGE};
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, Method, StatusCode};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,24 +10,33 @@ use tokio::sync::{broadcast, Notify};
 use tokio::time::{Duration, Instant};
 use tracing::{debug, warn};
 
+use crate::auth::{send_with_auth, HttpAuth};
 use crate::engine::{DownloadControl, ProgressEvent};
 use crate::error::{AdmError, Result};
 use crate::probe::ProbeInfo;
 use crate::scheduler::DynamicSegmentScheduler;
 use crate::storage::{save_checkpoint_atomic, DownloadCheckpoint, RandomAccessFile};
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone)]
+pub(crate) struct WorkerConfig {
+    pub client: Client,
+    pub method: Method,
+    pub url: String,
+    pub base_headers: HeaderMap,
+    pub body: Option<Bytes>,
+    pub auth: Option<HttpAuth>,
+    pub if_range: Option<String>,
+    pub max_retries: u32,
+    pub stall_timeout: Duration,
+}
+
 pub(crate) async fn worker_loop(
     worker_idx: usize,
-    client: Client,
-    url: String,
-    base_headers: HeaderMap,
-    if_range: Option<String>,
+    cfg: Arc<WorkerConfig>,
     scheduler: Arc<DynamicSegmentScheduler>,
     file: RandomAccessFile,
     control: DownloadControl,
     work_notify: Arc<Notify>,
-    max_retries: u32,
 ) -> Result<()> {
     let mut consecutive_failures = 0u32;
 
@@ -62,10 +72,7 @@ pub(crate) async fn worker_loop(
         );
 
         match fetch_segment(
-            &client,
-            &url,
-            &base_headers,
-            if_range.as_deref(),
+            &cfg,
             lease.segment_id,
             lease.start_offset,
             lease.initial_end,
@@ -90,6 +97,12 @@ pub(crate) async fn worker_loop(
             Err(err) => {
                 scheduler.release_on_error(lease.segment_id);
                 work_notify.notify_waiters();
+
+                // If another healthy worker already finished the rest of the file, exit cleanly.
+                if !scheduler.has_unfinished_work() {
+                    return Ok(());
+                }
+
                 consecutive_failures += 1;
                 warn!(
                     worker = worker_idx,
@@ -98,28 +111,37 @@ pub(crate) async fn worker_loop(
                     error = %err,
                     "segment fetch error, releasing remaining bytes back to scheduler"
                 );
-                if consecutive_failures > max_retries {
+                if consecutive_failures > cfg.max_retries {
+                    if !scheduler.has_unfinished_work() {
+                        return Ok(());
+                    }
                     return Err(AdmError::RetriesExhausted {
                         attempts: consecutive_failures,
                         reason: err.to_string(),
                     });
                 }
+
+                // Back off so healthy idle workers can immediately steal the released Pending segment.
                 let backoff_ms = (200u64 << consecutive_failures.min(5)).min(5_000);
-                tokio::select! {
-                    _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-                    _ = tokio::time::sleep(Duration::from_millis(backoff_ms)) => {}
+                let wake_at = Instant::now() + Duration::from_millis(backoff_ms);
+                loop {
+                    tokio::select! {
+                        _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                        _ = work_notify.notified() => {
+                            if !scheduler.has_unfinished_work() {
+                                return Ok(());
+                            }
+                        }
+                        _ = tokio::time::sleep_until(wake_at) => break,
+                    }
                 }
             }
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn fetch_segment(
-    client: &Client,
-    url: &str,
-    base_headers: &HeaderMap,
-    if_range: Option<&str>,
+    cfg: &WorkerConfig,
     segment_id: u64,
     start_offset: u64,
     initial_end: u64,
@@ -127,14 +149,14 @@ async fn fetch_segment(
     file: &RandomAccessFile,
     control: &DownloadControl,
 ) -> Result<()> {
-    let mut headers = base_headers.clone();
+    let mut headers = cfg.base_headers.clone();
     headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
     let range_val = format!("bytes={}-{}", start_offset, initial_end - 1);
     headers.insert(
         RANGE,
         HeaderValue::from_str(&range_val).map_err(|e| AdmError::Protocol(e.to_string()))?,
     );
-    if let Some(validator) = if_range {
+    if let Some(validator) = cfg.if_range.as_deref() {
         if let Ok(hv) = HeaderValue::from_str(validator) {
             headers.insert(IF_RANGE, hv);
         }
@@ -142,11 +164,28 @@ async fn fetch_segment(
 
     let resp = tokio::select! {
         _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-        r = client.get(url).headers(headers).send() => r?,
+        r = send_with_auth(
+            &cfg.client,
+            &cfg.method,
+            &cfg.url,
+            &headers,
+            cfg.body.as_ref(),
+            cfg.auth.as_ref(),
+            Some(cfg.stall_timeout),
+        ) => {
+            match r {
+                Ok(resp) => resp,
+                Err(AdmError::Stalled { timeout_ms, .. }) => {
+                    return Err(AdmError::Stalled { segment_id, timeout_ms });
+                }
+                Err(e) => return Err(e),
+            }
+        }
     };
+
     let status = resp.status();
     if status == StatusCode::OK {
-        if let Some(expected) = if_range {
+        if let Some(expected) = cfg.if_range.as_deref() {
             return Err(AdmError::ResourceModified {
                 expected: expected.to_string(),
                 actual: "200 OK (If-Range mismatch)".to_string(),
@@ -156,18 +195,30 @@ async fn fetch_segment(
     if status != StatusCode::PARTIAL_CONTENT {
         return Err(AdmError::HttpStatus {
             status: status.as_u16(),
-            url: url.to_string(),
+            url: cfg.url.clone(),
         });
     }
 
     let mut stream = resp.bytes_stream();
+    let mut stall_deadline = Instant::now() + cfg.stall_timeout;
+
     loop {
         if control.is_cancelled() {
             return Err(AdmError::Cancelled);
         }
         let next_item = tokio::select! {
             _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-            item = stream.next() => item,
+            res = tokio::time::timeout_at(stall_deadline, stream.next()) => {
+                match res {
+                    Ok(item) => item,
+                    Err(_) => {
+                        return Err(AdmError::Stalled {
+                            segment_id,
+                            timeout_ms: cfg.stall_timeout.as_millis() as u64,
+                        });
+                    }
+                }
+            }
         };
         let Some(item) = next_item else {
             break;
@@ -176,10 +227,12 @@ async fn fetch_segment(
         if chunk.is_empty() {
             continue;
         }
+
         tokio::select! {
             _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
             _ = control.acquire_rate(chunk.len()) => {}
         }
+        stall_deadline = Instant::now() + cfg.stall_timeout;
 
         let Some(outcome) = scheduler.commit_chunk(segment_id, chunk.len()) else {
             return Ok(());

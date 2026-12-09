@@ -85,6 +85,10 @@ pub enum MessageBody {
         user_agent: Option<String>,
         #[serde(default)]
         headers: HashMap<String, String>,
+        #[serde(default)]
+        method: Option<String>,
+        #[serde(default)]
+        post_body_b64: Option<String>,
     },
     /// Explicit direct file download request initiated from GUI or CLI.
     DownloadFile {
@@ -99,6 +103,10 @@ pub enum MessageBody {
         speed_limit_bps: Option<u64>,
         #[serde(default)]
         conflict_policy: Option<ConflictPolicy>,
+        #[serde(default)]
+        method: Option<String>,
+        #[serde(default)]
+        post_body_b64: Option<String>,
     },
     /// Daemon decision telling the caller whether a download was accepted and its task ID.
     DownloadDecision {

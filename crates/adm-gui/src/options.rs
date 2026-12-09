@@ -1,6 +1,6 @@
 use adm_ipc::{
     default_capture_extensions, default_excluded_domains, default_user_agent, AppSettings,
-    CategoryRule, ConflictPolicy,
+    CategoryRule, ConflictPolicy, HostConnectionRule,
 };
 use eframe::egui;
 
@@ -26,6 +26,8 @@ pub struct OptionsDialogState {
     pub excluded_text: String,
     pub global_limit_text: String,
     pub categories_editor: CategoriesEditorState,
+    pub new_rule_pattern: String,
+    pub new_rule_conns: usize,
 }
 
 impl OptionsDialogState {
@@ -46,6 +48,8 @@ impl OptionsDialogState {
             excluded_text,
             global_limit_text,
             categories_editor: CategoriesEditorState::default(),
+            new_rule_pattern: String::new(),
+            new_rule_conns: 2,
         }
     }
 
@@ -216,6 +220,69 @@ impl OptionsDialogState {
                                     .desired_width(90.0),
                             );
                         });
+                        ui.add_space(10.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+                        ui.label(s.opt_host_rules_title);
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.new_rule_pattern)
+                                    .hint_text(s.opt_host_pattern_hint)
+                                    .desired_width(280.0),
+                            );
+                            egui::ComboBox::from_id_salt("opt_new_rule_conns")
+                                .width(56.0)
+                                .selected_text(self.new_rule_conns.to_string())
+                                .show_ui(ui, |ui| {
+                                    for n in [1usize, 2, 4, 8, 16, 24, 32] {
+                                        ui.selectable_value(
+                                            &mut self.new_rule_conns,
+                                            n,
+                                            n.to_string(),
+                                        );
+                                    }
+                                });
+                            if ui.button(s.btn_add_rule).clicked() {
+                                let pat = self.new_rule_pattern.trim().to_string();
+                                if !pat.is_empty() {
+                                    if let Some(existing) = self
+                                        .draft
+                                        .host_connection_rules
+                                        .iter_mut()
+                                        .find(|r| r.pattern.eq_ignore_ascii_case(&pat))
+                                    {
+                                        existing.max_connections = self.new_rule_conns.max(1);
+                                    } else {
+                                        self.draft.host_connection_rules.push(HostConnectionRule {
+                                            pattern: pat,
+                                            max_connections: self.new_rule_conns.max(1),
+                                        });
+                                    }
+                                    self.new_rule_pattern.clear();
+                                }
+                            }
+                        });
+                        ui.add_space(4.0);
+                        let mut remove_idx: Option<usize> = None;
+                        egui::ScrollArea::vertical()
+                            .id_salt("host_rules_scroll")
+                            .max_height(120.0)
+                            .show(ui, |ui| {
+                                for (idx, rule) in
+                                    self.draft.host_connection_rules.iter().enumerate()
+                                {
+                                    ui.horizontal(|ui| {
+                                        ui.monospace(&rule.pattern);
+                                        ui.label(format!("→ {}", rule.max_connections));
+                                        if ui.small_button(s.btn_remove_rule).clicked() {
+                                            remove_idx = Some(idx);
+                                        }
+                                    });
+                                }
+                            });
+                        if let Some(idx) = remove_idx {
+                            self.draft.host_connection_rules.remove(idx);
+                        }
                     }
                     OptionsTab::Proxy => {
                         ui.radio_value(
