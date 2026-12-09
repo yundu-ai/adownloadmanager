@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `adm-daemon` 在 Windows、macOS、Linux 三端强制单实例运行；重复启动时检测已有实例并安全退出而不抢占端口或数据库
-- [ ] 跨平台本地 Socket 通道（Windows Named Pipe / macOS 与 Linux Unix Domain Socket）可由 `adm-native-host` 与 CLI 自动拉起未运行的 `adm-daemon` 并正常通信
-- [ ] `adm-gui` 不再直接持有下载引擎或打开 SQLite，所有任务列表、启停、删除与设置读写全部经由带 Token 鉴权的本地 WebSocket 协议完成，且关闭窗口后后台下载持续运行
-- [ ] 引入 `OsPlatform` 平台抽象与内存 Fake 替身，使所有系统级动作可在自动化测试中无副作用验证
-- [ ] SQLite 引入 `schema_version` 顺序自动迁移，旧库任务与设置无损升级；损坏数据库自动备份为 `.bak` 后重建
-- [ ] 建立首个以 `adm-daemon` 本地 WebSocket + 本地模拟 HTTP 服务器为接缝的端到端集成测试并全部通过
+- [x] `adm-daemon` 在 Windows、macOS、Linux 三端强制单实例运行；重复启动时检测已有实例并安全退出而不抢占端口或数据库
+- [x] 跨平台本地 Socket 通道（Windows Named Pipe / macOS 与 Linux Unix Domain Socket）可由 `adm-native-host` 与 CLI 自动拉起未运行的 `adm-daemon` 并正常通信
+- [x] `adm-gui` 不再直接持有下载引擎或打开 SQLite，所有任务列表、启停、删除与设置读写全部经由带 Token 鉴权的本地 WebSocket 协议完成，且关闭窗口后后台下载持续运行
+- [x] 引入 `OsPlatform` 平台抽象与内存 Fake 替身，使所有系统级动作可在自动化测试中无副作用验证
+- [x] SQLite 引入 `schema_version` 顺序自动迁移，旧库任务与设置无损升级；损坏数据库自动备份为 `.bak` 后重建
+- [x] 建立首个以 `adm-daemon` 本地 WebSocket + 本地模拟 HTTP 服务器为接缝的端到端集成测试并全部通过

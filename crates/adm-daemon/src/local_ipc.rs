@@ -4,12 +4,47 @@ use tracing::{info, warn};
 
 use crate::manager::DownloadManager;
 
+#[cfg(windows)]
+pub type LocalIpcStream = tokio::net::windows::named_pipe::NamedPipeClient;
+#[cfg(unix)]
+pub type LocalIpcStream = tokio::net::UnixStream;
+
 /// Run the default cross-platform local IPC server:
 /// - Windows: Named Pipe (`\\.\pipe\adm-ipc-v1`)
 /// - macOS / Linux: Unix Domain Socket (`adm-ipc-v1.sock`)
-pub async fn run_pipe_server(manager: DownloadManager) -> std::io::Result<()> {
+pub async fn run_local_ipc_server(manager: DownloadManager) -> std::io::Result<()> {
     let endpoint = adm_platform::local_socket_endpoint();
     run_local_ipc_server_at(&endpoint, manager).await
+}
+
+/// Connect to the default local IPC endpoint, auto-launching sibling `adm-daemon serve` if needed.
+pub async fn connect_or_launch_local_ipc() -> std::io::Result<LocalIpcStream> {
+    let endpoint = adm_platform::local_socket_endpoint();
+    if let Ok(s) = connect_local(&endpoint).await {
+        return Ok(s);
+    }
+    let _ = adm_platform::spawn_sibling_daemon(None);
+    for _ in 0..25 {
+        tokio::time::sleep(tokio::time::Duration::from_millis(120)).await;
+        if let Ok(s) = connect_local(&endpoint).await {
+            return Ok(s);
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::ConnectionRefused,
+        format!("could not connect to adm-daemon at {endpoint}"),
+    ))
+}
+
+#[cfg(windows)]
+async fn connect_local(endpoint: &str) -> std::io::Result<LocalIpcStream> {
+    use tokio::net::windows::named_pipe::ClientOptions;
+    ClientOptions::new().open(endpoint)
+}
+
+#[cfg(unix)]
+async fn connect_local(endpoint: &str) -> std::io::Result<LocalIpcStream> {
+    tokio::net::UnixStream::connect(endpoint).await
 }
 
 async fn serve_framed_stream<S>(stream: S, mgr: DownloadManager)
@@ -63,7 +98,6 @@ pub async fn run_local_ipc_server_at(
     loop {
         server.connect().await?;
         let connected = server;
-        // Immediately create next listening instance so concurrent Native Hosts never block.
         server = ServerOptions::new().create(endpoint)?;
 
         let mgr = manager.clone();

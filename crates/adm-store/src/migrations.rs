@@ -45,8 +45,17 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn verify_integrity(conn: &Connection) -> Result<()> {
+    let status: String = conn.pragma_query_value(None, "quick_check", |row| row.get(0))?;
+    if !status.eq_ignore_ascii_case("ok") {
+        return Err(StoreError::Corrupt(status));
+    }
+    Ok(())
+}
+
 pub(crate) fn is_corruption_error(err: &StoreError) -> bool {
     match err {
+        StoreError::Corrupt(_) => true,
         StoreError::Sqlite(rusqlite::Error::SqliteFailure(inner, _)) => matches!(
             inner.code,
             ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt

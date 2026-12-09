@@ -111,7 +111,19 @@ async fn rejects_untrusted_web_origin_and_missing_bearer_token() {
         "local client without bearer token must be rejected"
     );
 
-    // 2. Arbitrary web Origin (even with token) -> rejected to prevent CSRF
+    // 2. Spoofed chrome-extension Origin WITHOUT token -> rejected (ADR-0004)
+    let mut spoof_ext_req = format!("ws://{addr}").into_client_request().unwrap();
+    spoof_ext_req
+        .headers_mut()
+        .insert("Origin", "chrome-extension://spoofed".parse().unwrap());
+    assert!(
+        tokio_tungstenite::connect_async(spoof_ext_req)
+            .await
+            .is_err(),
+        "extension origin without valid bearer token must be rejected"
+    );
+
+    // 3. Arbitrary web Origin (even with token) -> rejected to prevent CSRF
     let mut evil_req = format!("ws://{addr}/?token={token}")
         .into_client_request()
         .unwrap();
@@ -123,7 +135,7 @@ async fn rejects_untrusted_web_origin_and_missing_bearer_token() {
         "untrusted web origin must always be rejected"
     );
 
-    // 3. No origin + valid token -> accepted
+    // 4. No origin + valid token -> accepted
     let ok_url = format!("ws://{addr}/?token={token}");
     let (mut ws, _) = tokio_tungstenite::connect_async(&ok_url)
         .await
@@ -138,6 +150,30 @@ async fn rejects_untrusted_web_origin_and_missing_bearer_token() {
     let msg = ws.next().await.unwrap().unwrap();
     let reply: Envelope = serde_json::from_str(msg.to_text().unwrap()).unwrap();
     assert!(matches!(reply.body, MessageBody::Pong));
+
+    // 5. FocusGui broadcast reaches connected GUI client
+    let (mut ws2, _) = tokio_tungstenite::connect_async(&ok_url)
+        .await
+        .expect("second authorized client should connect");
+    ws2.send(Message::Text(
+        serde_json::to_string(&Envelope::request(1, MessageBody::FocusGui))
+            .unwrap()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let focus_ev = timeout(Duration::from_secs(3), async {
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            let env: Envelope = serde_json::from_str(&txt).unwrap();
+            if matches!(env.body, MessageBody::FocusGui) {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap();
+    assert!(focus_ev, "FocusGui must broadcast to active GUI client");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

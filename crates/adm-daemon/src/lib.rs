@@ -1,7 +1,7 @@
+pub mod local_ipc;
 pub mod manager;
-pub mod pipe_server;
 pub mod ws_server;
 
+pub use local_ipc::{connect_or_launch_local_ipc, run_local_ipc_server, run_local_ipc_server_at};
 pub use manager::DownloadManager;
-pub use pipe_server::{run_local_ipc_server_at, run_pipe_server};
 pub use ws_server::{run_ws_server, run_ws_server_on_listener};

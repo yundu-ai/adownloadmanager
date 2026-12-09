@@ -1,5 +1,5 @@
 use adm_core::ProxyConfig;
-use adm_ipc::{Envelope, MessageBody, PROTOCOL_VERSION};
+use adm_ipc::{Envelope, MessageBody, RemuxBackendPreference, PROTOCOL_VERSION};
 use adm_media::RemuxBackend;
 use adm_store::AppSettings;
 use tracing::info;
@@ -17,11 +17,11 @@ pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
     }
 }
 
-fn parse_remux_backend(raw: Option<&str>) -> RemuxBackend {
-    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-        Some("native") => RemuxBackend::NativePureRust,
-        Some("ffmpeg") => RemuxBackend::FfmpegCopy,
-        _ => RemuxBackend::Auto,
+fn to_remux_backend(pref: RemuxBackendPreference) -> RemuxBackend {
+    match pref {
+        RemuxBackendPreference::Auto => RemuxBackend::Auto,
+        RemuxBackendPreference::Native => RemuxBackend::NativePureRust,
+        RemuxBackendPreference::Ffmpeg => RemuxBackend::FfmpegCopy,
     }
 }
 
@@ -131,7 +131,7 @@ impl DownloadManager {
                 remux_backend,
             } => {
                 let raw_name = filename.unwrap_or_default();
-                let backend = parse_remux_backend(remux_backend.as_deref());
+                let backend = to_remux_backend(remux_backend);
                 let task_id = self
                     .spawn_media_download(manifest_url, raw_name, headers, backend)
                     .await;
@@ -151,7 +151,7 @@ impl DownloadManager {
                     message: Some(if ok { "paused".into() } else { "not found".into() }),
                 }
             }
-            MessageBody::StopAllTasks => {
+            MessageBody::PauseAllTasks => {
                 self.stop_all_tasks().await;
                 MessageBody::Ack {
                     ok: true,
@@ -212,11 +212,13 @@ impl DownloadManager {
                     message: e.to_string(),
                 },
             },
-            MessageBody::SetGlobalSpeedLimit { rate_bps } => {
-                self.set_global_speed_limit(rate_bps).await;
+            MessageBody::FocusGui => {
+                let _ = self
+                    .events_tx
+                    .send(Envelope::request(self.next_seq(), MessageBody::FocusGui));
                 MessageBody::Ack {
                     ok: true,
-                    message: Some("speed limit updated".into()),
+                    message: Some("focus requested".into()),
                 }
             }
             other => MessageBody::Error {

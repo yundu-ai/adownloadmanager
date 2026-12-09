@@ -1,6 +1,6 @@
-use adm_ipc::{AppSettings, Envelope, MessageBody, TaskStatusDto};
+use adm_ipc::{load_or_create_token, AppSettings, Envelope, MessageBody, TaskStatusDto};
+use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -14,6 +14,7 @@ pub struct ClientSnapshot {
     pub tasks: Vec<TaskStatusDto>,
     pub settings: AppSettings,
     pub settings_version: u64,
+    pub focus_counter: u64,
     pub resolved_proxy: String,
     pub status_msg: String,
 }
@@ -25,6 +26,7 @@ impl Default for ClientSnapshot {
             tasks: Vec::new(),
             settings: AppSettings::default(),
             settings_version: 0,
+            focus_counter: 0,
             resolved_proxy: "connecting...".into(),
             status_msg: "Connecting to adm-daemon...".into(),
         }
@@ -40,12 +42,12 @@ pub struct DaemonClient {
 }
 
 impl DaemonClient {
-    pub fn connect(rt: &Arc<Runtime>, port: u16, token: String) -> Self {
+    pub fn connect(rt: &Arc<Runtime>, port: u16) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(ClientSnapshot::default()));
         let bg_state = state.clone();
         rt.spawn(async move {
-            run_ws_loop(port, token, cmd_rx, bg_state).await;
+            run_ws_loop(port, cmd_rx, bg_state).await;
         });
         Self { cmd_tx, state }
     }
@@ -59,19 +61,58 @@ impl DaemonClient {
     }
 }
 
+/// Send a one-shot `FocusGui` request to the running `adm-daemon` so the already-open GUI window
+/// comes to the foreground when a second `adm-gui` instance is launched.
+pub async fn request_focus_existing_gui(port: u16) {
+    let Ok(token) = load_or_create_token() else {
+        return;
+    };
+    let url = format!("ws://127.0.0.1:{port}/?token={token}");
+    if let Ok((mut ws, _)) = tokio_tungstenite::connect_async(&url).await {
+        let env = Envelope::request(1, MessageBody::FocusGui);
+        if let Ok(json) = serde_json::to_string(&env) {
+            let _ = ws.send(Message::Text(json.into())).await;
+            let _ = tokio::time::timeout(Duration::from_millis(500), ws.next()).await;
+        }
+        let _ = ws.close(None).await;
+    }
+}
+
+async fn send_envelope<S>(ws_write: &mut S, seq: &mut u64, body: MessageBody) -> bool
+where
+    S: SinkExt<Message> + Unpin,
+{
+    let env = Envelope::request(*seq, body);
+    *seq += 1;
+    match serde_json::to_string(&env) {
+        Ok(json) => ws_write.send(Message::Text(json.into())).await.is_ok(),
+        Err(_) => false,
+    }
+}
+
 async fn run_ws_loop(
     port: u16,
-    token: String,
     mut cmd_rx: mpsc::UnboundedReceiver<MessageBody>,
     state: Arc<Mutex<ClientSnapshot>>,
 ) {
-    let url = format!("ws://127.0.0.1:{port}/?token={token}");
     let mut seq: u64 = 1;
-    let mut launched_once = false;
+    let mut consecutive_failures: u32 = 0;
 
     loop {
+        // Re-read token on every connect attempt so GUI and newly-spawned daemon always agree.
+        let token = match load_or_create_token() {
+            Ok(t) => t,
+            Err(e) => {
+                warn!(error = %e, "failed to load IPC token");
+                sleep(Duration::from_millis(500)).await;
+                continue;
+            }
+        };
+        let url = format!("ws://127.0.0.1:{port}/?token={token}");
+
         match tokio_tungstenite::connect_async(&url).await {
             Ok((ws, _)) => {
+                consecutive_failures = 0;
                 info!(%port, "adm-gui connected to adm-daemon over WebSocket");
                 if let Ok(mut g) = state.lock() {
                     g.connected = true;
@@ -80,65 +121,51 @@ async fn run_ws_loop(
 
                 let (mut ws_write, mut ws_read) = ws.split();
 
-                for init_msg in [
+                let init_ok = send_envelope(
+                    &mut ws_write,
+                    &mut seq,
                     MessageBody::Hello {
                         client_version: env!("CARGO_PKG_VERSION").into(),
                         browser: "adm-gui".into(),
-                        auth_token: Some(token.clone()),
+                        auth_token: Some(token),
                     },
-                    MessageBody::GetSettings,
-                    MessageBody::ListTasks,
-                ] {
-                    let env = Envelope::request(seq, init_msg);
-                    seq += 1;
-                    if let Ok(json) = serde_json::to_string(&env) {
-                        if ws_write.send(Message::Text(json.into())).await.is_err() {
-                            break;
-                        }
-                    }
-                }
+                )
+                .await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::GetSettings).await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await;
 
-                let mut sync_tick = tokio::time::interval(Duration::from_millis(800));
-                loop {
-                    tokio::select! {
-                        Some(cmd) = cmd_rx.recv() => {
-                            let env = Envelope::request(seq, cmd);
-                            seq += 1;
-                            if let Ok(json) = serde_json::to_string(&env) {
-                                if ws_write.send(Message::Text(json.into())).await.is_err() {
+                if init_ok {
+                    let mut sync_tick = tokio::time::interval(Duration::from_millis(800));
+                    loop {
+                        tokio::select! {
+                            Some(cmd) = cmd_rx.recv() => {
+                                if !send_envelope(&mut ws_write, &mut seq, cmd).await {
                                     break;
                                 }
                             }
-                        }
-                        _ = sync_tick.tick() => {
-                            let env = Envelope::request(seq, MessageBody::ListTasks);
-                            seq += 1;
-                            if let Ok(json) = serde_json::to_string(&env) {
-                                if ws_write.send(Message::Text(json.into())).await.is_err() {
+                            _ = sync_tick.tick() => {
+                                if !send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await {
                                     break;
                                 }
                             }
-                        }
-                        incoming = ws_read.next() => {
-                            match incoming {
-                                Some(Ok(Message::Text(txt))) => {
-                                    if let Ok(env) = serde_json::from_str::<Envelope>(&txt) {
-                                        let needs_refresh = apply_incoming(&state, env);
-                                        if needs_refresh {
-                                            let req = Envelope::request(seq, MessageBody::ListTasks);
-                                            seq += 1;
-                                            if let Ok(json) = serde_json::to_string(&req) {
-                                                let _ = ws_write.send(Message::Text(json.into())).await;
+                            incoming = ws_read.next() => {
+                                match incoming {
+                                    Some(Ok(Message::Text(txt))) => {
+                                        if let Ok(env) = serde_json::from_str::<Envelope>(&txt) {
+                                            if apply_incoming(&state, env)
+                                                && !send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await
+                                            {
+                                                break;
                                             }
                                         }
                                     }
+                                    Some(Ok(Message::Close(_))) | None => break,
+                                    Some(Err(e)) => {
+                                        warn!(error = %e, "WS read error in adm-gui");
+                                        break;
+                                    }
+                                    _ => {}
                                 }
-                                Some(Ok(Message::Close(_))) | None => break,
-                                Some(Err(e)) => {
-                                    warn!(error = %e, "WS read error in adm-gui");
-                                    break;
-                                }
-                                _ => {}
                             }
                         }
                     }
@@ -150,10 +177,10 @@ async fn run_ws_loop(
                 }
             }
             Err(_) => {
-                if !launched_once {
-                    launched_once = true;
-                    spawn_sibling_daemon(port);
+                if consecutive_failures == 0 || consecutive_failures % 10 == 0 {
+                    let _ = spawn_sibling_daemon(Some(port));
                 }
+                consecutive_failures = consecutive_failures.saturating_add(1);
                 if let Ok(mut g) = state.lock() {
                     g.connected = false;
                     g.status_msg = format!("Starting / connecting adm-daemon on :{port}...");
@@ -187,6 +214,10 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
             g.resolved_proxy = resolved_proxy;
             false
         }
+        MessageBody::FocusGui => {
+            g.focus_counter += 1;
+            false
+        }
         MessageBody::TaskProgress {
             task_id,
             downloaded_bytes,
@@ -215,28 +246,5 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
             true
         }
         _ => false,
-    }
-}
-
-fn spawn_sibling_daemon(port: u16) {
-    let bin = if cfg!(windows) {
-        "adm-daemon.exe"
-    } else {
-        "adm-daemon"
-    };
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let daemon = dir.join(bin);
-            if daemon.exists() {
-                let mut cmd = Command::new(daemon);
-                cmd.args(["serve", "--port", &port.to_string()]);
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    cmd.creation_flags(0x0800_0000);
-                }
-                let _ = cmd.spawn();
-            }
-        }
     }
 }

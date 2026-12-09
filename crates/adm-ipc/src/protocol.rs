@@ -22,6 +22,15 @@ pub struct Envelope {
     pub body: MessageBody,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemuxBackendPreference {
+    #[default]
+    Auto,
+    Native,
+    Ffmpeg,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MessageBody {
@@ -106,9 +115,8 @@ pub enum MessageBody {
         filename: Option<String>,
         #[serde(default)]
         headers: HashMap<String, String>,
-        /// Optional remux backend preference: `"auto"` | `"native"` | `"ffmpeg"`.
         #[serde(default)]
-        remux_backend: Option<String>,
+        remux_backend: RemuxBackendPreference,
     },
     ListTasks,
     TaskList {
@@ -117,7 +125,7 @@ pub enum MessageBody {
     CancelTask {
         task_id: String,
     },
-    StopAllTasks,
+    PauseAllTasks,
     ResumeTask {
         task_id: String,
     },
@@ -142,9 +150,8 @@ pub enum MessageBody {
         settings: AppSettings,
         resolved_proxy: String,
     },
-    SetGlobalSpeedLimit {
-        rate_bps: Option<u64>,
-    },
+    /// Broadcast to bring an already-running `adm-gui` window to the foreground.
+    FocusGui,
     TaskProgress {
         task_id: String,
         url: String,

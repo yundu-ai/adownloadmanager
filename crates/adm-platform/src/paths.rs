@@ -56,6 +56,19 @@ pub fn daemon_lock_path() -> PathBuf {
     data_dir().join("adm-daemon.lock")
 }
 
+pub fn gui_lock_path() -> PathBuf {
+    data_dir().join("adm-gui.lock")
+}
+
+/// Platform-appropriate executable filename (appends `.exe` on Windows).
+pub fn exe_name(stem: &str) -> String {
+    if cfg!(windows) {
+        format!("{stem}.exe")
+    } else {
+        stem.to_string()
+    }
+}
+
 /// Cross-platform local IPC socket endpoint:
 /// - Windows: Named Pipe (`\\.\pipe\adm-ipc-v1`)
 /// - macOS / Linux: Unix Domain Socket (`adm-ipc-v1.sock`)

@@ -114,7 +114,9 @@ impl OsPlatform for RealOsPlatform {
         #[cfg(target_os = "windows")]
         {
             let _ = (title, body);
-            Ok(())
+            Err(PlatformError::Command(
+                "Windows toast notification backend is wired in ticket 10".into(),
+            ))
         }
     }
 
@@ -140,38 +142,10 @@ impl OsPlatform for RealOsPlatform {
         ))
     }
 
-    fn power_action(&self, action: PowerAction) -> Result<(), PlatformError> {
-        match action {
-            PowerAction::ExitApp => std::process::exit(0),
-            PowerAction::Sleep => {
-                #[cfg(target_os = "windows")]
-                {
-                    spawn_detached("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"])
-                }
-                #[cfg(target_os = "macos")]
-                {
-                    spawn_detached("pmset", &["sleepnow"])
-                }
-                #[cfg(all(unix, not(target_os = "macos")))]
-                {
-                    spawn_detached("systemctl", &["suspend"])
-                }
-            }
-            PowerAction::Shutdown => {
-                #[cfg(target_os = "windows")]
-                {
-                    spawn_detached("shutdown", &["/s", "/t", "0"])
-                }
-                #[cfg(target_os = "macos")]
-                {
-                    spawn_detached("osascript", &["-e", "tell app \"System Events\" to shut down"])
-                }
-                #[cfg(all(unix, not(target_os = "macos")))]
-                {
-                    spawn_detached("systemctl", &["poweroff"])
-                }
-            }
-        }
+    fn power_action(&self, _action: PowerAction) -> Result<(), PlatformError> {
+        Err(PlatformError::Command(
+            "power actions are wired in ticket 17".into(),
+        ))
     }
 
     fn detect_ffmpeg(&self, override_path: Option<&Path>) -> Option<FfmpegInfo> {

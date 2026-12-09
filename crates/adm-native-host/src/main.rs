@@ -11,8 +11,7 @@ use adm_ipc::{
     read_frame_async, read_frame_sync, write_frame_async, write_frame_sync, Envelope, FrameError,
     MessageBody,
 };
-use adm_platform::local_socket_endpoint;
-use std::process::Command;
+use adm_platform::{local_socket_endpoint, spawn_sibling_daemon};
 use tokio::sync::mpsc;
 use tokio::time::{sleep, Duration};
 
@@ -94,7 +93,7 @@ async fn connect_or_launch_daemon() -> Result<LocalStream, String> {
         return Ok(client);
     }
 
-    spawn_sibling_daemon();
+    let _ = spawn_sibling_daemon(None);
 
     for _ in 0..25 {
         sleep(Duration::from_millis(120)).await;
@@ -104,29 +103,6 @@ async fn connect_or_launch_daemon() -> Result<LocalStream, String> {
     }
 
     Err(format!("could not connect to adm-daemon at {endpoint}"))
-}
-
-fn spawn_sibling_daemon() {
-    let bin_name = if cfg!(windows) {
-        "adm-daemon.exe"
-    } else {
-        "adm-daemon"
-    };
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let daemon = dir.join(bin_name);
-            if daemon.exists() {
-                let mut cmd = Command::new(daemon);
-                cmd.arg("serve");
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    cmd.creation_flags(0x0800_0000);
-                }
-                let _ = cmd.spawn();
-            }
-        }
-    }
 }
 
 #[cfg(windows)]

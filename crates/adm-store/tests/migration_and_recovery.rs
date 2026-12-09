@@ -96,3 +96,31 @@ fn backs_up_corrupt_database_to_bak_and_rebuilds_clean_store() {
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn preserves_partial_legacy_settings_json_when_fields_missing() {
+    let dir = temp_db_dir("partial_settings");
+    let db_path = dir.join("adm.db");
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);",
+        )
+        .unwrap();
+        // Legacy settings JSON missing newer fields like proxy_username / proxy_password
+        conn.execute(
+            "INSERT INTO app_settings (key, value_json) VALUES ('main', ?1)",
+            [r#"{"language":"en","default_max_connections":12}"#],
+        )
+        .unwrap();
+    }
+
+    let store = TaskStore::open(&db_path).unwrap();
+    let loaded = store.load_settings().unwrap();
+    assert_eq!(loaded.language, "en");
+    assert_eq!(loaded.default_max_connections, 12);
+    assert!(!loaded.capture_extensions.is_empty());
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}

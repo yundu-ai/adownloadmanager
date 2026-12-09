@@ -1,27 +1,10 @@
-use adm_ipc::MessageBody;
+use adm_ipc::{MessageBody, RemuxBackendPreference};
 use eframe::egui;
 use std::collections::HashMap;
 
 use crate::i18n::{tr, Language};
 use crate::ipc_client::DaemonClient;
 use crate::widgets::infer_name;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum RemuxChoice {
-    Auto,
-    Native,
-    Ffmpeg,
-}
-
-impl RemuxChoice {
-    fn as_wire(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Native => "native",
-            Self::Ffmpeg => "ffmpeg",
-        }
-    }
-}
 
 pub struct AddDialogsState {
     pub show_add_url: bool,
@@ -34,7 +17,7 @@ pub struct AddDialogsState {
     pub new_media_url: String,
     pub new_media_filename: String,
     pub new_media_referer: String,
-    pub new_media_backend: RemuxChoice,
+    pub new_media_backend: RemuxBackendPreference,
 }
 
 impl AddDialogsState {
@@ -50,7 +33,7 @@ impl AddDialogsState {
             new_media_url: String::new(),
             new_media_filename: String::new(),
             new_media_referer: String::new(),
-            new_media_backend: RemuxChoice::Auto,
+            new_media_backend: RemuxBackendPreference::Auto,
         }
     }
 
@@ -151,17 +134,17 @@ impl AddDialogsState {
                         ui.label(s.field_remux_backend);
                         ui.selectable_value(
                             &mut self.new_media_backend,
-                            RemuxChoice::Auto,
+                            RemuxBackendPreference::Auto,
                             s.backend_auto,
                         );
                         ui.selectable_value(
                             &mut self.new_media_backend,
-                            RemuxChoice::Native,
+                            RemuxBackendPreference::Native,
                             s.backend_native,
                         );
                         ui.selectable_value(
                             &mut self.new_media_backend,
-                            RemuxChoice::Ffmpeg,
+                            RemuxBackendPreference::Ffmpeg,
                             s.backend_ffmpeg,
                         );
                     });
@@ -183,7 +166,7 @@ impl AddDialogsState {
                                 manifest_url: url,
                                 filename: (!fname.is_empty()).then(|| fname.to_string()),
                                 headers,
-                                remux_backend: Some(self.new_media_backend.as_wire().to_string()),
+                                remux_backend: self.new_media_backend,
                             });
                             self.new_media_url.clear();
                             self.new_media_referer.clear();

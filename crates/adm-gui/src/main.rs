@@ -7,14 +7,16 @@ mod ipc_client;
 mod options;
 mod widgets;
 
-use adm_ipc::{load_or_create_token, AppSettings, MessageBody, TaskStatusDto, DEFAULT_WS_PORT};
+use adm_ipc::{AppSettings, MessageBody, TaskStatusDto, DEFAULT_WS_PORT};
+use adm_platform::{gui_lock_path, SingleInstanceLock};
 use eframe::egui;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
 use dialogs::AddDialogsState;
 use i18n::{tr, translate_category, translate_status, Language};
-use ipc_client::DaemonClient;
+use ipc_client::{request_focus_existing_gui, DaemonClient};
 use options::OptionsDialogState;
 use widgets::{draw_segment_visualizer, format_bytes};
 
@@ -29,19 +31,21 @@ enum SidebarFilter {
 
 struct AdmGuiApp {
     _rt: Arc<Runtime>,
+    _gui_lock: SingleInstanceLock,
     client: DaemonClient,
     selected_task_id: Option<String>,
     filter: SidebarFilter,
     lang: Language,
     settings: AppSettings,
     seen_settings_version: u64,
+    seen_focus_counter: u64,
     options_dlg: OptionsDialogState,
     add_dialogs: AddDialogsState,
-    status_override: Option<String>,
+    transient_status: Option<(String, Instant)>,
 }
 
 impl AdmGuiApp {
-    fn new(rt: Arc<Runtime>, client: DaemonClient) -> Self {
+    fn new(rt: Arc<Runtime>, gui_lock: SingleInstanceLock, client: DaemonClient) -> Self {
         let initial = AppSettings::default();
         let lang = Language::from_code(&initial.language);
         let default_conns = initial.default_max_connections;
@@ -49,15 +53,17 @@ impl AdmGuiApp {
 
         Self {
             _rt: rt,
+            _gui_lock: gui_lock,
             client,
             selected_task_id: None,
             filter: SidebarFilter::All,
             lang,
             settings: initial,
             seen_settings_version: 0,
+            seen_focus_counter: 0,
             options_dlg,
             add_dialogs: AddDialogsState::new(default_conns),
-            status_override: None,
+            transient_status: None,
         }
     }
 
@@ -65,7 +71,10 @@ impl AdmGuiApp {
         self.lang = Language::from_code(&next.language);
         self.add_dialogs.new_connections = next.default_max_connections;
         self.settings = next.clone();
-        self.status_override = Some(tr(self.lang).opt_saved_msg.to_string());
+        self.transient_status = Some((
+            tr(self.lang).opt_saved_msg.to_string(),
+            Instant::now() + Duration::from_secs(4),
+        ));
         self.client.send(MessageBody::UpdateSettings { settings: next });
     }
 
@@ -94,13 +103,28 @@ impl eframe::App for AdmGuiApp {
             self.lang = Language::from_code(&self.settings.language);
             self.add_dialogs.new_connections = self.settings.default_max_connections;
         }
+        if snap.focus_counter != self.seen_focus_counter {
+            self.seen_focus_counter = snap.focus_counter;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+
+        if !snap.connected
+            || self
+                .transient_status
+                .as_ref()
+                .is_some_and(|(_, exp)| Instant::now() >= *exp)
+        {
+            self.transient_status = None;
+        }
 
         let s = tr(self.lang);
         let tasks_all = snap.tasks;
         let proxy_text = snap.resolved_proxy;
         let status_line = self
-            .status_override
-            .clone()
+            .transient_status
+            .as_ref()
+            .map(|(msg, _)| msg.clone())
             .unwrap_or_else(|| snap.status_msg.clone());
 
         // Top toolbar
@@ -130,7 +154,7 @@ impl eframe::App for AdmGuiApp {
                     }
                 }
                 if ui.button(s.btn_stop_all).clicked() {
-                    self.client.send(MessageBody::StopAllTasks);
+                    self.client.send(MessageBody::PauseAllTasks);
                 }
                 ui.separator();
 
@@ -386,8 +410,17 @@ fn main() -> eframe::Result<()> {
             .expect("failed to create Tokio runtime"),
     );
 
-    let token = load_or_create_token().expect("failed to init IPC token");
-    let client = DaemonClient::connect(&rt, DEFAULT_WS_PORT, token);
+    // Enforce single GUI instance: if another adm-gui is open, ask daemon to focus it and exit.
+    let gui_lock = match SingleInstanceLock::try_acquire(&gui_lock_path()) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            rt.block_on(request_focus_existing_gui(DEFAULT_WS_PORT));
+            return Ok(());
+        }
+        Err(e) => panic!("failed to acquire GUI instance lock: {e}"),
+    };
+
+    let client = DaemonClient::connect(&rt, DEFAULT_WS_PORT);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -401,7 +434,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             fonts::install_cjk_fonts(&cc.egui_ctx);
-            Ok(Box::new(AdmGuiApp::new(rt, client)))
+            Ok(Box::new(AdmGuiApp::new(rt, gui_lock, client)))
         }),
     )
 }

@@ -18,6 +18,8 @@ pub use settings::{
 pub enum StoreError {
     #[error("SQLite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[error("SQLite integrity check failed: {0}")]
+    Corrupt(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("JSON error: {0}")]
@@ -232,6 +234,7 @@ impl TaskStore {
 
 fn open_and_migrate_file(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
+    migrations::verify_integrity(&conn)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     migrations::run_migrations(&conn)?;
