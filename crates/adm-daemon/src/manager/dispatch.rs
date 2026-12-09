@@ -199,6 +199,33 @@ impl DownloadManager {
             MessageBody::ListTasks => MessageBody::TaskList {
                 tasks: self.list_tasks_snapshot().await,
             },
+            MessageBody::ListQueues => MessageBody::QueueList {
+                queues: self.list_queues_snapshot().await,
+            },
+            MessageBody::UpdateQueue {
+                queue_id,
+                max_concurrent,
+            } => match self.update_queue(&queue_id, max_concurrent).await {
+                Some(queues) => MessageBody::QueueList { queues },
+                None => MessageBody::Error {
+                    code: "queue_not_found".into(),
+                    message: format!("unknown queue_id: {queue_id}"),
+                },
+            },
+            MessageBody::StartQueue { queue_id } => match self.start_queue(&queue_id).await {
+                Some(queues) => MessageBody::QueueList { queues },
+                None => MessageBody::Error {
+                    code: "queue_not_found".into(),
+                    message: format!("unknown queue_id: {queue_id}"),
+                },
+            },
+            MessageBody::StopQueue { queue_id } => match self.stop_queue(&queue_id).await {
+                Some(queues) => MessageBody::QueueList { queues },
+                None => MessageBody::Error {
+                    code: "queue_not_found".into(),
+                    message: format!("unknown queue_id: {queue_id}"),
+                },
+            },
             MessageBody::CancelTask { task_id } => {
                 let ok = self.pause_task(&task_id).await;
                 MessageBody::Ack {

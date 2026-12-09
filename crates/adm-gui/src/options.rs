@@ -1,6 +1,6 @@
 use adm_ipc::{
     default_capture_extensions, default_excluded_domains, default_user_agent, AppSettings,
-    CategoryRule, ConflictPolicy, HostConnectionRule,
+    CategoryRule, ConflictPolicy, HostConnectionRule, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
 };
 use eframe::egui;
 
@@ -28,10 +28,11 @@ pub struct OptionsDialogState {
     pub categories_editor: CategoriesEditorState,
     pub new_rule_pattern: String,
     pub new_rule_conns: usize,
+    pub main_queue_max_concurrent: usize,
 }
 
 impl OptionsDialogState {
-    pub fn from_settings(settings: AppSettings) -> Self {
+    pub fn from_settings(settings: AppSettings, main_queue_max_concurrent: usize) -> Self {
         let exts_text = settings
             .capture_extensions
             .iter()
@@ -50,28 +51,30 @@ impl OptionsDialogState {
             categories_editor: CategoriesEditorState::default(),
             new_rule_pattern: String::new(),
             new_rule_conns: 2,
+            main_queue_max_concurrent: main_queue_max_concurrent.max(1),
         }
     }
 
-    pub fn open_with(&mut self, settings: AppSettings) {
-        *self = Self::from_settings(settings);
+    pub fn open_with(&mut self, settings: AppSettings, main_queue_max_concurrent: usize) {
+        *self = Self::from_settings(settings, main_queue_max_concurrent);
         self.open = true;
     }
 
-    /// Renders the IDM-style multi-tab Options window. Returns `Some(AppSettings)` when user clicks OK.
+    /// Renders the IDM-style multi-tab Options window.
+    /// Returns `Some((AppSettings, main_queue_max_concurrent))` when user clicks OK.
     pub fn show(
         &mut self,
         ctx: &egui::Context,
         lang: Language,
         categories: &[CategoryRule],
         client: &DaemonClient,
-    ) -> Option<AppSettings> {
+    ) -> Option<(AppSettings, usize)> {
         if !self.open {
             return None;
         }
         let s = tr(lang);
         let mut keep_open = true;
-        let mut saved: Option<AppSettings> = None;
+        let mut saved: Option<(AppSettings, usize)> = None;
 
         egui::Window::new(s.options_title)
             .open(&mut keep_open)
@@ -213,6 +216,24 @@ impl OptionsDialogState {
                         ui.add_space(8.0);
                         ui.checkbox(&mut self.draft.speed_limiter_enabled, s.opt_enable_limiter);
                         ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(s.opt_max_concurrent);
+                            egui::ComboBox::from_id_salt("opt_queue_max_concurrent_combo")
+                                .selected_text(self.main_queue_max_concurrent.to_string())
+                                .show_ui(ui, |ui| {
+                                    for n in [1usize, 2, 3, 4, 6, 8, 12, 16] {
+                                        ui.selectable_value(
+                                            &mut self.main_queue_max_concurrent,
+                                            n,
+                                            n.to_string(),
+                                        );
+                                    }
+                                });
+                            if ui.button(s.btn_reset_default).clicked() {
+                                self.main_queue_max_concurrent = DEFAULT_MAIN_QUEUE_MAX_CONCURRENT;
+                            }
+                        });
+                        ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             ui.label(s.opt_global_limit);
                             ui.add(
@@ -373,7 +394,7 @@ impl OptionsDialogState {
                             .collect();
                         self.draft.global_speed_limit_kbps =
                             self.global_limit_text.trim().parse().unwrap_or(0);
-                        saved = Some(self.draft.clone());
+                        saved = Some((self.draft.clone(), self.main_queue_max_concurrent.max(1)));
                         self.open = false;
                     }
                 });

@@ -1,0 +1,160 @@
+use adm_ipc::{CategoryRule, MessageBody, QueueDto, TaskStatusDto, MAIN_QUEUE_ID};
+use eframe::egui;
+
+use crate::i18n::{tr, translate_category, Language};
+use crate::ipc_client::DaemonClient;
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum SidebarFilter {
+    All,
+    Active,
+    Queued,
+    Completed,
+    Paused,
+    Category(String),
+    Queue(String),
+}
+
+pub fn is_active_status(status: &str) -> bool {
+    status.starts_with("downloading")
+        || status == "remuxing"
+        || status == "fetching manifest"
+}
+
+pub fn matches_filter(filter: &SidebarFilter, t: &TaskStatusDto) -> bool {
+    match filter {
+        SidebarFilter::All => true,
+        SidebarFilter::Active => is_active_status(&t.status),
+        SidebarFilter::Queued => t.status == "queued",
+        SidebarFilter::Completed => t.status.starts_with("completed") || t.status == "skipped",
+        SidebarFilter::Paused => {
+            t.status == "paused" || t.status == "conflict" || t.status.starts_with("failed")
+        }
+        SidebarFilter::Category(cat) => t.category.eq_ignore_ascii_case(cat),
+        SidebarFilter::Queue(qid) => t.queue_id == *qid,
+    }
+}
+
+pub fn show_sidebar(
+    ctx: &egui::Context,
+    lang: Language,
+    tasks_all: &[TaskStatusDto],
+    categories_all: &[CategoryRule],
+    queues: &[QueueDto],
+    filter: &mut SidebarFilter,
+    client: &DaemonClient,
+) {
+    let s = tr(lang);
+    egui::SidePanel::left("sidebar")
+        .default_width(210.0)
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(6.0);
+                ui.heading(s.categories);
+                ui.separator();
+
+                let mut filters: Vec<(String, SidebarFilter)> = vec![
+                    (s.cat_all.to_string(), SidebarFilter::All),
+                    (s.cat_active.to_string(), SidebarFilter::Active),
+                    (s.cat_queued.to_string(), SidebarFilter::Queued),
+                    (s.cat_completed.to_string(), SidebarFilter::Completed),
+                    (s.cat_paused.to_string(), SidebarFilter::Paused),
+                ];
+                if categories_all.is_empty() {
+                    for name in [
+                        "Video",
+                        "Music",
+                        "Compressed",
+                        "Programs",
+                        "Documents",
+                        "General",
+                    ] {
+                        filters.push((
+                            translate_category(lang, name),
+                            SidebarFilter::Category(name.to_string()),
+                        ));
+                    }
+                } else {
+                    for cat in categories_all {
+                        filters.push((
+                            translate_category(lang, &cat.name),
+                            SidebarFilter::Category(cat.name.clone()),
+                        ));
+                    }
+                }
+
+                for (label, f) in filters {
+                    let count = tasks_all.iter().filter(|t| matches_filter(&f, t)).count();
+                    if ui
+                        .selectable_label(*filter == f, format!("{label} ({count})"))
+                        .clicked()
+                    {
+                        *filter = f;
+                    }
+                }
+
+                ui.add_space(10.0);
+                ui.heading(s.queues_heading);
+                ui.separator();
+
+                for q in queues {
+                    let active = tasks_all
+                        .iter()
+                        .filter(|t| t.queue_id == q.queue_id && is_active_status(&t.status))
+                        .count();
+                    let queued = tasks_all
+                        .iter()
+                        .filter(|t| t.queue_id == q.queue_id && t.status == "queued")
+                        .count();
+                    let total = tasks_all
+                        .iter()
+                        .filter(|t| t.queue_id == q.queue_id)
+                        .count();
+
+                    let display_name = if q.queue_id == MAIN_QUEUE_ID {
+                        s.main_queue_name
+                    } else {
+                        q.name.as_str()
+                    };
+                    let q_filter = SidebarFilter::Queue(q.queue_id.clone());
+                    let state_badge = if q.running {
+                        s.queue_running
+                    } else {
+                        s.queue_stopped
+                    };
+                    if ui
+                        .selectable_label(
+                            *filter == q_filter,
+                            format!("{display_name} ({total}) [{state_badge}]"),
+                        )
+                        .clicked()
+                    {
+                        *filter = q_filter;
+                    }
+                    ui.indent(format!("q_meta_{}", q.queue_id), |ui| {
+                        ui.small(format!(
+                            "{}: {}/{} | {}: {}",
+                            s.queue_active_short,
+                            active,
+                            q.max_concurrent,
+                            s.queue_queued_short,
+                            queued
+                        ));
+                        ui.horizontal(|ui| {
+                            if ui.small_button(s.btn_start_queue).clicked() {
+                                client.send(MessageBody::StartQueue {
+                                    queue_id: q.queue_id.clone(),
+                                });
+                            }
+                            if ui.small_button(s.btn_stop_queue).clicked() {
+                                client.send(MessageBody::StopQueue {
+                                    queue_id: q.queue_id.clone(),
+                                });
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+        });
+}

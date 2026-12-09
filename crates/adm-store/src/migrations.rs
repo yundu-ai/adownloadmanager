@@ -1,10 +1,10 @@
 use rusqlite::{Connection, ErrorCode};
 use std::path::{Path, PathBuf};
 
-use crate::{categories, settings, Result, StoreError};
+use crate::{categories, queues, settings, Result, StoreError};
 
 /// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 3;
+pub const CURRENT_SCHEMA_VERSION: u32 = 4;
 
 pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
     let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -54,23 +54,32 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
         version = 3;
     }
 
+    if version < 4 {
+        queues::init_queues_table(conn)?;
+        ensure_column(conn, "tasks", "queue_id", "TEXT NOT NULL DEFAULT 'main'")?;
+        ensure_column(conn, "tasks", "queue_order", "INTEGER NOT NULL DEFAULT 0")?;
+        conn.execute_batch(
+            "UPDATE tasks SET queue_order = rowid WHERE queue_order = 0;
+             CREATE INDEX IF NOT EXISTS idx_tasks_queue ON tasks(queue_id, queue_order ASC, created_at ASC);",
+        )?;
+        conn.pragma_update(None, "user_version", 4u32)?;
+        version = 4;
+    }
+
     let _ = version;
     Ok(())
 }
 
-fn ensure_column(conn: &Connection, table: &str, col: &str, ddl: &str) -> Result<()> {
+fn ensure_column(conn: &Connection, table: &str, column: &str, col_def: &str) -> Result<()> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
-    let mut rows = stmt.query([])?;
-    let mut exists = false;
-    while let Some(row) = rows.next()? {
-        let name: String = row.get(1)?;
-        if name.eq_ignore_ascii_case(col) {
-            exists = true;
-            break;
-        }
-    }
-    if !exists {
-        conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {col} {ddl}"), [])?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if !existing.iter().any(|c| c.eq_ignore_ascii_case(column)) {
+        conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {col_def}"),
+            [],
+        )?;
     }
     Ok(())
 }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use tracing::{error, info};
 
+use super::queue::is_active_status;
 use super::DownloadManager;
 
 fn to_core_conflict_policy(policy: ConflictPolicy) -> CoreConflictPolicy {
@@ -37,6 +38,7 @@ impl DownloadManager {
         speed_limit_bps: Option<u64>,
         conflict_policy: ConflictPolicy,
         control: DownloadControl,
+        launch_id: u64,
     ) {
         let output_path_str = output_path.display().to_string();
         let mut req = DownloadRequest::new(url.clone(), output_path);
@@ -73,13 +75,20 @@ impl DownloadManager {
                     })
                     .collect();
 
+                let mut should_emit = false;
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid_prog) {
-                    entry.status.downloaded_bytes = ev.downloaded_bytes;
-                    entry.status.total_bytes = ev.total_bytes;
-                    entry.status.speed_bps = ev.speed_bps;
-                    entry.status.active_workers = ev.active_workers;
-                    entry.status.total_splits = ev.total_splits;
-                    entry.status.segments = segs.clone();
+                    if entry.launch_id == launch_id && is_active_status(&entry.status.status) {
+                        entry.status.downloaded_bytes = ev.downloaded_bytes;
+                        entry.status.total_bytes = ev.total_bytes;
+                        entry.status.speed_bps = ev.speed_bps;
+                        entry.status.active_workers = ev.active_workers;
+                        entry.status.total_splits = ev.total_splits;
+                        entry.status.segments = segs.clone();
+                        should_emit = true;
+                    }
+                }
+                if !should_emit {
+                    break;
                 }
                 let _ = mgr.store.update_progress(
                     &tid_prog,
@@ -136,47 +145,45 @@ impl DownloadManager {
                     (format!("failed: {e}"), None, None)
                 }
             };
-            if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
-                entry.status.status = final_status.clone();
-                entry.status.active_workers = 0;
-                entry.status.speed_bps = 0;
-                entry.control = None;
-                if let Some(t) = total {
-                    entry.status.total_bytes = Some(t);
-                    entry.status.downloaded_bytes = t;
-                }
-                if let Some(final_path) = resolved_path {
-                    entry.status.output_path = final_path.display().to_string();
-                    if let Some(name) = final_path.file_name().and_then(|n| n.to_str()) {
-                        entry.status.filename = name.to_string();
+            let mut pump_queue_id: Option<String> = None;
+            let mut broadcast_dto = None;
+            {
+                if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
+                    if entry.launch_id == launch_id {
+                        entry.launch_id = 0;
+                        entry.status.status = final_status.clone();
+                        entry.status.active_workers = 0;
+                        entry.status.speed_bps = 0;
+                        entry.control = None;
+                        if let Some(t) = total {
+                            entry.status.total_bytes = Some(t);
+                            entry.status.downloaded_bytes = t;
+                        }
+                        if let Some(final_path) = resolved_path {
+                            entry.status.output_path = final_path.display().to_string();
+                            if let Some(name) = final_path.file_name().and_then(|n| n.to_str()) {
+                                entry.status.filename = name.to_string();
+                            }
+                        }
+                        let _ = mgr.store.update_completion(
+                            &tid,
+                            &entry.status.filename,
+                            &entry.status.output_path,
+                            entry.status.downloaded_bytes,
+                            entry.status.total_bytes,
+                            entry.status.total_splits,
+                            &final_status,
+                        );
+                        pump_queue_id = Some(entry.status.queue_id.clone());
+                        broadcast_dto = Some(entry.status.clone());
                     }
                 }
-                let _ = mgr.store.update_completion(
-                    &tid,
-                    &entry.status.filename,
-                    &entry.status.output_path,
-                    entry.status.downloaded_bytes,
-                    entry.status.total_bytes,
-                    entry.status.total_splits,
-                    &final_status,
-                );
-                let st = entry.status.clone();
-                let _ = mgr.events_tx.send(Envelope::request(
-                    mgr.next_seq(),
-                    MessageBody::TaskProgress {
-                        task_id: st.task_id,
-                        url: st.url,
-                        filename: st.filename,
-                        output_path: st.output_path,
-                        downloaded_bytes: st.downloaded_bytes,
-                        total_bytes: st.total_bytes,
-                        speed_bps: 0,
-                        active_workers: 0,
-                        total_splits: st.total_splits,
-                        status: final_status,
-                        segments: st.segments,
-                    },
-                ));
+            }
+            if let Some(st) = broadcast_dto {
+                mgr.broadcast_task_progress(&st);
+            }
+            if let Some(qid) = pump_queue_id {
+                mgr.pump_queue(&qid).await;
             }
         });
     }
@@ -191,6 +198,7 @@ impl DownloadManager {
         backend: RemuxBackend,
         cancel_flag: Arc<AtomicBool>,
         control: DownloadControl,
+        launch_id: u64,
     ) {
         let (prog_tx, mut prog_rx) = broadcast::channel::<MediaProgressEvent>(64);
         let mgr_p = self.clone();
@@ -223,7 +231,7 @@ impl DownloadManager {
                     .collect();
 
                 if let Some(entry) = mgr_p.tasks.write().await.get_mut(&tid_p) {
-                    if entry.status.status == "paused" {
+                    if entry.launch_id != launch_id || !is_active_status(&entry.status.status) {
                         break;
                     }
                     entry.status.downloaded_bytes = ev.downloaded_bytes;
@@ -300,41 +308,39 @@ impl DownloadManager {
                     (format!("failed: {e}"), None)
                 }
             };
-            if let Some(entry) = mgr.tasks.write().await.get_mut(&tid_main) {
-                entry.status.status = status.clone();
-                entry.status.active_workers = 0;
-                entry.status.speed_bps = 0;
-                entry.control = None;
-                entry.media_cancel = None;
-                entry.abort_handles.clear();
-                if let Some(b) = bytes {
-                    entry.status.downloaded_bytes = b;
-                    entry.status.total_bytes = Some(b);
+            let mut pump_queue_id: Option<String> = None;
+            let mut broadcast_dto = None;
+            {
+                if let Some(entry) = mgr.tasks.write().await.get_mut(&tid_main) {
+                    if entry.launch_id == launch_id {
+                        entry.launch_id = 0;
+                        entry.status.status = status.clone();
+                        entry.status.active_workers = 0;
+                        entry.status.speed_bps = 0;
+                        entry.control = None;
+                        entry.media_cancel = None;
+                        entry.abort_handles.clear();
+                        if let Some(b) = bytes {
+                            entry.status.downloaded_bytes = b;
+                            entry.status.total_bytes = Some(b);
+                        }
+                        let _ = mgr.store.update_progress(
+                            &tid_main,
+                            entry.status.downloaded_bytes,
+                            entry.status.total_bytes,
+                            entry.status.total_splits,
+                            &status,
+                        );
+                        pump_queue_id = Some(entry.status.queue_id.clone());
+                        broadcast_dto = Some(entry.status.clone());
+                    }
                 }
-                let _ = mgr.store.update_progress(
-                    &tid_main,
-                    entry.status.downloaded_bytes,
-                    entry.status.total_bytes,
-                    entry.status.total_splits,
-                    &status,
-                );
-                let st = entry.status.clone();
-                let _ = mgr.events_tx.send(Envelope::request(
-                    mgr.next_seq(),
-                    MessageBody::TaskProgress {
-                        task_id: st.task_id,
-                        url: st.url,
-                        filename: st.filename,
-                        output_path: st.output_path,
-                        downloaded_bytes: st.downloaded_bytes,
-                        total_bytes: st.total_bytes,
-                        speed_bps: 0,
-                        active_workers: 0,
-                        total_splits: st.total_splits,
-                        status,
-                        segments: st.segments,
-                    },
-                ));
+            }
+            if let Some(st) = broadcast_dto {
+                mgr.broadcast_task_progress(&st);
+            }
+            if let Some(qid) = pump_queue_id {
+                mgr.pump_queue(&qid).await;
             }
         });
 
@@ -344,7 +350,7 @@ impl DownloadManager {
         let h2 = main_handle.abort_handle();
         tokio::spawn(async move {
             if let Some(entry) = mgr_reg.tasks.write().await.get_mut(&task_id) {
-                if entry.status.status == "paused" {
+                if entry.launch_id != launch_id || !is_active_status(&entry.status.status) {
                     h1.abort();
                     h2.abort();
                 } else {

@@ -11,8 +11,9 @@ pub use framing::{
     MAX_NATIVE_MESSAGE_BYTES,
 };
 pub use protocol::{
-    CategoryRule, Envelope, MessageBody, RemuxBackendPreference, SegmentDto, TaskStatusDto,
-    DEFAULT_WS_PORT, NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
+    default_queue_id, CategoryRule, Envelope, MessageBody, QueueDto, RemuxBackendPreference,
+    SegmentDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT, MAIN_QUEUE_ID,
+    NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,

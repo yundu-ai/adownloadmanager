@@ -69,6 +69,14 @@ fn migrates_legacy_unversioned_db_preserving_tasks_and_settings() {
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].task_id, "legacy-1");
     assert_eq!(tasks[0].downloaded_bytes, 512);
+    assert_eq!(tasks[0].queue_id, "main");
+    assert!(tasks[0].queue_order >= 1);
+
+    let queues = store.list_queues().unwrap();
+    assert_eq!(queues.len(), 1);
+    assert_eq!(queues[0].queue_id, "main");
+    assert_eq!(queues[0].max_concurrent, 4);
+    assert!(queues[0].running);
 
     let loaded_settings = store.load_settings().unwrap();
     assert_eq!(loaded_settings.language, "en");
@@ -130,4 +138,49 @@ fn preserves_partial_legacy_settings_json_when_fields_missing() {
 
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn recover_interrupted_tasks_preserves_queued_state_and_queue_settings() {
+    let store = TaskStore::open_in_memory().unwrap();
+    assert!(store.update_queue_max_concurrent("main", 2).unwrap());
+    assert!(store.set_queue_running("main", false).unwrap());
+
+    let now = adm_store::unix_now();
+    let make = |id: &str, order: i64, status: &str| adm_store::StoredTask {
+        task_id: id.into(),
+        url: format!("https://example.com/{id}.bin"),
+        filename: format!("{id}.bin"),
+        output_path: format!("/tmp/{id}.bin"),
+        category: "General".into(),
+        queue_id: "main".into(),
+        queue_order: order,
+        task_kind: "file".into(),
+        status: status.into(),
+        downloaded_bytes: 0,
+        total_bytes: Some(1024),
+        total_splits: 0,
+        max_connections: 4,
+        speed_limit_bps: None,
+        headers: std::collections::HashMap::new(),
+        method: "GET".into(),
+        post_body_b64: None,
+        created_at: now,
+        updated_at: now,
+    };
+
+    store.upsert_task(&make("t-dl", 1, "downloading")).unwrap();
+    store.upsert_task(&make("t-q1", 2, "queued")).unwrap();
+    store.upsert_task(&make("t-q2", 3, "queued")).unwrap();
+
+    let recovered = store.recover_interrupted_tasks().unwrap();
+    assert_eq!(recovered, 1);
+
+    assert_eq!(store.get_task("t-dl").unwrap().unwrap().status, "paused");
+    assert_eq!(store.get_task("t-q1").unwrap().unwrap().status, "queued");
+    assert_eq!(store.get_task("t-q2").unwrap().unwrap().status, "queued");
+
+    let main_q = store.get_queue("main").unwrap().unwrap();
+    assert_eq!(main_q.max_concurrent, 2);
+    assert!(!main_q.running);
 }

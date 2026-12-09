@@ -6,10 +6,14 @@ mod fonts;
 mod i18n;
 mod ipc_client;
 mod options;
+mod sidebar;
 mod speed_limiter_ui;
 mod widgets;
 
-use adm_ipc::{AppSettings, MessageBody, TaskStatusDto, DEFAULT_WS_PORT};
+use adm_ipc::{
+    AppSettings, MessageBody, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT,
+    MAIN_QUEUE_ID,
+};
 use adm_platform::{gui_lock_path, SingleInstanceLock};
 use eframe::egui;
 use std::sync::Arc;
@@ -20,18 +24,9 @@ use dialogs::AddDialogsState;
 use i18n::{tr, translate_category, translate_status, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
 use options::OptionsDialogState;
+use sidebar::{matches_filter, show_sidebar, SidebarFilter};
 use speed_limiter_ui::SpeedLimiterUiState;
 use widgets::{draw_segment_visualizer, format_bytes};
-
-#[derive(Clone, PartialEq, Eq)]
-enum SidebarFilter {
-    All,
-    Active,
-    Completed,
-    Paused,
-    Category(String),
-}
-
 struct AdmGuiApp {
     _rt: Arc<Runtime>,
     _gui_lock: SingleInstanceLock,
@@ -54,7 +49,8 @@ impl AdmGuiApp {
         let lang = Language::from_code(&initial.language);
         let default_conns = initial.default_max_connections;
         let initial_limit_kbps = initial.global_speed_limit_kbps;
-        let options_dlg = OptionsDialogState::from_settings(initial.clone());
+        let options_dlg =
+            OptionsDialogState::from_settings(initial.clone(), DEFAULT_MAIN_QUEUE_MAX_CONCURRENT);
 
         Self {
             _rt: rt,
@@ -83,22 +79,6 @@ impl AdmGuiApp {
             Instant::now() + Duration::from_secs(4),
         ));
         self.client.send(MessageBody::UpdateSettings { settings: next });
-    }
-
-    fn matches_filter(&self, t: &TaskStatusDto) -> bool {
-        match &self.filter {
-            SidebarFilter::All => true,
-            SidebarFilter::Active => {
-                t.status.starts_with("downloading")
-                    || t.status == "remuxing"
-                    || t.status == "fetching manifest"
-            }
-            SidebarFilter::Completed => t.status.starts_with("completed") || t.status == "skipped",
-            SidebarFilter::Paused => {
-                t.status == "paused" || t.status == "conflict" || t.status.starts_with("failed")
-            }
-            SidebarFilter::Category(cat) => t.category.eq_ignore_ascii_case(cat),
-        }
     }
 }
 
@@ -131,6 +111,12 @@ impl eframe::App for AdmGuiApp {
         let s = tr(self.lang);
         let tasks_all = snap.tasks;
         let categories_all = snap.categories;
+        let queues_all = snap.queues;
+        let main_queue_max = queues_all
+            .iter()
+            .find(|q| q.queue_id == MAIN_QUEUE_ID)
+            .map(|q| q.max_concurrent)
+            .unwrap_or(DEFAULT_MAIN_QUEUE_MAX_CONCURRENT);
         let proxy_text = snap.resolved_proxy;
         let status_line = self
             .transient_status
@@ -186,7 +172,7 @@ impl eframe::App for AdmGuiApp {
                 ui.separator();
 
                 if ui.button(s.btn_options).clicked() {
-                    self.options_dlg.open_with(self.settings.clone());
+                    self.options_dlg.open_with(self.settings.clone(), main_queue_max);
                 }
                 ui.separator();
 
@@ -274,71 +260,23 @@ impl eframe::App for AdmGuiApp {
                 ));
             });
 
-        // Left category sidebar
-        egui::SidePanel::left("sidebar")
-            .default_width(180.0)
-            .show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.heading(s.categories);
-                ui.separator();
-
-                let mut filters: Vec<(String, SidebarFilter)> = vec![
-                    (s.cat_all.to_string(), SidebarFilter::All),
-                    (s.cat_active.to_string(), SidebarFilter::Active),
-                    (s.cat_completed.to_string(), SidebarFilter::Completed),
-                    (s.cat_paused.to_string(), SidebarFilter::Paused),
-                ];
-                if categories_all.is_empty() {
-                    for name in ["Video", "Music", "Compressed", "Programs", "Documents", "General"]
-                    {
-                        filters.push((
-                            translate_category(self.lang, name),
-                            SidebarFilter::Category(name.to_string()),
-                        ));
-                    }
-                } else {
-                    for cat in &categories_all {
-                        filters.push((
-                            translate_category(self.lang, &cat.name),
-                            SidebarFilter::Category(cat.name.clone()),
-                        ));
-                    }
-                }
-
-                for (label, f) in filters {
-                    let count = tasks_all
-                        .iter()
-                        .filter(|t| match &f {
-                            SidebarFilter::All => true,
-                            SidebarFilter::Active => {
-                                t.status.starts_with("downloading")
-                                    || t.status == "remuxing"
-                                    || t.status == "fetching manifest"
-                            }
-                            SidebarFilter::Completed => {
-                                t.status.starts_with("completed") || t.status == "skipped"
-                            }
-                            SidebarFilter::Paused => {
-                                t.status == "paused"
-                                    || t.status == "conflict"
-                                    || t.status.starts_with("failed")
-                            }
-                            SidebarFilter::Category(c) => t.category.eq_ignore_ascii_case(c),
-                        })
-                        .count();
-                    if ui
-                        .selectable_label(self.filter == f, format!("{label} ({count})"))
-                        .clicked()
-                    {
-                        self.filter = f;
-                    }
-                }
-            });
+        // Left category & queue sidebar
+        show_sidebar(
+            ctx,
+            self.lang,
+            &tasks_all,
+            &categories_all,
+            &queues_all,
+            &mut self.filter,
+            &self.client,
+        );
 
         // Center task table
         egui::CentralPanel::default().show(ctx, |ui| {
-            let visible: Vec<&TaskStatusDto> =
-                tasks_all.iter().filter(|t| self.matches_filter(t)).collect();
+            let visible: Vec<&TaskStatusDto> = tasks_all
+                .iter()
+                .filter(|t| matches_filter(&self.filter, t))
+                .collect();
 
             if visible.is_empty() {
                 ui.centered_and_justified(|ui| {
@@ -421,7 +359,15 @@ impl eframe::App for AdmGuiApp {
                                 t.active_workers,
                                 t.total_splits
                             ));
-                            ui.label(translate_status(self.lang, &t.status));
+                            let status_label = translate_status(self.lang, &t.status);
+                            if t.status == "queued" {
+                                ui.colored_label(
+                                    egui::Color32::from_rgb(250, 204, 21),
+                                    status_label,
+                                );
+                            } else {
+                                ui.label(status_label);
+                            }
                             ui.end_row();
                         }
                     });
@@ -429,11 +375,15 @@ impl eframe::App for AdmGuiApp {
         });
 
         self.add_dialogs.show(ctx, self.lang, &self.client);
-        if let Some(updated) =
+        if let Some((updated, next_max_concurrent)) =
             self.options_dlg
                 .show(ctx, self.lang, &categories_all, &self.client)
         {
             self.apply_new_settings(updated);
+            self.client.send(MessageBody::UpdateQueue {
+                queue_id: MAIN_QUEUE_ID.into(),
+                max_concurrent: next_max_concurrent,
+            });
         }
     }
 }

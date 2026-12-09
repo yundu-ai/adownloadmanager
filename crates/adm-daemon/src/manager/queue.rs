@@ -1,0 +1,335 @@
+use adm_core::DownloadControl;
+use adm_ipc::{ConflictPolicy, Envelope, MessageBody, QueueDto, TaskStatusDto, MAIN_QUEUE_ID};
+use adm_media::RemuxBackend;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use super::{is_media_manifest_url, DownloadManager, TaskEntry};
+
+pub(crate) fn is_active_status(status: &str) -> bool {
+    status.starts_with("downloading")
+        || status == "remuxing"
+        || status == "fetching manifest"
+}
+
+pub(crate) fn active_count_in_queue(
+    tasks: &HashMap<String, TaskEntry>,
+    queue_id: &str,
+) -> usize {
+    tasks
+        .values()
+        .filter(|e| e.status.queue_id == queue_id && is_active_status(&e.status.status))
+        .count()
+}
+
+pub(crate) enum LaunchSpec {
+    File {
+        task_id: String,
+        url: String,
+        filename: String,
+        output_path: PathBuf,
+        headers: HashMap<String, String>,
+        method: String,
+        post_body_b64: Option<String>,
+        max_connections: usize,
+        speed_limit_bps: Option<u64>,
+        conflict_policy: ConflictPolicy,
+        control: DownloadControl,
+        launch_id: u64,
+    },
+    Media {
+        task_id: String,
+        manifest_url: String,
+        output_path: PathBuf,
+        headers: HashMap<String, String>,
+        backend: RemuxBackend,
+        cancel_flag: Arc<AtomicBool>,
+        control: DownloadControl,
+        launch_id: u64,
+    },
+}
+
+impl DownloadManager {
+    pub(crate) fn broadcast_task_progress(&self, st: &TaskStatusDto) {
+        let _ = self.events_tx.send(Envelope::request(
+            self.next_seq(),
+            MessageBody::TaskProgress {
+                task_id: st.task_id.clone(),
+                url: st.url.clone(),
+                filename: st.filename.clone(),
+                output_path: st.output_path.clone(),
+                downloaded_bytes: st.downloaded_bytes,
+                total_bytes: st.total_bytes,
+                speed_bps: st.speed_bps,
+                active_workers: st.active_workers,
+                total_splits: st.total_splits,
+                status: st.status.clone(),
+                segments: st.segments.clone(),
+            },
+        ));
+    }
+
+    pub(crate) fn broadcast_queue_list(&self, queues: Vec<QueueDto>) {
+        let _ = self.events_tx.send(Envelope::request(
+            self.next_seq(),
+            MessageBody::QueueList { queues },
+        ));
+    }
+
+    pub(crate) async fn dispatch_launch(&self, spec: LaunchSpec) {
+        match spec {
+            LaunchSpec::File {
+                task_id,
+                url,
+                filename,
+                output_path,
+                headers,
+                method,
+                post_body_b64,
+                max_connections,
+                speed_limit_bps,
+                conflict_policy,
+                control,
+                launch_id,
+            } => {
+                let effective_conns = self
+                    .resolve_effective_connections(&url, Some(max_connections))
+                    .await;
+                self.launch_file_worker(
+                    task_id,
+                    url,
+                    filename,
+                    output_path,
+                    headers,
+                    method,
+                    post_body_b64,
+                    effective_conns,
+                    speed_limit_bps,
+                    conflict_policy,
+                    control,
+                    launch_id,
+                );
+            }
+            LaunchSpec::Media {
+                task_id,
+                manifest_url,
+                output_path,
+                headers,
+                backend,
+                cancel_flag,
+                control,
+                launch_id,
+            } => self.launch_media_worker(
+                task_id,
+                manifest_url,
+                output_path,
+                headers,
+                backend,
+                cancel_flag,
+                control,
+                launch_id,
+            ),
+        }
+    }
+
+    pub(crate) fn prepare_entry_launch(
+        &self,
+        entry: &mut TaskEntry,
+        default_policy: ConflictPolicy,
+    ) -> LaunchSpec {
+        let launch_id = self.next_seq();
+        entry.launch_id = launch_id;
+        entry.abort_handles.clear();
+
+        if entry.status.task_kind == "media" || is_media_manifest_url(&entry.status.url) {
+            let cancel_flag = Arc::new(AtomicBool::new(false));
+            let control = DownloadControl::with_global_limiter(
+                Some(self.global_limiter.clone()),
+                entry.speed_limit_bps,
+            );
+            entry.control = Some(control.clone());
+            entry.media_cancel = Some(cancel_flag.clone());
+            entry.status.task_kind = "media".into();
+            entry.status.status = "fetching manifest".into();
+            let _ = self.store.update_progress(
+                &entry.status.task_id,
+                entry.status.downloaded_bytes,
+                entry.status.total_bytes,
+                entry.status.total_splits,
+                "downloading",
+            );
+            LaunchSpec::Media {
+                task_id: entry.status.task_id.clone(),
+                manifest_url: entry.status.url.clone(),
+                output_path: PathBuf::from(&entry.status.output_path),
+                headers: entry.headers.clone(),
+                backend: entry.remux_backend,
+                cancel_flag,
+                control,
+                launch_id,
+            }
+        } else {
+            let control = DownloadControl::with_global_limiter(
+                Some(self.global_limiter.clone()),
+                entry.speed_limit_bps,
+            );
+            entry.media_cancel = None;
+            entry.control = Some(control.clone());
+            entry.status.status = "downloading".into();
+            let _ = self.store.update_progress(
+                &entry.status.task_id,
+                entry.status.downloaded_bytes,
+                entry.status.total_bytes,
+                entry.status.total_splits,
+                "downloading",
+            );
+            LaunchSpec::File {
+                task_id: entry.status.task_id.clone(),
+                url: entry.status.url.clone(),
+                filename: entry.status.filename.clone(),
+                output_path: PathBuf::from(&entry.status.output_path),
+                headers: entry.headers.clone(),
+                method: entry.method.clone(),
+                post_body_b64: entry.post_body_b64.clone(),
+                max_connections: entry.max_connections.max(1),
+                speed_limit_bps: entry.speed_limit_bps,
+                conflict_policy: entry.conflict_policy.unwrap_or(default_policy),
+                control,
+                launch_id,
+            }
+        }
+    }
+
+    pub async fn list_queues_snapshot(&self) -> Vec<QueueDto> {
+        let guard = self.queues.read().await;
+        let mut out: Vec<QueueDto> = guard.values().cloned().collect();
+        out.sort_by(|a, b| {
+            let a_main = a.queue_id != MAIN_QUEUE_ID;
+            let b_main = b.queue_id != MAIN_QUEUE_ID;
+            a_main.cmp(&b_main).then_with(|| a.queue_id.cmp(&b.queue_id))
+        });
+        out
+    }
+
+    pub async fn pump_queue(&self, queue_id: &str) {
+        let default_policy = self.settings().await.conflict_policy;
+        let mut to_launch: Vec<(TaskStatusDto, LaunchSpec)> = Vec::new();
+        {
+            let queues_guard = self.queues.read().await;
+            let Some(queue) = queues_guard.get(queue_id) else {
+                return;
+            };
+            if !queue.running {
+                return;
+            }
+            let max_concurrent = queue.max_concurrent.max(1);
+            let mut tasks_guard = self.tasks.write().await;
+            let active = active_count_in_queue(&tasks_guard, queue_id);
+            if active >= max_concurrent {
+                return;
+            }
+            let slots = max_concurrent - active;
+
+            let mut candidates: Vec<(i64, i64, String)> = tasks_guard
+                .values()
+                .filter(|e| e.status.queue_id == queue_id && e.status.status == "queued")
+                .map(|e| (e.status.queue_order, e.created_at, e.status.task_id.clone()))
+                .collect();
+            candidates.sort();
+
+            for (_, _, tid) in candidates.into_iter().take(slots) {
+                if let Some(entry) = tasks_guard.get_mut(&tid) {
+                    let spec = self.prepare_entry_launch(entry, default_policy);
+                    to_launch.push((entry.status.clone(), spec));
+                }
+            }
+        }
+
+        for (status_dto, spec) in to_launch {
+            self.broadcast_task_progress(&status_dto);
+            self.dispatch_launch(spec).await;
+        }
+    }
+
+    pub async fn update_queue(
+        &self,
+        queue_id: &str,
+        max_concurrent: usize,
+    ) -> Option<Vec<QueueDto>> {
+        let limit = max_concurrent.max(1);
+        {
+            let mut queues_guard = self.queues.write().await;
+            let queue = queues_guard.get_mut(queue_id)?;
+            queue.max_concurrent = limit;
+        }
+        let _ = self.store.update_queue_max_concurrent(queue_id, limit);
+        self.pump_queue(queue_id).await;
+        let snapshot = self.list_queues_snapshot().await;
+        self.broadcast_queue_list(snapshot.clone());
+        Some(snapshot)
+    }
+
+    pub async fn stop_queue(&self, queue_id: &str) -> Option<Vec<QueueDto>> {
+        {
+            let mut queues_guard = self.queues.write().await;
+            let queue = queues_guard.get_mut(queue_id)?;
+            queue.running = false;
+        }
+        let _ = self.store.set_queue_running(queue_id, false);
+
+        let active_ids: Vec<String> = {
+            let tasks_guard = self.tasks.read().await;
+            tasks_guard
+                .values()
+                .filter(|e| e.status.queue_id == queue_id && is_active_status(&e.status.status))
+                .map(|e| e.status.task_id.clone())
+                .collect()
+        };
+        for tid in active_ids {
+            self.pause_task_inner(&tid, false).await;
+        }
+
+        let snapshot = self.list_queues_snapshot().await;
+        self.broadcast_queue_list(snapshot.clone());
+        Some(snapshot)
+    }
+
+    pub async fn start_queue(&self, queue_id: &str) -> Option<Vec<QueueDto>> {
+        {
+            let mut queues_guard = self.queues.write().await;
+            let queue = queues_guard.get_mut(queue_id)?;
+            queue.running = true;
+        }
+        let _ = self.store.set_queue_running(queue_id, true);
+
+        let mut requeued_dtos = Vec::new();
+        {
+            let mut tasks_guard = self.tasks.write().await;
+            for entry in tasks_guard.values_mut() {
+                if entry.status.queue_id == queue_id && entry.status.status == "paused" {
+                    entry.status.status = "queued".into();
+                    entry.status.speed_bps = 0;
+                    entry.status.active_workers = 0;
+                    let _ = self.store.update_progress(
+                        &entry.status.task_id,
+                        entry.status.downloaded_bytes,
+                        entry.status.total_bytes,
+                        entry.status.total_splits,
+                        "queued",
+                    );
+                    requeued_dtos.push(entry.status.clone());
+                }
+            }
+        }
+        for dto in &requeued_dtos {
+            self.broadcast_task_progress(dto);
+        }
+
+        self.pump_queue(queue_id).await;
+        let snapshot = self.list_queues_snapshot().await;
+        self.broadcast_queue_list(snapshot.clone());
+        Some(snapshot)
+    }
+}

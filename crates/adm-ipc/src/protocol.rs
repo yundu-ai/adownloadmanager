@@ -7,6 +7,12 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_WS_PORT: u16 = 17890;
 pub const NATIVE_HOST_NAME: &str = "com.adm.downloader";
 pub const WINDOWS_PIPE_NAME: &str = adm_platform::paths::WINDOWS_PIPE_NAME;
+pub const MAIN_QUEUE_ID: &str = "main";
+pub const DEFAULT_MAIN_QUEUE_MAX_CONCURRENT: usize = 4;
+
+pub fn default_queue_id() -> String {
+    MAIN_QUEUE_ID.to_string()
+}
 
 /// Canonical message envelope shared across BOTH channels:
 /// 1. Primary low-latency channel: Local WebSocket (`ws://127.0.0.1:17890`)
@@ -145,6 +151,20 @@ pub enum MessageBody {
     TaskList {
         tasks: Vec<TaskStatusDto>,
     },
+    ListQueues,
+    QueueList {
+        queues: Vec<QueueDto>,
+    },
+    UpdateQueue {
+        queue_id: String,
+        max_concurrent: usize,
+    },
+    StartQueue {
+        queue_id: String,
+    },
+    StopQueue {
+        queue_id: String,
+    },
     CancelTask {
         task_id: String,
     },
@@ -230,6 +250,15 @@ pub struct SegmentDto {
     pub state: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueDto {
+    #[serde(default = "default_queue_id")]
+    pub queue_id: String,
+    pub name: String,
+    pub max_concurrent: usize,
+    pub running: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskStatusDto {
     pub task_id: String,
@@ -238,6 +267,10 @@ pub struct TaskStatusDto {
     pub output_path: String,
     #[serde(default)]
     pub category: String,
+    #[serde(default = "default_queue_id")]
+    pub queue_id: String,
+    #[serde(default)]
+    pub queue_order: i64,
     #[serde(default)]
     pub task_kind: String,
     pub downloaded_bytes: u64,

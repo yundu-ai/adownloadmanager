@@ -1,5 +1,6 @@
 pub mod categories;
 mod migrations;
+pub mod queues;
 pub mod settings;
 
 use adm_ipc::CategoryRule;
@@ -14,6 +15,7 @@ pub use categories::{
     default_categories, match_category, normalize_extensions, resolve_category_dir,
 };
 pub use migrations::CURRENT_SCHEMA_VERSION;
+pub use queues::{default_queue_id, StoredQueue, MAIN_QUEUE_NAME};
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
     AppSettings, HostConnectionRule, SiteLogin,
@@ -44,8 +46,12 @@ pub struct StoredTask {
     pub filename: String,
     pub output_path: String,
     pub category: String,
+    #[serde(default = "default_queue_id")]
+    pub queue_id: String,
+    #[serde(default)]
+    pub queue_order: i64,
     pub task_kind: String, // "file" | "media"
-    pub status: String,    // "downloading" | "paused" | "completed" | "failed: ..." | "remuxing"
+    pub status: String,    // "queued" | "downloading" | "paused" | "completed" | "failed: ..." | "remuxing"
     pub downloaded_bytes: u64,
     pub total_bytes: Option<u64>,
     pub total_splits: u64,
@@ -107,6 +113,11 @@ impl TaskStore {
 
     pub fn upsert_task(&self, task: &StoredTask) -> Result<()> {
         let headers_json = serde_json::to_string(&task.headers)?;
+        let queue_id = if task.queue_id.trim().is_empty() {
+            default_queue_id()
+        } else {
+            task.queue_id.clone()
+        };
         let conn = self.conn.lock().unwrap();
         let method = if task.method.trim().is_empty() {
             "GET"
@@ -115,15 +126,18 @@ impl TaskStore {
         };
         conn.execute(
             "INSERT INTO tasks (
-                task_id, url, filename, output_path, category, task_kind, status,
-                downloaded_bytes, total_bytes, total_splits, max_connections,
-                speed_limit_bps, headers_json, method, post_body_b64, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                task_id, url, filename, output_path, category, queue_id, queue_order,
+                task_kind, status, downloaded_bytes, total_bytes, total_splits,
+                max_connections, speed_limit_bps, headers_json, method, post_body_b64,
+                created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
              ON CONFLICT(task_id) DO UPDATE SET
                 url=excluded.url,
                 filename=excluded.filename,
                 output_path=excluded.output_path,
                 category=excluded.category,
+                queue_id=excluded.queue_id,
+                queue_order=excluded.queue_order,
                 task_kind=excluded.task_kind,
                 status=excluded.status,
                 downloaded_bytes=excluded.downloaded_bytes,
@@ -141,6 +155,8 @@ impl TaskStore {
                 task.filename,
                 task.output_path,
                 task.category,
+                queue_id,
+                task.queue_order,
                 task.task_kind,
                 task.status,
                 task.downloaded_bytes as i64,
@@ -241,11 +257,12 @@ impl TaskStore {
     pub fn list_tasks(&self) -> Result<Vec<StoredTask>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT task_id, url, filename, output_path, category, task_kind, status,
-                    downloaded_bytes, total_bytes, total_splits, max_connections,
-                    speed_limit_bps, headers_json, method, post_body_b64, created_at, updated_at
+            "SELECT task_id, url, filename, output_path, category, queue_id, queue_order,
+                    task_kind, status, downloaded_bytes, total_bytes, total_splits,
+                    max_connections, speed_limit_bps, headers_json, method, post_body_b64,
+                    created_at, updated_at
              FROM tasks
-             ORDER BY created_at DESC",
+             ORDER BY queue_order ASC, created_at ASC",
         )?;
         let rows = stmt.query_map([], row_to_task)?;
         let mut out = Vec::new();
@@ -258,9 +275,10 @@ impl TaskStore {
     pub fn get_task(&self, task_id: &str) -> Result<Option<StoredTask>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT task_id, url, filename, output_path, category, task_kind, status,
-                    downloaded_bytes, total_bytes, total_splits, max_connections,
-                    speed_limit_bps, headers_json, method, post_body_b64, created_at, updated_at
+            "SELECT task_id, url, filename, output_path, category, queue_id, queue_order,
+                    task_kind, status, downloaded_bytes, total_bytes, total_splits,
+                    max_connections, speed_limit_bps, headers_json, method, post_body_b64,
+                    created_at, updated_at
              FROM tasks WHERE task_id = ?1",
         )?;
         let mut rows = stmt.query_map(params![task_id], row_to_task)?;
@@ -276,16 +294,50 @@ impl TaskStore {
         Ok(n > 0)
     }
 
-    /// On daemon startup, mark any previously interrupted `"downloading"` / `"remuxing"` tasks
-    /// as `"paused"` so the user can cleanly resume them from their `.adm.json` checkpoints.
+    /// On daemon startup, mark any previously interrupted `"downloading"` / `"remuxing"` /
+    /// `"fetching manifest"` tasks as `"paused"` while preserving `"queued"` tasks intact.
     pub fn recover_interrupted_tasks(&self) -> Result<usize> {
         let conn = self.conn.lock().unwrap();
         let n = conn.execute(
             "UPDATE tasks SET status = 'paused', updated_at = ?1
-             WHERE status IN ('downloading', 'remuxing')",
+             WHERE status IN ('downloading', 'remuxing', 'fetching manifest')",
             params![unix_now()],
         )?;
         Ok(n)
+    }
+
+    pub fn list_queues(&self) -> Result<Vec<StoredQueue>> {
+        let conn = self.conn.lock().unwrap();
+        queues::list_queues_from_conn(&conn)
+    }
+
+    pub fn get_queue(&self, queue_id: &str) -> Result<Option<StoredQueue>> {
+        let conn = self.conn.lock().unwrap();
+        queues::get_queue_from_conn(&conn, queue_id)
+    }
+
+    pub fn upsert_queue(&self, queue: &StoredQueue) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        queues::upsert_queue_in_conn(&conn, queue)
+    }
+
+    pub fn update_queue_max_concurrent(
+        &self,
+        queue_id: &str,
+        max_concurrent: usize,
+    ) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        queues::update_queue_max_concurrent_in_conn(&conn, queue_id, max_concurrent)
+    }
+
+    pub fn set_queue_running(&self, queue_id: &str, running: bool) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        queues::set_queue_running_in_conn(&conn, queue_id, running)
+    }
+
+    pub fn next_queue_order(&self, queue_id: &str) -> Result<i64> {
+        let conn = self.conn.lock().unwrap();
+        queues::next_queue_order_in_conn(&conn, queue_id)
     }
 
     pub fn load_settings(&self) -> Result<AppSettings> {
@@ -329,27 +381,31 @@ fn open_and_migrate_file(path: &Path) -> Result<Connection> {
 }
 
 fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {
-    let headers_json: String = row.get(12)?;
+    let headers_json: String = row.get(14)?;
     let headers = serde_json::from_str(&headers_json).unwrap_or_default();
-    let method: String = row.get::<_, Option<String>>(13)?.unwrap_or_else(default_http_method);
+    let method: String = row
+        .get::<_, Option<String>>(15)?
+        .unwrap_or_else(default_http_method);
     Ok(StoredTask {
         task_id: row.get(0)?,
         url: row.get(1)?,
         filename: row.get(2)?,
         output_path: row.get(3)?,
         category: row.get(4)?,
-        task_kind: row.get(5)?,
-        status: row.get(6)?,
-        downloaded_bytes: row.get::<_, i64>(7)?.max(0) as u64,
-        total_bytes: row.get::<_, Option<i64>>(8)?.map(|v| v.max(0) as u64),
-        total_splits: row.get::<_, i64>(9)?.max(0) as u64,
-        max_connections: row.get::<_, i64>(10)?.max(1) as usize,
-        speed_limit_bps: row.get::<_, Option<i64>>(11)?.map(|v| v.max(0) as u64),
+        queue_id: row.get(5)?,
+        queue_order: row.get(6)?,
+        task_kind: row.get(7)?,
+        status: row.get(8)?,
+        downloaded_bytes: row.get::<_, i64>(9)?.max(0) as u64,
+        total_bytes: row.get::<_, Option<i64>>(10)?.map(|v| v.max(0) as u64),
+        total_splits: row.get::<_, i64>(11)?.max(0) as u64,
+        max_connections: row.get::<_, i64>(12)?.max(1) as usize,
+        speed_limit_bps: row.get::<_, Option<i64>>(13)?.map(|v| v.max(0) as u64),
         headers,
         method,
-        post_body_b64: row.get(14)?,
-        created_at: row.get(15)?,
-        updated_at: row.get(16)?,
+        post_body_b64: row.get(16)?,
+        created_at: row.get(17)?,
+        updated_at: row.get(18)?,
     })
 }
 
@@ -395,6 +451,8 @@ mod tests {
             filename: "archive.zip".into(),
             output_path: r"C:\Downloads\archive.zip".into(),
             category: classify_category("archive.zip", "file"),
+            queue_id: default_queue_id(),
+            queue_order: 1,
             task_kind: "file".into(),
             status: "downloading".into(),
             downloaded_bytes: 1024,

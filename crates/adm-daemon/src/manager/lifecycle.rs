@@ -1,154 +1,145 @@
-use adm_core::DownloadControl;
-use adm_media::RemuxBackend;
+use adm_ipc::DEFAULT_MAIN_QUEUE_MAX_CONCURRENT;
 use adm_store::AppSettings;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use tracing::warn;
 
-use super::{is_media_manifest_url, DownloadManager};
+use super::queue::{active_count_in_queue, is_active_status};
+use super::DownloadManager;
 
 impl DownloadManager {
     pub async fn pause_task(&self, task_id: &str) -> bool {
-        let mut guard = self.tasks.write().await;
-        let Some(entry) = guard.get_mut(task_id) else {
-            return false;
+        self.pause_task_inner(task_id, true).await
+    }
+
+    pub(crate) async fn pause_task_inner(&self, task_id: &str, should_pump: bool) -> bool {
+        let mut pump_queue_id: Option<String> = None;
+        let mut broadcast_dto = None;
+        let paused = {
+            let mut guard = self.tasks.write().await;
+            let Some(entry) = guard.get_mut(task_id) else {
+                return false;
+            };
+            let was_active = is_active_status(&entry.status.status);
+            let was_queued = entry.status.status == "queued";
+            let mut stopped = false;
+            if let Some(ctrl) = entry.control.take() {
+                ctrl.cancel();
+                stopped = true;
+            }
+            if let Some(flag) = entry.media_cancel.take() {
+                flag.store(true, Ordering::SeqCst);
+                stopped = true;
+            }
+            for h in entry.abort_handles.drain(..) {
+                h.abort();
+                stopped = true;
+            }
+            if stopped || was_active || was_queued {
+                entry.launch_id = 0;
+                entry.status.status = "paused".into();
+                entry.status.speed_bps = 0;
+                entry.status.active_workers = 0;
+                let _ = self.store.update_progress(
+                    task_id,
+                    entry.status.downloaded_bytes,
+                    entry.status.total_bytes,
+                    entry.status.total_splits,
+                    "paused",
+                );
+                broadcast_dto = Some(entry.status.clone());
+                if should_pump && (was_active || stopped) {
+                    pump_queue_id = Some(entry.status.queue_id.clone());
+                }
+                true
+            } else {
+                false
+            }
         };
-        let mut stopped = false;
-        if let Some(ctrl) = entry.control.take() {
-            ctrl.cancel();
-            stopped = true;
+
+        if let Some(dto) = broadcast_dto {
+            self.broadcast_task_progress(&dto);
         }
-        if let Some(flag) = entry.media_cancel.take() {
-            flag.store(true, Ordering::SeqCst);
-            stopped = true;
+        if let Some(qid) = pump_queue_id {
+            self.pump_queue(&qid).await;
         }
-        for h in entry.abort_handles.drain(..) {
-            h.abort();
-            stopped = true;
-        }
-        if stopped
-            || entry.status.status.starts_with("downloading")
-            || entry.status.status == "remuxing"
-            || entry.status.status == "fetching manifest"
-        {
-            entry.status.status = "paused".into();
-            entry.status.speed_bps = 0;
-            entry.status.active_workers = 0;
-            let _ = self.store.update_progress(
-                task_id,
-                entry.status.downloaded_bytes,
-                entry.status.total_bytes,
-                entry.status.total_splits,
-                "paused",
-            );
-            return true;
-        }
-        false
+        paused
     }
 
     pub async fn stop_all_tasks(&self) {
         let ids: Vec<String> = self.tasks.read().await.keys().cloned().collect();
         for id in ids {
-            self.pause_task(&id).await;
+            self.pause_task_inner(&id, false).await;
         }
     }
 
     pub async fn resume_task(&self, task_id: &str) -> bool {
         let default_policy = self.settings().await.conflict_policy;
-        let mut guard = self.tasks.write().await;
-        let Some(entry) = guard.get_mut(task_id) else {
-            return false;
+        let (launch_spec, broadcast_dto) = {
+            let queues_guard = self.queues.read().await;
+            let mut tasks_guard = self.tasks.write().await;
+            let Some(entry_ref) = tasks_guard.get(task_id) else {
+                return false;
+            };
+            if is_active_status(&entry_ref.status.status)
+                || entry_ref.status.status.starts_with("completed")
+                || entry_ref.status.status == "skipped"
+            {
+                return false;
+            }
+
+            let queue_id = entry_ref.status.queue_id.clone();
+            let (q_running, q_limit) = queues_guard
+                .get(&queue_id)
+                .map(|q| (q.running, q.max_concurrent.max(1)))
+                .unwrap_or((true, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT));
+            let active = active_count_in_queue(&tasks_guard, &queue_id);
+            let can_start = q_running && active < q_limit;
+
+            let entry = tasks_guard.get_mut(task_id).unwrap();
+            if can_start {
+                let spec = self.prepare_entry_launch(entry, default_policy);
+                (Some(spec), Some(entry.status.clone()))
+            } else {
+                entry.status.status = "queued".into();
+                entry.status.speed_bps = 0;
+                entry.status.active_workers = 0;
+                let _ = self.store.update_progress(
+                    task_id,
+                    entry.status.downloaded_bytes,
+                    entry.status.total_bytes,
+                    entry.status.total_splits,
+                    "queued",
+                );
+                (None, Some(entry.status.clone()))
+            }
         };
-        if entry.status.status == "downloading"
-            || entry.status.status.starts_with("completed")
-            || entry.status.status == "skipped"
-        {
-            return false;
+
+        if let Some(dto) = broadcast_dto {
+            self.broadcast_task_progress(&dto);
         }
-
-        if entry.status.task_kind == "media" || is_media_manifest_url(&entry.status.url) {
-            let url = entry.status.url.clone();
-            let output_path = PathBuf::from(&entry.status.output_path);
-            let headers = entry.headers.clone();
-            let control = DownloadControl::with_global_limiter(
-                Some(self.global_limiter.clone()),
-                entry.speed_limit_bps,
-            );
-            let cancel_flag = Arc::new(AtomicBool::new(false));
-            entry.control = Some(control.clone());
-            entry.media_cancel = Some(cancel_flag.clone());
-            entry.status.task_kind = "media".into();
-            entry.status.status = "fetching manifest".into();
-            let _ = self.store.update_progress(
-                task_id,
-                entry.status.downloaded_bytes,
-                entry.status.total_bytes,
-                0,
-                "downloading",
-            );
-            drop(guard);
-            self.launch_media_worker(
-                task_id.to_string(),
-                url,
-                output_path,
-                headers,
-                RemuxBackend::Auto,
-                cancel_flag,
-                control,
-            );
-            return true;
+        if let Some(spec) = launch_spec {
+            self.dispatch_launch(spec).await;
         }
-
-        let control = DownloadControl::with_global_limiter(
-            Some(self.global_limiter.clone()),
-            entry.speed_limit_bps,
-        );
-        entry.control = Some(control.clone());
-        entry.status.status = "downloading".into();
-        let url = entry.status.url.clone();
-        let filename = entry.status.filename.clone();
-        let output_path = PathBuf::from(&entry.status.output_path);
-        let headers = entry.headers.clone();
-        let method = entry.method.clone();
-        let post_body_b64 = entry.post_body_b64.clone();
-        let max_conns = entry.max_connections;
-        let speed_limit = entry.speed_limit_bps;
-        let effective_policy = entry.conflict_policy.unwrap_or(default_policy);
-        let _ = self.store.update_progress(
-            task_id,
-            entry.status.downloaded_bytes,
-            entry.status.total_bytes,
-            entry.status.total_splits,
-            "downloading",
-        );
-        drop(guard);
-
-        let effective_conns = self
-            .resolve_effective_connections(&url, Some(max_conns))
-            .await;
-
-        self.launch_file_worker(
-            task_id.to_string(),
-            url,
-            filename,
-            output_path,
-            headers,
-            method,
-            post_body_b64,
-            effective_conns,
-            speed_limit,
-            effective_policy,
-            control,
-        );
         true
     }
 
     pub async fn delete_task(&self, task_id: &str, delete_file: bool) -> bool {
+        self.delete_task_inner(task_id, delete_file, true).await
+    }
+
+    async fn delete_task_inner(
+        &self,
+        task_id: &str,
+        delete_file: bool,
+        should_pump: bool,
+    ) -> bool {
         let removed = self.tasks.write().await.remove(task_id);
         let Some(entry) = removed else {
             return false;
         };
+        let was_active = is_active_status(&entry.status.status);
+        let queue_id = entry.status.queue_id.clone();
         if let Some(ctrl) = entry.control {
             ctrl.cancel();
         }
@@ -165,6 +156,9 @@ impl DownloadManager {
         if delete_file {
             let _ = std::fs::remove_file(&p);
         }
+        if should_pump && was_active {
+            self.pump_queue(&queue_id).await;
+        }
         true
     }
 
@@ -175,7 +169,7 @@ impl DownloadManager {
     pub async fn delete_all_tasks_with_files(&self, delete_files: bool) {
         let ids: Vec<String> = self.tasks.read().await.keys().cloned().collect();
         for id in ids {
-            self.delete_task(&id, delete_files).await;
+            self.delete_task_inner(&id, delete_files, false).await;
         }
     }
 

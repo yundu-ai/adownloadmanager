@@ -1,5 +1,6 @@
 use adm_ipc::{
-    load_or_create_token, AppSettings, CategoryRule, Envelope, MessageBody, TaskStatusDto,
+    load_or_create_token, AppSettings, CategoryRule, Envelope, MessageBody, QueueDto,
+    TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
@@ -15,6 +16,7 @@ pub struct ClientSnapshot {
     pub connected: bool,
     pub tasks: Vec<TaskStatusDto>,
     pub categories: Vec<CategoryRule>,
+    pub queues: Vec<QueueDto>,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -28,6 +30,12 @@ impl Default for ClientSnapshot {
             connected: false,
             tasks: Vec::new(),
             categories: Vec::new(),
+            queues: vec![QueueDto {
+                queue_id: MAIN_QUEUE_ID.into(),
+                name: "Main Queue".into(),
+                max_concurrent: DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+                running: true,
+            }],
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -137,6 +145,7 @@ async fn run_ws_loop(
                 .await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::GetSettings).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListCategories).await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::ListQueues).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await;
 
                 if init_ok {
@@ -149,7 +158,9 @@ async fn run_ws_loop(
                                 }
                             }
                             _ = sync_tick.tick() => {
-                                if !send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await {
+                                if !send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await
+                                    || !send_envelope(&mut ws_write, &mut seq, MessageBody::ListQueues).await
+                                {
                                     break;
                                 }
                             }
@@ -208,6 +219,10 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         }
         MessageBody::CategoryList { categories } => {
             g.categories = categories;
+            false
+        }
+        MessageBody::QueueList { queues } => {
+            g.queues = queues;
             false
         }
         MessageBody::SettingsSnapshot {

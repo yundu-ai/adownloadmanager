@@ -1,5 +1,10 @@
+#![allow(dead_code, unused_imports)]
+
+mod throttled;
+pub use throttled::{make_payload, ThrottledServer};
+
 use adm_daemon::{run_ws_server_on_listener, DownloadManager};
-use adm_ipc::{Envelope, MessageBody};
+use adm_ipc::{Envelope, MessageBody, TaskStatusDto};
 use adm_media::Mp4Box;
 use adm_platform::FakeOsPlatform;
 use adm_store::TaskStore;
@@ -9,16 +14,16 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout, Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-pub type WsClient =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub type WsClient = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 pub fn temp_test_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "adm_t03_{tag}_{}_{}",
+        "adm_it_{tag}_{}_{}",
         std::process::id(),
         uuid::Uuid::new_v4()
     ));
@@ -30,14 +35,23 @@ pub async fn spawn_test_daemon(
     download_dir: PathBuf,
     token: &str,
 ) -> (SocketAddr, DownloadManager, TaskStore) {
+    let store = TaskStore::open_in_memory().unwrap();
+    let (addr, mgr) = spawn_daemon_with_store(download_dir, store.clone(), token).await;
+    (addr, mgr, store)
+}
+
+pub async fn spawn_daemon_with_store(
+    download_dir: PathBuf,
+    store: TaskStore,
+    token: &str,
+) -> (SocketAddr, DownloadManager) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let store = TaskStore::open_in_memory().unwrap();
     let mgr = DownloadManager::with_platform(
         download_dir,
         token.to_string(),
         addr.port(),
-        store.clone(),
+        store,
         Arc::new(FakeOsPlatform::new()),
     )
     .unwrap();
@@ -45,7 +59,7 @@ pub async fn spawn_test_daemon(
     tokio::spawn(async move {
         let _ = run_ws_server_on_listener(listener, server_mgr).await;
     });
-    (addr, mgr, store)
+    (addr, mgr)
 }
 
 pub async fn connect_ws(addr: SocketAddr, token: &str) -> WsClient {
@@ -56,6 +70,10 @@ pub async fn connect_ws(addr: SocketAddr, token: &str) -> WsClient {
 }
 
 pub async fn send_and_wait_reply(ws: &mut WsClient, seq: u64, body: MessageBody) -> Envelope {
+    send_req(ws, seq, body).await
+}
+
+pub async fn send_req(ws: &mut WsClient, seq: u64, body: MessageBody) -> Envelope {
     ws.send(Message::Text(
         serde_json::to_string(&Envelope::request(seq, body))
             .unwrap()
@@ -74,6 +92,15 @@ pub async fn send_and_wait_reply(ws: &mut WsClient, seq: u64, body: MessageBody)
     })
     .await
     .expect("timed out waiting for WS reply")
+}
+
+pub async fn list_tasks(ws: &mut WsClient, seq: &mut u64) -> Vec<TaskStatusDto> {
+    *seq += 1;
+    let env = send_req(ws, *seq, MessageBody::ListTasks).await;
+    match env.body {
+        MessageBody::TaskList { tasks } => tasks,
+        other => panic!("expected TaskList, got {other:?}"),
+    }
 }
 
 pub async fn wait_for_tasks_completed(
