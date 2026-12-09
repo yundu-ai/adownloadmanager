@@ -2,15 +2,18 @@ use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, IF_RANGE, RANGE};
 use reqwest::{Client, StatusCode};
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tokio::sync::Notify;
-use tokio::time::Duration;
+use tokio::sync::{broadcast, Notify};
+use tokio::time::{Duration, Instant};
 use tracing::{debug, warn};
 
-use crate::engine::DownloadControl;
+use crate::engine::{DownloadControl, ProgressEvent};
 use crate::error::{AdmError, Result};
+use crate::probe::ProbeInfo;
 use crate::scheduler::DynamicSegmentScheduler;
-use crate::storage::RandomAccessFile;
+use crate::storage::{save_checkpoint_atomic, DownloadCheckpoint, RandomAccessFile};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn worker_loop(
@@ -204,4 +207,50 @@ pub(crate) fn build_header_map(map: &HashMap<String, String>) -> Result<HeaderMa
         headers.insert(name, val);
     }
     Ok(headers)
+}
+
+pub(crate) fn spawn_reporter(
+    scheduler: Arc<DynamicSegmentScheduler>,
+    output_path: PathBuf,
+    url: String,
+    probe: ProbeInfo,
+    progress_tx: Option<broadcast::Sender<ProgressEvent>>,
+    done_flag: Arc<AtomicBool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut last_bytes = scheduler.snapshot().downloaded_bytes;
+        let mut last_tick = Instant::now();
+        while !done_flag.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let snap = scheduler.snapshot();
+            let now = Instant::now();
+            let dt = now.duration_since(last_tick).as_secs_f64().max(0.001);
+            let delta = snap.downloaded_bytes.saturating_sub(last_bytes);
+            let speed_bps = (delta as f64 / dt) as u64;
+            last_bytes = snap.downloaded_bytes;
+            last_tick = now;
+
+            if let Some(tx) = &progress_tx {
+                let _ = tx.send(ProgressEvent {
+                    downloaded_bytes: snap.downloaded_bytes,
+                    total_bytes: Some(snap.total_size),
+                    speed_bps,
+                    active_workers: snap.active_workers,
+                    total_splits: snap.total_splits,
+                    segments: snap.segments.clone(),
+                });
+            }
+
+            let cp = DownloadCheckpoint {
+                version: 1,
+                url: url.clone(),
+                final_url: probe.final_url.clone(),
+                total_size: snap.total_size,
+                etag: probe.etag.clone(),
+                last_modified: probe.last_modified.clone(),
+                segments: snap.segments,
+            };
+            let _ = save_checkpoint_atomic(&output_path, &cp);
+        }
+    })
 }

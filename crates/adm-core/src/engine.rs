@@ -10,6 +10,7 @@ use tokio::sync::{broadcast, Notify};
 use tokio::time::{Duration, Instant};
 use tracing::info;
 
+use crate::conflict::{finalize_part_file, part_path_for, ConflictPolicy};
 use crate::error::{AdmError, Result};
 use crate::probe::{probe_url, ProbeInfo};
 use crate::proxy::{apply_proxy, ProxyConfig, ResolvedProxy};
@@ -19,7 +20,7 @@ use crate::storage::{
     load_checkpoint, remove_checkpoint, save_checkpoint_atomic, DownloadCheckpoint,
     RandomAccessFile,
 };
-use crate::worker::{build_header_map, worker_loop};
+use crate::worker::{build_header_map, spawn_reporter, worker_loop};
 
 /// Configuration for a single download task.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +39,8 @@ pub struct DownloadRequest {
     pub headers: HashMap<String, String>,
     #[serde(default = "default_resume")]
     pub resume: bool,
+    #[serde(default)]
+    pub conflict_policy: ConflictPolicy,
 }
 
 fn default_connections() -> usize {
@@ -64,6 +67,7 @@ impl DownloadRequest {
             speed_limit_bps: None,
             headers: HashMap::new(),
             resume: true,
+            conflict_policy: ConflictPolicy::default(),
         }
     }
 }
@@ -87,6 +91,8 @@ pub struct DownloadSummary {
     pub total_splits: u64,
     pub used_dynamic_segmentation: bool,
     pub resumed_from_checkpoint: bool,
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 #[derive(Clone)]
@@ -213,16 +219,22 @@ impl DownloadEngine {
                 .await
             }
             (_, Some(0)) => {
-                let _ = RandomAccessFile::open_or_create(&req.output_path, Some(0), true)?;
+                let part_path = part_path_for(&req.output_path);
+                {
+                    let file = RandomAccessFile::open_or_create(&part_path, Some(0), true)?;
+                    file.sync_all()?;
+                }
                 remove_checkpoint(&req.output_path);
+                let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
                 Ok(DownloadSummary {
                     final_url: probe.final_url,
-                    output_path: req.output_path,
+                    output_path: finalized.final_path,
                     total_bytes: 0,
                     elapsed_ms: started.elapsed().as_millis() as u64,
                     total_splits: 0,
                     used_dynamic_segmentation: false,
                     resumed_from_checkpoint: false,
+                    skipped: finalized.skipped,
                 })
             }
             _ => {
@@ -244,6 +256,7 @@ impl DownloadEngine {
         started: Instant,
     ) -> Result<DownloadSummary> {
         let max_conns = req.max_connections.max(1);
+        let part_path = part_path_for(&req.output_path);
         let mut resumed_from_checkpoint = false;
 
         let scheduler = if req.resume {
@@ -251,8 +264,8 @@ impl DownloadEngine {
                 let validator_ok = cp.total_size == total_size
                     && (cp.etag.is_none() || cp.etag == probe.etag)
                     && (cp.last_modified.is_none() || cp.last_modified == probe.last_modified);
-                if validator_ok && req.output_path.exists() {
-                    info!(path = %req.output_path.display(), "resuming from valid checkpoint");
+                if validator_ok && part_path.exists() {
+                    info!(path = %part_path.display(), "resuming from valid checkpoint");
                     resumed_from_checkpoint = true;
                     Arc::new(DynamicSegmentScheduler::from_checkpoint(
                         total_size,
@@ -270,7 +283,7 @@ impl DownloadEngine {
         };
 
         let file = RandomAccessFile::open_or_create(
-            &req.output_path,
+            &part_path,
             Some(total_size),
             !resumed_from_checkpoint,
         )?;
@@ -342,7 +355,9 @@ impl DownloadEngine {
         }
 
         file.sync_all()?;
+        drop(file);
         remove_checkpoint(&req.output_path);
+        let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
 
         if let Some(tx) = &progress_tx {
             let _ = tx.send(ProgressEvent {
@@ -357,12 +372,13 @@ impl DownloadEngine {
 
         Ok(DownloadSummary {
             final_url: probe.final_url,
-            output_path: req.output_path,
+            output_path: finalized.final_path,
             total_bytes: total_size,
             elapsed_ms: started.elapsed().as_millis() as u64,
             total_splits: snap.total_splits,
             used_dynamic_segmentation: true,
             resumed_from_checkpoint,
+            skipped: finalized.skipped,
         })
     }
 
@@ -386,7 +402,8 @@ impl DownloadEngine {
             });
         }
 
-        let file = RandomAccessFile::open_or_create(&req.output_path, probe.total_size, true)?;
+        let part_path = part_path_for(&req.output_path);
+        let file = RandomAccessFile::open_or_create(&part_path, probe.total_size, true)?;
         let mut stream = resp.bytes_stream();
         let mut offset = 0u64;
         let mut last_tick = Instant::now();
@@ -420,62 +437,19 @@ impl DownloadEngine {
         }
 
         file.sync_all()?;
+        drop(file);
         remove_checkpoint(&req.output_path);
+        let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
 
         Ok(DownloadSummary {
             final_url: probe.final_url,
-            output_path: req.output_path,
+            output_path: finalized.final_path,
             total_bytes: offset,
             elapsed_ms: started.elapsed().as_millis() as u64,
             total_splits: 0,
             used_dynamic_segmentation: false,
             resumed_from_checkpoint: false,
+            skipped: finalized.skipped,
         })
     }
-}
-
-fn spawn_reporter(
-    scheduler: Arc<DynamicSegmentScheduler>,
-    output_path: PathBuf,
-    url: String,
-    probe: ProbeInfo,
-    progress_tx: Option<broadcast::Sender<ProgressEvent>>,
-    done_flag: Arc<AtomicBool>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut last_bytes = scheduler.snapshot().downloaded_bytes;
-        let mut last_tick = Instant::now();
-        while !done_flag.load(Ordering::Relaxed) {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            let snap = scheduler.snapshot();
-            let now = Instant::now();
-            let dt = now.duration_since(last_tick).as_secs_f64().max(0.001);
-            let delta = snap.downloaded_bytes.saturating_sub(last_bytes);
-            let speed_bps = (delta as f64 / dt) as u64;
-            last_bytes = snap.downloaded_bytes;
-            last_tick = now;
-
-            if let Some(tx) = &progress_tx {
-                let _ = tx.send(ProgressEvent {
-                    downloaded_bytes: snap.downloaded_bytes,
-                    total_bytes: Some(snap.total_size),
-                    speed_bps,
-                    active_workers: snap.active_workers,
-                    total_splits: snap.total_splits,
-                    segments: snap.segments.clone(),
-                });
-            }
-
-            let cp = DownloadCheckpoint {
-                version: 1,
-                url: url.clone(),
-                final_url: probe.final_url.clone(),
-                total_size: snap.total_size,
-                etag: probe.etag.clone(),
-                last_modified: probe.last_modified.clone(),
-                segments: snap.segments,
-            };
-            let _ = save_checkpoint_atomic(&output_path, &cp);
-        }
-    })
 }

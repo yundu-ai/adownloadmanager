@@ -1,6 +1,8 @@
+pub mod categories;
 mod migrations;
 pub mod settings;
 
+use adm_ipc::CategoryRule;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -8,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
+pub use categories::{
+    default_categories, match_category, normalize_extensions, resolve_category_dir,
+};
 pub use migrations::CURRENT_SCHEMA_VERSION;
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
@@ -166,6 +171,43 @@ impl TaskStore {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_completion(
+        &self,
+        task_id: &str,
+        filename: &str,
+        output_path: &str,
+        downloaded_bytes: u64,
+        total_bytes: Option<u64>,
+        total_splits: u64,
+        status: &str,
+    ) -> Result<()> {
+        let now = unix_now();
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE tasks
+             SET filename = ?2,
+                 output_path = ?3,
+                 downloaded_bytes = ?4,
+                 total_bytes = COALESCE(?5, total_bytes),
+                 total_splits = ?6,
+                 status = ?7,
+                 updated_at = ?8
+             WHERE task_id = ?1",
+            params![
+                task_id,
+                filename,
+                output_path,
+                downloaded_bytes as i64,
+                total_bytes.map(|v| v as i64),
+                total_splits as i64,
+                status,
+                now,
+            ],
+        )?;
+        Ok(())
+    }
+
     pub fn list_tasks(&self) -> Result<Vec<StoredTask>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -229,6 +271,21 @@ impl TaskStore {
     pub fn save_settings(&self, app_settings: &AppSettings) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         settings::save_settings_to_conn(&conn, app_settings)
+    }
+
+    pub fn list_categories(&self) -> Result<Vec<CategoryRule>> {
+        let conn = self.conn.lock().unwrap();
+        categories::list_categories_from_conn(&conn)
+    }
+
+    pub fn upsert_category(&self, category: &CategoryRule) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        categories::upsert_category_to_conn(&conn, category)
+    }
+
+    pub fn delete_category(&self, id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        categories::delete_category_from_conn(&conn, id)
     }
 }
 

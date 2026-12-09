@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::path::PathBuf;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -23,6 +24,9 @@ pub enum AdmError {
 
     #[error("download cancelled")]
     Cancelled,
+
+    #[error("target file already exists: {} (partial data kept at {})", target.display(), part_path.display())]
+    FileConflict { target: PathBuf, part_path: PathBuf },
 
     #[error("download failed after {attempts} attempts: {reason}")]
     RetriesExhausted { attempts: u32, reason: String },

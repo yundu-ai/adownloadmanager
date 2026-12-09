@@ -1,6 +1,17 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// Strategy when a downloaded file's target path already exists on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictPolicy {
+    #[default]
+    AutoRename,
+    Overwrite,
+    Skip,
+    Ask,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AppSettings {
@@ -20,6 +31,8 @@ pub struct AppSettings {
     pub proxy_port: String,
     pub proxy_username: String,
     pub proxy_password: String,
+    #[serde(default)]
+    pub conflict_policy: ConflictPolicy,
 }
 
 impl Default for AppSettings {
@@ -38,6 +51,7 @@ impl Default for AppSettings {
             proxy_port: "7897".to_string(),
             proxy_username: String::new(),
             proxy_password: String::new(),
+            conflict_policy: ConflictPolicy::default(),
         }
     }
 }

@@ -259,6 +259,7 @@ async fn end_to_end_download_settings_and_lifecycle_over_websocket_ipc() {
             headers: HashMap::new(),
             max_connections: Some(4),
             speed_limit_bps: None,
+            conflict_policy: None,
         },
     )
     .await;
@@ -290,7 +291,7 @@ async fn end_to_end_download_settings_and_lifecycle_over_websocket_ipc() {
     .await
     .expect("download should complete promptly");
 
-    let out_file = dir.join("e2e_file.bin");
+    let out_file = dir.join("General").join("e2e_file.bin");
     assert_eq!(std::fs::read(&out_file).unwrap(), payload);
 
     // 3. ListTasks and DeleteTask(delete_file=true) over WebSocket

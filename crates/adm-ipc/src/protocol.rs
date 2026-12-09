@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, ConflictPolicy};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_WS_PORT: u16 = 17890;
@@ -20,6 +20,19 @@ pub struct Envelope {
     pub reply_to: Option<u64>,
     #[serde(flatten)]
     pub body: MessageBody,
+}
+
+/// Persistent download category rule mapping file extensions to a save directory.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CategoryRule {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub save_dir: String,
+    #[serde(default)]
+    pub sort_order: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -84,6 +97,8 @@ pub enum MessageBody {
         max_connections: Option<usize>,
         #[serde(default)]
         speed_limit_bps: Option<u64>,
+        #[serde(default)]
+        conflict_policy: Option<ConflictPolicy>,
     },
     /// Daemon decision telling the caller whether a download was accepted and its task ID.
     DownloadDecision {
@@ -150,12 +165,24 @@ pub enum MessageBody {
         settings: AppSettings,
         resolved_proxy: String,
     },
+    ListCategories,
+    CategoryList {
+        categories: Vec<CategoryRule>,
+    },
+    UpsertCategory {
+        category: CategoryRule,
+    },
+    DeleteCategory {
+        id: String,
+    },
     /// Broadcast to bring an already-running `adm-gui` window to the foreground.
     FocusGui,
     TaskProgress {
         task_id: String,
         url: String,
         filename: String,
+        #[serde(default)]
+        output_path: String,
         downloaded_bytes: u64,
         total_bytes: Option<u64>,
         speed_bps: u64,

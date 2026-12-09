@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod categories_tab;
 mod dialogs;
 mod fonts;
 mod i18n;
@@ -20,13 +21,13 @@ use ipc_client::{request_focus_existing_gui, DaemonClient};
 use options::OptionsDialogState;
 use widgets::{draw_segment_visualizer, format_bytes};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum SidebarFilter {
     All,
     Active,
     Completed,
     Paused,
-    Category(&'static str),
+    Category(String),
 }
 
 struct AdmGuiApp {
@@ -79,15 +80,17 @@ impl AdmGuiApp {
     }
 
     fn matches_filter(&self, t: &TaskStatusDto) -> bool {
-        match self.filter {
+        match &self.filter {
             SidebarFilter::All => true,
             SidebarFilter::Active => {
                 t.status.starts_with("downloading")
                     || t.status == "remuxing"
                     || t.status == "fetching manifest"
             }
-            SidebarFilter::Completed => t.status.starts_with("completed"),
-            SidebarFilter::Paused => t.status == "paused" || t.status.starts_with("failed"),
+            SidebarFilter::Completed => t.status.starts_with("completed") || t.status == "skipped",
+            SidebarFilter::Paused => {
+                t.status == "paused" || t.status == "conflict" || t.status.starts_with("failed")
+            }
             SidebarFilter::Category(cat) => t.category.eq_ignore_ascii_case(cat),
         }
     }
@@ -120,6 +123,7 @@ impl eframe::App for AdmGuiApp {
 
         let s = tr(self.lang);
         let tasks_all = snap.tasks;
+        let categories_all = snap.categories;
         let proxy_text = snap.resolved_proxy;
         let status_line = self
             .transient_status
@@ -256,32 +260,46 @@ impl eframe::App for AdmGuiApp {
                 ui.heading(s.categories);
                 ui.separator();
 
-                let filters: [(&str, SidebarFilter); 10] = [
-                    (s.cat_all, SidebarFilter::All),
-                    (s.cat_active, SidebarFilter::Active),
-                    (s.cat_completed, SidebarFilter::Completed),
-                    (s.cat_paused, SidebarFilter::Paused),
-                    (s.cat_video, SidebarFilter::Category("Video")),
-                    (s.cat_music, SidebarFilter::Category("Music")),
-                    (s.cat_compressed, SidebarFilter::Category("Compressed")),
-                    (s.cat_programs, SidebarFilter::Category("Programs")),
-                    (s.cat_documents, SidebarFilter::Category("Documents")),
-                    (s.cat_general, SidebarFilter::Category("General")),
+                let mut filters: Vec<(String, SidebarFilter)> = vec![
+                    (s.cat_all.to_string(), SidebarFilter::All),
+                    (s.cat_active.to_string(), SidebarFilter::Active),
+                    (s.cat_completed.to_string(), SidebarFilter::Completed),
+                    (s.cat_paused.to_string(), SidebarFilter::Paused),
                 ];
+                if categories_all.is_empty() {
+                    for name in ["Video", "Music", "Compressed", "Programs", "Documents", "General"]
+                    {
+                        filters.push((
+                            translate_category(self.lang, name),
+                            SidebarFilter::Category(name.to_string()),
+                        ));
+                    }
+                } else {
+                    for cat in &categories_all {
+                        filters.push((
+                            translate_category(self.lang, &cat.name),
+                            SidebarFilter::Category(cat.name.clone()),
+                        ));
+                    }
+                }
 
                 for (label, f) in filters {
                     let count = tasks_all
                         .iter()
-                        .filter(|t| match f {
+                        .filter(|t| match &f {
                             SidebarFilter::All => true,
                             SidebarFilter::Active => {
                                 t.status.starts_with("downloading")
                                     || t.status == "remuxing"
                                     || t.status == "fetching manifest"
                             }
-                            SidebarFilter::Completed => t.status.starts_with("completed"),
+                            SidebarFilter::Completed => {
+                                t.status.starts_with("completed") || t.status == "skipped"
+                            }
                             SidebarFilter::Paused => {
-                                t.status == "paused" || t.status.starts_with("failed")
+                                t.status == "paused"
+                                    || t.status == "conflict"
+                                    || t.status.starts_with("failed")
                             }
                             SidebarFilter::Category(c) => t.category.eq_ignore_ascii_case(c),
                         })
@@ -389,7 +407,10 @@ impl eframe::App for AdmGuiApp {
         });
 
         self.add_dialogs.show(ctx, self.lang, &self.client);
-        if let Some(updated) = self.options_dlg.show(ctx, self.lang) {
+        if let Some(updated) =
+            self.options_dlg
+                .show(ctx, self.lang, &categories_all, &self.client)
+        {
             self.apply_new_settings(updated);
         }
     }

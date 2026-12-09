@@ -93,6 +93,7 @@ impl AddDialogsState {
                                 headers,
                                 max_connections: Some(self.new_connections),
                                 speed_limit_bps: limit,
+                                conflict_policy: None,
                             });
                             self.new_url.clear();
                             self.new_filename.clear();

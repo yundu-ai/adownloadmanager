@@ -1,3 +1,4 @@
+pub mod conflict;
 pub mod engine;
 pub mod error;
 pub mod probe;
@@ -7,6 +8,9 @@ pub mod scheduler;
 pub mod storage;
 mod worker;
 
+pub use conflict::{
+    finalize_part_file, numbered_candidate, part_path_for, ConflictPolicy, FinalizeOutcome,
+};
 pub use engine::{
     DownloadControl, DownloadEngine, DownloadRequest, DownloadSummary, ProgressEvent,
     DEFAULT_USER_AGENT,

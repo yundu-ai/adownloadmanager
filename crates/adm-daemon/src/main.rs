@@ -143,6 +143,7 @@ async fn main() {
                     headers: HashMap::new(),
                     max_connections: Some(connections),
                     speed_limit_bps: limit_kbps.map(|k| k * 1024),
+                    conflict_policy: None,
                 },
                 detach,
             )
@@ -266,11 +267,11 @@ async fn submit_and_optionally_wait(body: MessageBody, detach: bool) {
                 status = %status,
                 "progress"
             );
-            if status.starts_with("completed") {
+            if status.starts_with("completed") || status == "skipped" {
                 println!("{}", serde_json::to_string_pretty(&env.body).unwrap());
                 return;
             }
-            if status.starts_with("failed") || status == "paused" {
+            if status.starts_with("failed") || status == "paused" || status == "conflict" {
                 exit_err("download did not complete", status);
             }
         }

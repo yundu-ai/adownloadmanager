@@ -1,13 +1,14 @@
+mod categories;
 mod dispatch;
 mod lifecycle;
 pub mod title;
 mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy};
-use adm_ipc::{Envelope, TaskStatusDto, DEFAULT_WS_PORT};
+use adm_ipc::{ConflictPolicy, Envelope, TaskStatusDto, DEFAULT_WS_PORT};
 use adm_media::{MediaDownloader, RemuxBackend};
 use adm_platform::{OsPlatform, RealOsPlatform};
-use adm_store::{classify_category, unix_now, AppSettings, StoredTask, TaskStore};
+use adm_store::{unix_now, AppSettings, StoredTask, TaskStore};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -23,6 +24,7 @@ pub struct TaskEntry {
     pub headers: HashMap<String, String>,
     pub max_connections: usize,
     pub speed_limit_bps: Option<u64>,
+    pub conflict_policy: Option<ConflictPolicy>,
     pub control: Option<DownloadControl>,
     pub media_cancel: Option<Arc<AtomicBool>>,
     pub abort_handles: Vec<tokio::task::AbortHandle>,
@@ -111,6 +113,7 @@ impl DownloadManager {
                         headers: r.headers,
                         max_connections: r.max_connections,
                         speed_limit_bps: r.speed_limit_bps,
+                        conflict_policy: None,
                         control: None,
                         media_cancel: None,
                         abort_handles: vec![],
@@ -227,6 +230,7 @@ impl DownloadManager {
         headers: HashMap<String, String>,
         max_connections: usize,
         speed_limit_bps: Option<u64>,
+        conflict_policy: Option<ConflictPolicy>,
     ) -> String {
         if is_media_manifest_url(&url) {
             let resolved_name = self.resolve_media_filename(&url, &filename, &headers).await;
@@ -236,11 +240,10 @@ impl DownloadManager {
                 .await;
         }
 
-        let dir = PathBuf::from(self.settings().await.download_dir);
-        let _ = std::fs::create_dir_all(&dir);
+        let (category, dir) = self.resolve_category_and_dir(&filename, "file").await;
+        let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
         let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);
-        let category = classify_category(&filename, "file");
         let now = unix_now();
 
         let stored = StoredTask {
@@ -288,6 +291,7 @@ impl DownloadManager {
                 headers: headers.clone(),
                 max_connections: max_connections.max(1),
                 speed_limit_bps,
+                conflict_policy,
                 control: Some(control.clone()),
                 media_cancel: None,
                 abort_handles: vec![],
@@ -302,6 +306,7 @@ impl DownloadManager {
             headers,
             max_connections.max(1),
             speed_limit_bps,
+            effective_policy,
             control,
         );
         task_id
@@ -360,11 +365,9 @@ impl DownloadManager {
         let filename = self
             .resolve_media_filename(&manifest_url, &filename, &headers)
             .await;
-        let dir = PathBuf::from(self.settings().await.download_dir);
-        let _ = std::fs::create_dir_all(&dir);
+        let (category, dir) = self.resolve_category_and_dir(&filename, "media").await;
         let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);
-        let category = classify_category(&filename, "media");
         let now = unix_now();
 
         let stored = StoredTask {
@@ -409,6 +412,7 @@ impl DownloadManager {
                 headers: headers.clone(),
                 max_connections: 8,
                 speed_limit_bps: None,
+                conflict_policy: None,
                 control: None,
                 media_cancel: Some(cancel_flag.clone()),
                 abort_handles: vec![],

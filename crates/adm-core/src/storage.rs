@@ -87,7 +87,8 @@ fn write_at_impl(file: &File, buf: &[u8], offset: u64) -> std::io::Result<usize>
 }
 
 pub fn checkpoint_path_for(output_path: &Path) -> PathBuf {
-    let mut name = output_path.as_os_str().to_os_string();
+    let part = crate::conflict::part_path_for(output_path);
+    let mut name = part.into_os_string();
     name.push(".adm.json");
     PathBuf::from(name)
 }

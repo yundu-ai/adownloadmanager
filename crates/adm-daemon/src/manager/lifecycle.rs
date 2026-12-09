@@ -53,11 +53,15 @@ impl DownloadManager {
     }
 
     pub async fn resume_task(&self, task_id: &str) -> bool {
+        let default_policy = self.settings().await.conflict_policy;
         let mut guard = self.tasks.write().await;
         let Some(entry) = guard.get_mut(task_id) else {
             return false;
         };
-        if entry.status.status == "downloading" || entry.status.status.starts_with("completed") {
+        if entry.status.status == "downloading"
+            || entry.status.status.starts_with("completed")
+            || entry.status.status == "skipped"
+        {
             return false;
         }
 
@@ -97,6 +101,7 @@ impl DownloadManager {
         let headers = entry.headers.clone();
         let max_conns = entry.max_connections;
         let speed_limit = entry.speed_limit_bps;
+        let effective_policy = entry.conflict_policy.unwrap_or(default_policy);
         let _ = self.store.update_progress(
             task_id,
             entry.status.downloaded_bytes,
@@ -114,6 +119,7 @@ impl DownloadManager {
             headers,
             max_conns,
             speed_limit,
+            effective_policy,
             control,
         );
         true
@@ -136,6 +142,7 @@ impl DownloadManager {
         let _ = self.store.delete_task(task_id);
         let p = PathBuf::from(&entry.status.output_path);
         let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&p));
+        let _ = std::fs::remove_file(adm_core::part_path_for(&p));
         if delete_file {
             let _ = std::fs::remove_file(&p);
         }

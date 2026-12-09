@@ -11,10 +11,10 @@ pub use framing::{
     MAX_NATIVE_MESSAGE_BYTES,
 };
 pub use protocol::{
-    Envelope, MessageBody, RemuxBackendPreference, SegmentDto, TaskStatusDto, DEFAULT_WS_PORT,
-    NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
+    CategoryRule, Envelope, MessageBody, RemuxBackendPreference, SegmentDto, TaskStatusDto,
+    DEFAULT_WS_PORT, NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
-    AppSettings,
+    AppSettings, ConflictPolicy,
 };

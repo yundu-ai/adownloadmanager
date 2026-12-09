@@ -1,13 +1,17 @@
 use adm_ipc::{
     default_capture_extensions, default_excluded_domains, default_user_agent, AppSettings,
+    CategoryRule, ConflictPolicy,
 };
 use eframe::egui;
 
+use crate::categories_tab::CategoriesEditorState;
 use crate::i18n::{tr, Language};
+use crate::ipc_client::DaemonClient;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OptionsTab {
     General,
+    Categories,
     FileTypes,
     Download,
     Connection,
@@ -21,6 +25,7 @@ pub struct OptionsDialogState {
     pub exts_text: String,
     pub excluded_text: String,
     pub global_limit_text: String,
+    pub categories_editor: CategoriesEditorState,
 }
 
 impl OptionsDialogState {
@@ -40,6 +45,7 @@ impl OptionsDialogState {
             exts_text,
             excluded_text,
             global_limit_text,
+            categories_editor: CategoriesEditorState::default(),
         }
     }
 
@@ -49,7 +55,13 @@ impl OptionsDialogState {
     }
 
     /// Renders the IDM-style multi-tab Options window. Returns `Some(AppSettings)` when user clicks OK.
-    pub fn show(&mut self, ctx: &egui::Context, lang: Language) -> Option<AppSettings> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        lang: Language,
+        categories: &[CategoryRule],
+        client: &DaemonClient,
+    ) -> Option<AppSettings> {
         if !self.open {
             return None;
         }
@@ -61,11 +73,12 @@ impl OptionsDialogState {
             .open(&mut keep_open)
             .collapsible(false)
             .resizable(false)
-            .default_width(540.0)
+            .default_width(560.0)
             .show(ctx, |ui| {
                 // IDM-style top tab strip
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.tab, OptionsTab::General, s.tab_general);
+                    ui.selectable_value(&mut self.tab, OptionsTab::Categories, s.tab_categories);
                     ui.selectable_value(&mut self.tab, OptionsTab::FileTypes, s.tab_file_types);
                     ui.selectable_value(&mut self.tab, OptionsTab::Download, s.tab_download);
                     ui.selectable_value(&mut self.tab, OptionsTab::Connection, s.tab_connection);
@@ -93,6 +106,9 @@ impl OptionsDialogState {
                             egui::TextEdit::singleline(&mut self.draft.download_dir)
                                 .desired_width(500.0),
                         );
+                    }
+                    OptionsTab::Categories => {
+                        self.categories_editor.show(ui, lang, categories, client);
                     }
                     OptionsTab::FileTypes => {
                         ui.label(s.opt_capture_exts);
@@ -130,6 +146,41 @@ impl OptionsDialogState {
                         });
                     }
                     OptionsTab::Download => {
+                        ui.horizontal(|ui| {
+                            ui.label(s.opt_conflict_policy);
+                            let selected_label = match self.draft.conflict_policy {
+                                ConflictPolicy::AutoRename => s.conflict_auto_rename,
+                                ConflictPolicy::Overwrite => s.conflict_overwrite,
+                                ConflictPolicy::Skip => s.conflict_skip,
+                                ConflictPolicy::Ask => s.conflict_ask,
+                            };
+                            egui::ComboBox::from_id_salt("opt_conflict_policy_combo")
+                                .selected_text(selected_label)
+                                .width(280.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut self.draft.conflict_policy,
+                                        ConflictPolicy::AutoRename,
+                                        s.conflict_auto_rename,
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.draft.conflict_policy,
+                                        ConflictPolicy::Overwrite,
+                                        s.conflict_overwrite,
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.draft.conflict_policy,
+                                        ConflictPolicy::Skip,
+                                        s.conflict_skip,
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.draft.conflict_policy,
+                                        ConflictPolicy::Ask,
+                                        s.conflict_ask,
+                                    );
+                                });
+                        });
+                        ui.add_space(10.0);
                         ui.label(s.opt_user_agent);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.draft.default_user_agent)

@@ -74,6 +74,11 @@ fn migrates_legacy_unversioned_db_preserving_tasks_and_settings() {
     assert_eq!(loaded_settings.language, "en");
     assert_eq!(loaded_settings.default_max_connections, 16);
 
+    let categories = store.list_categories().unwrap();
+    assert_eq!(categories.len(), 6);
+    assert!(categories.iter().any(|c| c.id == "compressed" && c.save_dir == "Compressed"));
+    assert!(categories.iter().any(|c| c.id == "general" && c.save_dir == "General"));
+
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -120,6 +125,7 @@ fn preserves_partial_legacy_settings_json_when_fields_missing() {
     assert_eq!(loaded.language, "en");
     assert_eq!(loaded.default_max_connections, 12);
     assert!(!loaded.capture_extensions.is_empty());
+    assert_eq!(loaded.conflict_policy, adm_ipc::ConflictPolicy::AutoRename);
 
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);

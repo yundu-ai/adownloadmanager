@@ -79,6 +79,7 @@ impl DownloadManager {
                         headers,
                         cfg.default_max_connections,
                         limit,
+                        None,
                     )
                     .await;
                 MessageBody::DownloadDecision {
@@ -93,6 +94,7 @@ impl DownloadManager {
                 headers,
                 max_connections,
                 speed_limit_bps,
+                conflict_policy,
             } => {
                 let fname = filename
                     .filter(|s| !s.trim().is_empty())
@@ -103,7 +105,7 @@ impl DownloadManager {
                     (cfg.global_speed_limit_kbps > 0).then_some(cfg.global_speed_limit_kbps * 1024)
                 });
                 let task_id = self
-                    .spawn_file_download(url, fname, headers, conns, limit)
+                    .spawn_file_download(url, fname, headers, conns, limit, conflict_policy)
                     .await;
                 MessageBody::DownloadDecision {
                     accepted: true,
@@ -210,6 +212,23 @@ impl DownloadManager {
                 Err(e) => MessageBody::Error {
                     code: "settings_apply_failed".into(),
                     message: e.to_string(),
+                },
+            },
+            MessageBody::ListCategories => MessageBody::CategoryList {
+                categories: self.list_categories(),
+            },
+            MessageBody::UpsertCategory { category } => match self.upsert_category(category) {
+                Ok(categories) => MessageBody::CategoryList { categories },
+                Err(message) => MessageBody::Error {
+                    code: "category_upsert_failed".into(),
+                    message,
+                },
+            },
+            MessageBody::DeleteCategory { id } => match self.delete_category(&id) {
+                Ok(categories) => MessageBody::CategoryList { categories },
+                Err(message) => MessageBody::Error {
+                    code: "category_delete_failed".into(),
+                    message,
                 },
             },
             MessageBody::FocusGui => {

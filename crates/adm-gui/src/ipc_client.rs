@@ -1,4 +1,6 @@
-use adm_ipc::{load_or_create_token, AppSettings, Envelope, MessageBody, TaskStatusDto};
+use adm_ipc::{
+    load_or_create_token, AppSettings, CategoryRule, Envelope, MessageBody, TaskStatusDto,
+};
 use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
 use std::sync::{Arc, Mutex};
@@ -12,6 +14,7 @@ use tracing::{info, warn};
 pub struct ClientSnapshot {
     pub connected: bool,
     pub tasks: Vec<TaskStatusDto>,
+    pub categories: Vec<CategoryRule>,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -24,6 +27,7 @@ impl Default for ClientSnapshot {
         Self {
             connected: false,
             tasks: Vec::new(),
+            categories: Vec::new(),
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -132,6 +136,7 @@ async fn run_ws_loop(
                 )
                 .await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::GetSettings).await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::ListCategories).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await;
 
                 if init_ok {
@@ -201,6 +206,10 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
             g.tasks = tasks;
             false
         }
+        MessageBody::CategoryList { categories } => {
+            g.categories = categories;
+            false
+        }
         MessageBody::SettingsSnapshot {
             settings,
             resolved_proxy,
@@ -220,6 +229,8 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         }
         MessageBody::TaskProgress {
             task_id,
+            filename,
+            output_path,
             downloaded_bytes,
             total_bytes,
             speed_bps,
@@ -230,6 +241,12 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
             ..
         } => {
             if let Some(t) = g.tasks.iter_mut().find(|t| t.task_id == task_id) {
+                if !filename.is_empty() {
+                    t.filename = filename;
+                }
+                if !output_path.is_empty() {
+                    t.output_path = output_path;
+                }
                 t.downloaded_bytes = downloaded_bytes;
                 t.total_bytes = total_bytes;
                 t.speed_bps = speed_bps;

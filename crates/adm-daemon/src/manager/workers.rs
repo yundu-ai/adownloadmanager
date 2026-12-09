@@ -1,5 +1,8 @@
-use adm_core::{DownloadControl, DownloadRequest, ProgressEvent, SegmentState};
-use adm_ipc::{Envelope, MessageBody, SegmentDto};
+use adm_core::{
+    ConflictPolicy as CoreConflictPolicy, DownloadControl, DownloadRequest, ProgressEvent,
+    SegmentState,
+};
+use adm_ipc::{ConflictPolicy, Envelope, MessageBody, SegmentDto};
 use adm_media::{MediaDownloadOptions, MediaProgressEvent, RemuxBackend};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -9,6 +12,15 @@ use tokio::sync::broadcast;
 use tracing::{error, info};
 
 use super::DownloadManager;
+
+fn to_core_conflict_policy(policy: ConflictPolicy) -> CoreConflictPolicy {
+    match policy {
+        ConflictPolicy::AutoRename => CoreConflictPolicy::AutoRename,
+        ConflictPolicy::Overwrite => CoreConflictPolicy::Overwrite,
+        ConflictPolicy::Skip => CoreConflictPolicy::Skip,
+        ConflictPolicy::Ask => CoreConflictPolicy::Ask,
+    }
+}
 
 impl DownloadManager {
     #[allow(clippy::too_many_arguments)]
@@ -21,18 +33,22 @@ impl DownloadManager {
         headers: HashMap<String, String>,
         max_connections: usize,
         speed_limit_bps: Option<u64>,
+        conflict_policy: ConflictPolicy,
         control: DownloadControl,
     ) {
+        let output_path_str = output_path.display().to_string();
         let mut req = DownloadRequest::new(url.clone(), output_path);
         req.headers = headers;
         req.max_connections = max_connections;
         req.speed_limit_bps = speed_limit_bps;
+        req.conflict_policy = to_core_conflict_policy(conflict_policy);
 
         let (prog_tx, mut prog_rx) = broadcast::channel::<ProgressEvent>(64);
         let mgr = self.clone();
         let tid_prog = task_id.clone();
         let url_prog = url.clone();
         let fname_prog = filename.clone();
+        let out_prog = output_path_str;
         tokio::spawn(async move {
             while let Ok(ev) = prog_rx.recv().await {
                 let segs: Vec<SegmentDto> = ev
@@ -72,6 +88,7 @@ impl DownloadManager {
                         task_id: tid_prog.clone(),
                         url: url_prog.clone(),
                         filename: fname_prog.clone(),
+                        output_path: out_prog.clone(),
                         downloaded_bytes: ev.downloaded_bytes,
                         total_bytes: ev.total_bytes,
                         speed_bps: ev.speed_bps,
@@ -89,15 +106,25 @@ impl DownloadManager {
         tokio::spawn(async move {
             let engine = mgr.current_engine().await;
             let res = engine.download(req, control, Some(prog_tx)).await;
-            let (final_status, total) = match res {
+            let (final_status, total, resolved_path) = match res {
                 Ok(summary) => {
-                    info!(task_id = %tid, bytes = summary.total_bytes, splits = summary.total_splits, "download completed");
-                    ("completed".to_string(), Some(summary.total_bytes))
+                    let st = if summary.skipped {
+                        info!(task_id = %tid, path = %summary.output_path.display(), "download skipped due to existing target");
+                        "skipped".to_string()
+                    } else {
+                        info!(task_id = %tid, path = %summary.output_path.display(), bytes = summary.total_bytes, splits = summary.total_splits, "download completed");
+                        "completed".to_string()
+                    };
+                    (st, Some(summary.total_bytes), Some(summary.output_path))
                 }
-                Err(adm_core::AdmError::Cancelled) => ("paused".to_string(), None),
+                Err(adm_core::AdmError::Cancelled) => ("paused".to_string(), None, None),
+                Err(adm_core::AdmError::FileConflict { target, .. }) => {
+                    info!(task_id = %tid, target = %target.display(), "download awaiting conflict resolution");
+                    ("conflict".to_string(), None, None)
+                }
                 Err(e) => {
                     error!(task_id = %tid, error = %e, "download failed");
-                    (format!("failed: {e}"), None)
+                    (format!("failed: {e}"), None, None)
                 }
             };
             if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
@@ -109,8 +136,16 @@ impl DownloadManager {
                     entry.status.total_bytes = Some(t);
                     entry.status.downloaded_bytes = t;
                 }
-                let _ = mgr.store.update_progress(
+                if let Some(final_path) = resolved_path {
+                    entry.status.output_path = final_path.display().to_string();
+                    if let Some(name) = final_path.file_name().and_then(|n| n.to_str()) {
+                        entry.status.filename = name.to_string();
+                    }
+                }
+                let _ = mgr.store.update_completion(
                     &tid,
+                    &entry.status.filename,
+                    &entry.status.output_path,
                     entry.status.downloaded_bytes,
                     entry.status.total_bytes,
                     entry.status.total_splits,
@@ -123,6 +158,7 @@ impl DownloadManager {
                         task_id: st.task_id,
                         url: st.url,
                         filename: st.filename,
+                        output_path: st.output_path,
                         downloaded_bytes: st.downloaded_bytes,
                         total_bytes: st.total_bytes,
                         speed_bps: 0,
@@ -201,6 +237,7 @@ impl DownloadManager {
                             task_id: st.task_id,
                             url: st.url,
                             filename: st.filename,
+                            output_path: st.output_path,
                             downloaded_bytes: st.downloaded_bytes,
                             total_bytes: st.total_bytes,
                             speed_bps: st.speed_bps,

@@ -1,10 +1,10 @@
 use rusqlite::{Connection, ErrorCode};
 use std::path::{Path, PathBuf};
 
-use crate::{settings, Result, StoreError};
+use crate::{categories, settings, Result, StoreError};
 
 /// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
     let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -39,6 +39,12 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
         settings::init_settings_table(conn)?;
         conn.pragma_update(None, "user_version", 1u32)?;
         version = 1;
+    }
+
+    if version < 2 {
+        categories::init_categories_table(conn)?;
+        conn.pragma_update(None, "user_version", 2u32)?;
+        version = 2;
     }
 
     let _ = version;
