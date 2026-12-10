@@ -62,9 +62,15 @@ async fn queue_with_completed_and_failed_task_does_not_trigger_power_action() {
         MessageBody::ConfigureQueue {
             queue_id: MAIN_QUEUE_ID.into(),
             name: None,
+            queue_type: None,
             max_concurrent: Some(2),
+            sync_interval_mins: None,
+            retry_interval_secs: None,
+            max_retries: None,
             schedule: None,
             completion_action: Some(QueueCompletionAction::Shutdown),
+            completion_command: None,
+            force_shutdown: None,
         },
     )
     .await;
@@ -197,9 +203,15 @@ async fn manual_stop_queue_cancels_active_power_action_countdown() {
         MessageBody::ConfigureQueue {
             queue_id: MAIN_QUEUE_ID.into(),
             name: None,
+            queue_type: None,
             max_concurrent: Some(1),
+            sync_interval_mins: None,
+            retry_interval_secs: None,
+            max_retries: None,
             schedule: None,
             completion_action: Some(QueueCompletionAction::Shutdown),
+            completion_command: None,
+            force_shutdown: None,
         },
     )
     .await;

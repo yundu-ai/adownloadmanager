@@ -43,6 +43,7 @@ impl DownloadManager {
             }
             if stopped || was_active || was_queued {
                 entry.launch_id = 0;
+                entry.next_retry_at = None;
                 entry.status.status = "paused".into();
                 entry.status.speed_bps = 0;
                 entry.status.active_workers = 0;
@@ -103,6 +104,10 @@ impl DownloadManager {
             let can_start = q_running && active < q_limit;
 
             let entry = tasks_guard.get_mut(task_id).unwrap();
+            entry.next_retry_at = None;
+            if entry.status.status.starts_with("failed") {
+                entry.status.retry_count = 0;
+            }
             if can_start {
                 let spec = self.prepare_entry_launch(entry, default_policy);
                 (Some(spec), Some(entry.status.clone()))

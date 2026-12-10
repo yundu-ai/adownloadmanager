@@ -3,6 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use thiserror::Error;
 
+use crate::wake_timer::{
+    cancel_wake_timer_real, platform_wake_timer_capability_note, schedule_wake_timer_real,
+    WakeTimerStatus,
+};
+
 #[derive(Debug, Error)]
 pub enum PlatformError {
     #[error("platform I/O error: {0}")]
@@ -52,6 +57,8 @@ pub enum PlatformAction {
     InstallNativeHost { browser: BrowserKind, manifest_path: PathBuf },
     UninstallNativeHost { browser: BrowserKind },
     Power(PowerAction),
+    ScheduleWakeTimer { wake_at_unix_secs: i64 },
+    CancelWakeTimer,
     LaunchGui,
 }
 
@@ -92,6 +99,26 @@ pub trait OsPlatform: Send + Sync {
         false
     }
     fn power_action(&self, action: PowerAction) -> Result<(), PlatformError>;
+    fn power_action_with_options(
+        &self,
+        action: PowerAction,
+        force: bool,
+    ) -> Result<(), PlatformError> {
+        let _ = force;
+        self.power_action(action)
+    }
+    fn schedule_wake_timer(&self, wake_at_unix_secs: i64) -> Result<WakeTimerStatus, String> {
+        let _ = wake_at_unix_secs;
+        Ok(WakeTimerStatus::RequiresPrivilege {
+            note: self.wake_timer_capability_note(),
+        })
+    }
+    fn cancel_wake_timer(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn wake_timer_capability_note(&self) -> String {
+        platform_wake_timer_capability_note()
+    }
     fn detect_ffmpeg(&self, override_path: Option<&Path>) -> Option<FfmpegInfo>;
     fn launch_gui(&self) -> Result<(), PlatformError> {
         Ok(())
@@ -145,113 +172,7 @@ impl OsPlatform for RealOsPlatform {
         sound: bool,
         target_path: Option<&Path>,
     ) -> Result<(), PlatformError> {
-        #[cfg(target_os = "macos")]
-        {
-            // Prefer `terminal-notifier` when available so clicking the notification opens the file/folder.
-            if let Some(target) = target_path {
-                let uri = path_to_file_uri(target);
-                let mut args = vec!["-title", title, "-message", body, "-open", &uri];
-                if sound {
-                    args.extend(["-sound", "Glass"]);
-                }
-                if spawn_detached("terminal-notifier", &args).is_ok() {
-                    return Ok(());
-                }
-            }
-            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-            let sound_clause = if sound { " sound name \"Glass\"" } else { "" };
-            let script = format!(
-                "display notification \"{}\" with title \"{}\"{}",
-                esc(body),
-                esc(title),
-                sound_clause
-            );
-            spawn_detached("osascript", &["-e", &script])
-        }
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            if sound {
-                let _ = spawn_detached("canberra-gtk-play", &["-i", "complete"]);
-            }
-            if let Some(target) = target_path.map(Path::to_path_buf) {
-                let title_owned = title.to_string();
-                let body_owned = body.to_string();
-                std::thread::spawn(move || {
-                    let out = Command::new("notify-send")
-                        .args([
-                            "--action=open=Open File",
-                            "--action=folder=Open Folder",
-                            "--wait",
-                            &title_owned,
-                            &body_owned,
-                        ])
-                        .output();
-                    match out {
-                        Ok(o) if o.status.success() => {
-                            let choice = String::from_utf8_lossy(&o.stdout);
-                            match choice.trim() {
-                                "open" => {
-                                    let _ = RealOsPlatform.open_file(&target);
-                                }
-                                "folder" => {
-                                    let _ = RealOsPlatform.reveal_in_folder(&target);
-                                }
-                                _ => {}
-                            }
-                        }
-                        _ => {
-                            let _ = spawn_detached("notify-send", &[&title_owned, &body_owned]);
-                        }
-                    }
-                });
-                Ok(())
-            } else {
-                spawn_detached("notify-send", &[title, body])
-            }
-        }
-        #[cfg(target_os = "windows")]
-        {
-            let xml_esc = |s: &str| {
-                s.replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;")
-                    .replace('"', "&quot;")
-                    .replace('\'', "&apos;")
-            };
-            let audio_xml = if sound {
-                ""
-            } else {
-                "<audio silent=\"true\"/>"
-            };
-            let (launch_attr, actions_xml) = match target_path {
-                Some(p) => {
-                    let file_uri = xml_esc(&path_to_file_uri(p));
-                    let dir_uri = xml_esc(&path_to_file_uri(p.parent().unwrap_or(p)));
-                    (
-                        format!(" activationType=\"protocol\" launch=\"{file_uri}\""),
-                        format!(
-                            "<actions><action content=\"Open File\" activationType=\"protocol\" arguments=\"{file_uri}\"/><action content=\"Open Folder\" activationType=\"protocol\" arguments=\"{dir_uri}\"/></actions>"
-                        ),
-                    )
-                }
-                None => (String::new(), String::new()),
-            };
-            // Use the registered Windows PowerShell AppUserModelID so Win10/11 always delivers the toast.
-            const PS_AUMID: &str =
-                r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
-            let ps = format!(
-                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
-                 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
-                 $xml.LoadXml('<toast{launch_attr}><visual><binding template=\"ToastText02\"><text id=\"1\">{}</text><text id=\"2\">{}</text></binding></visual>{actions_xml}{audio_xml}</toast>'); \
-                 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{PS_AUMID}').Show([Windows.UI.Notifications.ToastNotification]::new($xml));",
-                xml_esc(title),
-                xml_esc(body),
-            );
-            spawn_detached(
-                "powershell",
-                &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps],
-            )
-        }
+        crate::notify::send_completion_notification(title, body, sound, target_path)
     }
 
     fn set_autostart(&self, enabled: bool, executable: &Path) -> Result<(), PlatformError> {
@@ -377,29 +298,41 @@ impl OsPlatform for RealOsPlatform {
     }
 
     fn power_action(&self, action: PowerAction) -> Result<(), PlatformError> {
+        self.power_action_with_options(action, false)
+    }
+
+    fn power_action_with_options(
+        &self,
+        action: PowerAction,
+        force: bool,
+    ) -> Result<(), PlatformError> {
         match action {
             PowerAction::ExitApp => Ok(()),
             PowerAction::Sleep => {
                 #[cfg(target_os = "windows")]
                 {
+                    let _ = force;
                     spawn_detached("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"])
                 }
                 #[cfg(target_os = "macos")]
                 {
+                    let _ = force;
                     spawn_detached("pmset", &["sleepnow"])
                 }
                 #[cfg(all(unix, not(target_os = "macos")))]
                 {
+                    let _ = force;
                     spawn_detached("systemctl", &["suspend"])
                 }
             }
             PowerAction::Shutdown => {
                 #[cfg(target_os = "windows")]
                 {
-                    spawn_detached("shutdown", &["/s", "/t", "0"])
+                    spawn_detached("shutdown", crate::wake_timer::windows_shutdown_args(force))
                 }
                 #[cfg(target_os = "macos")]
                 {
+                    let _ = force;
                     spawn_detached(
                         "osascript",
                         &["-e", "tell application \"System Events\" to shut down"],
@@ -407,10 +340,23 @@ impl OsPlatform for RealOsPlatform {
                 }
                 #[cfg(all(unix, not(target_os = "macos")))]
                 {
-                    spawn_detached("systemctl", &["poweroff"])
+                    let args: &[&str] = if force {
+                        &["poweroff", "-i"]
+                    } else {
+                        &["poweroff"]
+                    };
+                    spawn_detached("systemctl", args)
                 }
             }
         }
+    }
+
+    fn schedule_wake_timer(&self, wake_at_unix_secs: i64) -> Result<WakeTimerStatus, String> {
+        schedule_wake_timer_real(wake_at_unix_secs)
+    }
+
+    fn cancel_wake_timer(&self) -> Result<(), String> {
+        cancel_wake_timer_real()
     }
 
     fn detect_ffmpeg(&self, override_path: Option<&Path>) -> Option<FfmpegInfo> {
@@ -446,7 +392,7 @@ impl OsPlatform for RealOsPlatform {
     }
 }
 
-fn spawn_detached(program: &str, args: &[&str]) -> Result<(), PlatformError> {
+pub(crate) fn spawn_detached(program: &str, args: &[&str]) -> Result<(), PlatformError> {
     let mut cmd = Command::new(program);
     cmd.args(args);
     #[cfg(windows)]
@@ -456,25 +402,6 @@ fn spawn_detached(program: &str, args: &[&str]) -> Result<(), PlatformError> {
     }
     cmd.spawn()?;
     Ok(())
-}
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn path_to_file_uri(path: &Path) -> String {
-    let raw = path.display().to_string().replace('\\', "/");
-    let mut encoded = String::with_capacity(raw.len() + 12);
-    encoded.push_str("file://");
-    if !raw.starts_with('/') {
-        encoded.push('/');
-    }
-    for b in raw.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
-                encoded.push(b as char);
-            }
-            other => encoded.push_str(&format!("%{other:02X}")),
-        }
-    }
-    encoded
 }
 
 #[cfg(target_os = "windows")]

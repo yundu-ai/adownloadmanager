@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use super::dto::{
     BatchDownloadItem, CategoryRule, DownloadOfferDto, DuplicateUrlAction, HealthDiagnosticsDto,
     MediaProbeResultDto, MediaSelectionDto, OfferAction, QueueCompletionAction, QueueDto,
-    QueueScheduleDto, RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction,
-    TaskStatusDto,
+    QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
+    TaskCompletionAction, TaskStatusDto,
 };
 use super::grabber::{GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto};
 use crate::settings::{AppSettings, ConflictPolicy};
@@ -224,45 +224,54 @@ pub enum MessageBody {
         selection: Option<MediaSelectionDto>,
     },
     ListTasks,
-    TaskList {
-        tasks: Vec<TaskStatusDto>,
-    },
+    TaskList { tasks: Vec<TaskStatusDto> },
     ListQueues,
-    QueueList {
-        queues: Vec<QueueDto>,
-    },
-    UpdateQueue {
-        queue_id: String,
-        max_concurrent: usize,
-    },
+    QueueList { queues: Vec<QueueDto> },
+    UpdateQueue { queue_id: String, max_concurrent: usize },
     CreateQueue {
         name: String,
         #[serde(default)]
         max_concurrent: Option<usize>,
+        #[serde(default)]
+        queue_type: QueueType,
+        #[serde(default)]
+        sync_interval_mins: Option<u32>,
     },
     ConfigureQueue {
         queue_id: String,
         #[serde(default)]
         name: Option<String>,
         #[serde(default)]
+        queue_type: Option<QueueType>,
+        #[serde(default)]
         max_concurrent: Option<usize>,
+        #[serde(default)]
+        sync_interval_mins: Option<u32>,
+        #[serde(default)]
+        retry_interval_secs: Option<u64>,
+        #[serde(default)]
+        max_retries: Option<u32>,
         #[serde(default)]
         schedule: Option<QueueScheduleDto>,
         #[serde(default)]
         completion_action: Option<QueueCompletionAction>,
+        #[serde(default)]
+        completion_command: Option<String>,
+        #[serde(default)]
+        force_shutdown: Option<bool>,
     },
-    DeleteQueue {
+    DeleteQueue { queue_id: String },
+    ReorderQueueTasks { queue_id: String, task_ids: Vec<String> },
+    StartQueue { queue_id: String },
+    StopQueue { queue_id: String },
+    /// Immediately run a unidirectional sync probe pass on a `Sync` Queue.
+    TriggerSyncQueue { queue_id: String },
+    /// Broadcast per-task outcome of a `Sync` Queue check (updated, unchanged, skipped_no_validator, forced_no_validator, error).
+    SyncQueueEvent {
         queue_id: String,
-    },
-    ReorderQueueTasks {
-        queue_id: String,
-        task_ids: Vec<String>,
-    },
-    StartQueue {
-        queue_id: String,
-    },
-    StopQueue {
-        queue_id: String,
+        task_id: String,
+        outcome: String,
+        message: String,
     },
     /// Broadcast before executing a post-completion power action so GUI can display a cancelable countdown.
     PowerActionCountdown {
@@ -271,30 +280,16 @@ pub enum MessageBody {
         action: QueueCompletionAction,
         remaining_secs: u64,
     },
-    CancelPowerAction {
-        countdown_id: String,
-    },
-    PowerActionCancelled {
-        countdown_id: String,
-    },
-    CancelTask {
-        task_id: String,
-    },
+    CancelPowerAction { countdown_id: String },
+    PowerActionCancelled { countdown_id: String },
+    CancelTask { task_id: String },
     PauseAllTasks,
-    ResumeTask {
-        task_id: String,
-    },
-    RedownloadTask {
-        task_id: String,
-    },
+    ResumeTask { task_id: String },
+    RedownloadTask { task_id: String },
     /// Initiate Address Refresh for an expired/failed unfinished task: notifies extensions to open
     /// the original Referer page and capture the refreshed URL/headers back into `task_id`.
-    BeginAddressRefresh {
-        task_id: String,
-    },
-    CancelAddressRefresh {
-        task_id: String,
-    },
+    BeginAddressRefresh { task_id: String },
+    CancelAddressRefresh { task_id: String },
     /// Sent by a browser extension (or manual client) to supply refreshed URL/headers for `task_id`.
     CompleteAddressRefresh {
         task_id: String,
@@ -315,16 +310,9 @@ pub enum MessageBody {
         filename: String,
         task_kind: String,
     },
-    AddressRefreshEnded {
-        task_id: String,
-        completed: bool,
-    },
-    OpenTaskFile {
-        task_id: String,
-    },
-    RevealTaskInFolder {
-        task_id: String,
-    },
+    AddressRefreshEnded { task_id: String, completed: bool },
+    OpenTaskFile { task_id: String },
+    RevealTaskInFolder { task_id: String },
     UpdateTaskProperties {
         task_id: String,
         #[serde(default)] url: Option<String>,
@@ -335,6 +323,7 @@ pub enum MessageBody {
         #[serde(default)] headers: Option<HashMap<String, String>>,
         #[serde(default)] speed_limit_bps: Option<Option<u64>>,
         #[serde(default)] expected_checksum: Option<String>,
+        #[serde(default)] force_sync_without_validator: Option<bool>,
     },
     /// Relocate one or more tasks (completed files or unfinished `.admpart`/checkpoint/media work dirs) to `target_dir`.
     BatchChangeSaveDir {

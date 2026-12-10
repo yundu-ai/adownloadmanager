@@ -360,6 +360,7 @@ impl DownloadManager {
                 headers,
                 speed_limit_bps,
                 expected_checksum,
+                force_sync_without_validator,
             } => match self
                 .update_task_properties(UpdateTaskPropertiesInput {
                     task_id,
@@ -371,6 +372,7 @@ impl DownloadManager {
                     headers,
                     speed_limit_bps,
                     expected_checksum,
+                    force_sync_without_validator,
                 })
                 .await
             {

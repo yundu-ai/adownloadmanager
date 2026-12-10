@@ -6,15 +6,18 @@ use adm_ipc::{
     ConflictPolicy, Envelope, MediaSelectionDto, MessageBody, SegmentDto, TaskCompletionAction,
 };
 use adm_media::{MediaDownloadOptions, MediaProgressEvent, RemuxBackend};
+use adm_store::unix_now;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::broadcast;
-use tracing::{error, info};
+use tracing::info;
 
 use super::post_process::CompletedTaskHook;
 use super::queue::is_active_status;
+use super::retry::{is_retryable_adm_error, is_retryable_media_error};
+use super::task_ops::entry_to_stored_task;
 use super::DownloadManager;
 
 fn to_core_conflict_policy(policy: ConflictPolicy) -> CoreConflictPolicy {
@@ -149,7 +152,7 @@ impl DownloadManager {
                 req.auth = mgr.resolve_site_auth(&req.url).await;
             }
             let res = engine.download(req, control, Some(prog_tx)).await;
-            let (final_status, total, skipped, resolved_path) = match res {
+            let (final_status, total, skipped, resolved_path, etag, last_mod) = match res {
                 Ok(summary) => {
                     let st = if summary.skipped {
                         info!(task_id = %tid, path = %summary.output_path.display(), "download skipped due to existing target");
@@ -158,21 +161,33 @@ impl DownloadManager {
                         info!(task_id = %tid, path = %summary.output_path.display(), bytes = summary.total_bytes, splits = summary.total_splits, "download completed");
                         "completed".to_string()
                     };
-                    (st, Some(summary.total_bytes), summary.skipped, Some(summary.output_path))
+                    (
+                        st,
+                        Some(summary.total_bytes),
+                        summary.skipped,
+                        Some(summary.output_path),
+                        summary.etag,
+                        summary.last_modified,
+                    )
                 }
-                Err(adm_core::AdmError::Cancelled) => ("paused".to_string(), None, false, None),
+                Err(adm_core::AdmError::Cancelled) => {
+                    ("paused".to_string(), None, false, None, None, None)
+                }
                 Err(adm_core::AdmError::FileConflict { target, .. }) => {
                     info!(task_id = %tid, target = %target.display(), "download awaiting conflict resolution");
-                    ("conflict".to_string(), None, false, Some(target))
+                    ("conflict".to_string(), None, false, Some(target), None, None)
                 }
                 Err(e) => {
-                    error!(task_id = %tid, error = %e, "download failed");
-                    (format!("failed: {e}"), None, false, None)
+                    let retryable = is_retryable_adm_error(&e);
+                    mgr.handle_download_failure(&tid, launch_id, e.to_string(), retryable)
+                        .await;
+                    return;
                 }
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
             let mut completed_hook: Option<CompletedTaskHook> = None;
+            let mut stored_to_persist = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
                     if entry.launch_id == launch_id {
@@ -180,6 +195,8 @@ impl DownloadManager {
                         entry.status.status = final_status.clone();
                         entry.status.active_workers = 0;
                         entry.status.speed_bps = 0;
+                        entry.status.last_attempt_at = Some(unix_now());
+                        entry.next_retry_at = None;
                         entry.control = None;
                         if let Some(t) = total {
                             if skipped {
@@ -188,6 +205,12 @@ impl DownloadManager {
                                 entry.status.total_bytes = Some(t);
                                 entry.status.downloaded_bytes = t;
                             }
+                        }
+                        if etag.is_some() {
+                            entry.server_etag = etag;
+                        }
+                        if last_mod.is_some() {
+                            entry.server_last_modified = last_mod;
                         }
                         if let Some(final_path) = resolved_path {
                             entry.status.output_path = final_path.display().to_string();
@@ -206,19 +229,14 @@ impl DownloadManager {
                                 expected_checksum: entry.status.expected_checksum.clone(),
                             });
                         }
-                        let _ = mgr.store.update_completion(
-                            &tid,
-                            &entry.status.filename,
-                            &entry.status.output_path,
-                            entry.status.downloaded_bytes,
-                            entry.status.total_bytes,
-                            entry.status.total_splits,
-                            &final_status,
-                        );
+                        stored_to_persist = Some(entry_to_stored_task(entry));
                         pump_queue_id = Some(entry.status.queue_id.clone());
                         broadcast_dto = Some(entry.status.clone());
                     }
                 }
+            }
+            if let Some(stored) = stored_to_persist {
+                let _ = mgr.store.upsert_task(&stored);
             }
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
@@ -367,13 +385,16 @@ impl DownloadManager {
                 }
                 Err(_) if cancel_flag.load(Ordering::SeqCst) => ("paused".to_string(), None, None),
                 Err(e) => {
-                    error!(task_id = %tid_main, error = %e, "media download failed");
-                    (format!("failed: {e}"), None, None)
+                    let retryable = is_retryable_media_error(&e);
+                    mgr.handle_download_failure(&tid_main, launch_id, e.to_string(), retryable)
+                        .await;
+                    return;
                 }
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
             let mut completed_hook: Option<CompletedTaskHook> = None;
+            let mut stored_to_persist = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid_main) {
                     if entry.launch_id == launch_id {
@@ -381,6 +402,8 @@ impl DownloadManager {
                         entry.status.status = status.clone();
                         entry.status.active_workers = 0;
                         entry.status.speed_bps = 0;
+                        entry.status.last_attempt_at = Some(unix_now());
+                        entry.next_retry_at = None;
                         entry.control = None;
                         entry.media_cancel = None;
                         entry.abort_handles.clear();
@@ -404,19 +427,14 @@ impl DownloadManager {
                                 expected_checksum: entry.status.expected_checksum.clone(),
                             });
                         }
-                        let _ = mgr.store.update_completion(
-                            &tid_main,
-                            &entry.status.filename,
-                            &entry.status.output_path,
-                            entry.status.downloaded_bytes,
-                            entry.status.total_bytes,
-                            entry.status.total_splits,
-                            &status,
-                        );
+                        stored_to_persist = Some(entry_to_stored_task(entry));
                         pump_queue_id = Some(entry.status.queue_id.clone());
                         broadcast_dto = Some(entry.status.clone());
                     }
                 }
+            }
+            if let Some(stored) = stored_to_persist {
+                let _ = mgr.store.upsert_task(&stored);
             }
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);

@@ -154,6 +154,8 @@ impl DownloadEngine {
                     used_dynamic_segmentation: false,
                     resumed_from_checkpoint: false,
                     skipped: true,
+                    etag: probe.etag,
+                    last_modified: probe.last_modified,
                 });
             }
             PrecheckDecision::AskConflict { target_path, part_path } => {
@@ -201,6 +203,8 @@ impl DownloadEngine {
                     used_dynamic_segmentation: false,
                     resumed_from_checkpoint: false,
                     skipped: finalized.skipped,
+                    etag: probe.etag,
+                    last_modified: probe.last_modified,
                 })
             }
             _ => {
@@ -366,6 +370,8 @@ impl DownloadEngine {
             used_dynamic_segmentation: true,
             resumed_from_checkpoint,
             skipped: finalized.skipped,
+            etag: probe.etag,
+            last_modified: probe.last_modified,
         })
     }
 
@@ -489,6 +495,8 @@ impl DownloadEngine {
             used_dynamic_segmentation: false,
             resumed_from_checkpoint: false,
             skipped: finalized.skipped,
+            etag: probe.etag,
+            last_modified: probe.last_modified,
         })
     }
 }

@@ -1,10 +1,12 @@
 use adm_platform::{
     autostart_file_path, build_linux_autostart_desktop, build_macos_launch_agent_plist,
-    build_native_host_manifest_json, daemon_lock_path, data_dir, default_download_dir,
-    gui_lock_path, init_data_dir_override, ipc_token_path, is_portable_mode, local_socket_endpoint,
-    locales_dir, native_host_manifest_path, os_default_data_dir, resolve_data_dir_with,
-    windows_native_host_reg_key, BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform,
-    PlatformAction, PowerAction, SingleInstanceLock, TargetOs, PORTABLE_DATA_SUBDIR,
+    build_native_host_manifest_json, daemon_lock_path, data_dir, days_from_civil,
+    default_download_dir, gui_lock_path, init_data_dir_override, ipc_token_path, is_portable_mode,
+    local_socket_endpoint, locales_dir, native_host_manifest_path, os_default_data_dir,
+    platform_wake_timer_capability_note, resolve_data_dir_with, unix_secs_to_win32_filetime,
+    utc_wall_clock_from_unix_secs, windows_native_host_reg_key, windows_shutdown_args,
+    BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction, PowerAction,
+    RealOsPlatform, SingleInstanceLock, TargetOs, WakeTimerStatus, PORTABLE_DATA_SUBDIR,
     PORTABLE_FLAG_FILE,
 };
 use std::ffi::OsStr;
@@ -284,4 +286,103 @@ fn native_host_paths_manifests_and_autostart_cover_windows_macos_linux() {
     assert!(plist.contains("<string>serve</string>"));
     let desktop = build_linux_autostart_desktop(&PathBuf::from("/opt/adm/adm-daemon"));
     assert!(desktop.contains("Exec=\"/opt/adm/adm-daemon\" serve"));
+}
+
+#[test]
+fn force_shutdown_and_wake_timer_contract_on_fake_and_real_platform() {
+    let fake = FakeOsPlatform::new();
+
+    fake.power_action_with_options(PowerAction::Shutdown, false)
+        .unwrap();
+    fake.power_action_with_options(PowerAction::Shutdown, true)
+        .unwrap();
+    fake.power_action_with_options(PowerAction::Sleep, false)
+        .unwrap();
+
+    assert_eq!(
+        fake.recorded_power_actions(),
+        vec![
+            (PowerAction::Shutdown, false),
+            (PowerAction::Shutdown, true),
+            (PowerAction::Sleep, false),
+        ]
+    );
+    assert_eq!(windows_shutdown_args(false), &["/s", "/t", "0"]);
+    assert_eq!(windows_shutdown_args(true), &["/s", "/f", "/t", "0"]);
+
+    let wake_ts = 1_800_000_000i64;
+    let status = fake.schedule_wake_timer(wake_ts).unwrap();
+    assert_eq!(
+        status,
+        WakeTimerStatus::Scheduled {
+            wake_at_unix_secs: wake_ts
+        }
+    );
+    assert_eq!(fake.scheduled_wake_timers(), vec![wake_ts]);
+    assert!(fake
+        .actions()
+        .contains(&PlatformAction::ScheduleWakeTimer {
+            wake_at_unix_secs: wake_ts
+        }));
+
+    fake.cancel_wake_timer().unwrap();
+    assert_eq!(fake.wake_timer_cancellations(), 1);
+    assert!(fake.actions().contains(&PlatformAction::CancelWakeTimer));
+
+    // Real platform capability note is non-empty and non-fatal on macOS/Linux.
+    let note = platform_wake_timer_capability_note();
+    assert!(!note.trim().is_empty());
+    assert_eq!(RealOsPlatform.wake_timer_capability_note(), note);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let future = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + 3600;
+        let real_status = RealOsPlatform
+            .schedule_wake_timer(future)
+            .expect("macOS/Linux wake timer must be non-fatal");
+        match real_status {
+            WakeTimerStatus::RequiresPrivilege { note } => {
+                assert!(
+                    note.contains("pmset") || note.contains("rtcwake"),
+                    "capability note should explain OS wake utility: {note}"
+                );
+            }
+            other => panic!("expected RequiresPrivilege on Unix, got {other:?}"),
+        }
+        RealOsPlatform.cancel_wake_timer().unwrap();
+    }
+
+    // Verify Windows FILETIME conversion for 1970-01-01T00:00:00Z -> 11644473600 * 10^7.
+    assert_eq!(
+        unix_secs_to_win32_filetime(0),
+        Some(116_444_736_000_000_000i64)
+    );
+    assert_eq!(
+        unix_secs_to_win32_filetime(1),
+        Some(116_444_736_010_000_000i64)
+    );
+}
+
+#[test]
+fn utc_wall_clock_computes_accurate_civil_dates_and_weekdays() {
+    // 2026-12-25 14:30:00 UTC is a Friday (weekday = 4, Mon=0).
+    let days = days_from_civil(2026, 12, 25);
+    let epoch = days * 86_400 + 14 * 3600 + 30 * 60;
+    let clk = utc_wall_clock_from_unix_secs(epoch);
+    assert_eq!((clk.year, clk.month, clk.day), (2026, 12, 25));
+    assert_eq!(clk.weekday, 4);
+    assert_eq!((clk.hour, clk.minute), (14, 30));
+    assert_eq!(clk.minute_epoch, epoch / 60);
+
+    // Leap day 2024-02-29 00:05:00 UTC (Thursday, weekday = 3).
+    let leap_days = days_from_civil(2024, 2, 29);
+    let leap_epoch = leap_days * 86_400 + 5 * 60;
+    let leap = utc_wall_clock_from_unix_secs(leap_epoch);
+    assert_eq!((leap.year, leap.month, leap.day), (2024, 2, 29));
+    assert_eq!(leap.weekday, 3);
+    assert_eq!((leap.hour, leap.minute), (0, 5));
 }

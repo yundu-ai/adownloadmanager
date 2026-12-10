@@ -1,13 +1,15 @@
 use adm_core::DownloadControl;
 use adm_ipc::{
     is_active_task_status, ConflictPolicy, Envelope, MediaSelectionDto, MessageBody, QueueDto,
-    TaskStatusDto, MAIN_QUEUE_ID,
+    QueueType, TaskStatusDto, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
+use adm_store::unix_now;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use tokio::time::Instant;
 
 use super::{is_media_manifest_url, DownloadManager, TaskEntry};
 
@@ -148,6 +150,8 @@ impl DownloadManager {
     ) -> LaunchSpec {
         let launch_id = self.next_seq();
         entry.launch_id = launch_id;
+        entry.next_retry_at = None;
+        entry.status.last_attempt_at = Some(unix_now());
         entry.abort_handles.clear();
 
         if entry.status.task_kind == "media" || is_media_manifest_url(&entry.status.url) {
@@ -224,16 +228,26 @@ impl DownloadManager {
     }
 
     pub async fn pump_queue(&self, queue_id: &str) {
+        self.pump_queue_inner(queue_id, false).await;
+    }
+
+    pub(crate) async fn pump_queue_inner(&self, queue_id: &str, ignore_running_flag: bool) {
         let default_policy = self.settings().await.conflict_policy;
+        let now = Instant::now();
         let mut to_launch: Vec<(TaskStatusDto, LaunchSpec)> = Vec::new();
         {
             let queues_guard = self.queues.read().await;
             let Some(queue) = queues_guard.get(queue_id) else {
                 return;
             };
-            if !queue.running {
+            if !ignore_running_flag && !queue.running {
                 return;
             }
+            let effective_default_policy = if queue.queue_type == QueueType::Sync {
+                ConflictPolicy::Overwrite
+            } else {
+                default_policy
+            };
             let max_concurrent = queue.max_concurrent.max(1);
             let mut tasks_guard = self.tasks.write().await;
             let active = active_count_in_queue(&tasks_guard, queue_id);
@@ -244,14 +258,18 @@ impl DownloadManager {
 
             let mut candidates: Vec<(i64, i64, String)> = tasks_guard
                 .values()
-                .filter(|e| e.status.queue_id == queue_id && e.status.status == "queued")
+                .filter(|e| {
+                    e.status.queue_id == queue_id
+                        && e.status.status == "queued"
+                        && e.next_retry_at.is_none_or(|retry_at| retry_at <= now)
+                })
                 .map(|e| (e.status.queue_order, e.created_at, e.status.task_id.clone()))
                 .collect();
             candidates.sort();
 
             for (_, _, tid) in candidates.into_iter().take(slots) {
                 if let Some(entry) = tasks_guard.get_mut(&tid) {
-                    let spec = self.prepare_entry_launch(entry, default_policy);
+                    let spec = self.prepare_entry_launch(entry, effective_default_policy);
                     to_launch.push((entry.status.clone(), spec));
                 }
             }
@@ -309,12 +327,21 @@ impl DownloadManager {
     }
 
     pub async fn start_queue(&self, queue_id: &str) -> Option<Vec<QueueDto>> {
-        {
+        let queue_type = {
             let mut queues_guard = self.queues.write().await;
             let queue = queues_guard.get_mut(queue_id)?;
             queue.running = true;
-        }
+            queue.queue_type
+        };
         let _ = self.store.set_queue_running(queue_id, true);
+
+        if queue_type == QueueType::Sync {
+            let _ = self.sync_queue_now(queue_id).await;
+            self.pump_queue(queue_id).await;
+            let snapshot = self.list_queues_snapshot().await;
+            self.broadcast_queue_list(snapshot.clone());
+            return Some(snapshot);
+        }
 
         let mut requeued_dtos = Vec::new();
         {
@@ -324,6 +351,7 @@ impl DownloadManager {
                     entry.status.status = "queued".into();
                     entry.status.speed_bps = 0;
                     entry.status.active_workers = 0;
+                    entry.next_retry_at = None;
                     let _ = self.store.update_progress(
                         &entry.status.task_id,
                         entry.status.downloaded_bytes,

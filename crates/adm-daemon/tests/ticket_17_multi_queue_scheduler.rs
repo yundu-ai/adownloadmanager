@@ -64,6 +64,8 @@ async fn custom_queue_crud_reordering_and_scheduled_start_stop_windows() {
         MessageBody::CreateQueue {
             name: "Night Batch".into(),
             max_concurrent: Some(1),
+            queue_type: Default::default(),
+            sync_interval_mins: None,
         },
     )
     .await;
@@ -145,7 +147,11 @@ async fn custom_queue_crud_reordering_and_scheduled_start_stop_windows() {
         MessageBody::ConfigureQueue {
             queue_id: qid.clone(),
             name: Some("Night Ops".into()),
+            queue_type: None,
             max_concurrent: Some(1),
+            sync_interval_mins: None,
+            retry_interval_secs: None,
+            max_retries: None,
             schedule: Some(QueueScheduleDto {
                 start_enabled: true,
                 start_time: "23:00".into(),
@@ -156,6 +162,8 @@ async fn custom_queue_crud_reordering_and_scheduled_start_stop_windows() {
                 ..QueueScheduleDto::default()
             }),
             completion_action: None,
+            completion_command: None,
+            force_shutdown: None,
         },
     )
     .await;
@@ -233,9 +241,15 @@ async fn queue_completion_triggers_cancellable_countdown_and_executes_power_acti
         MessageBody::ConfigureQueue {
             queue_id: MAIN_QUEUE_ID.into(),
             name: None,
+            queue_type: None,
             max_concurrent: None,
+            sync_interval_mins: None,
+            retry_interval_secs: None,
+            max_retries: None,
             schedule: None,
             completion_action: Some(QueueCompletionAction::Shutdown),
+            completion_command: None,
+            force_shutdown: None,
         },
     )
     .await;
@@ -308,9 +322,15 @@ async fn queue_completion_triggers_cancellable_countdown_and_executes_power_acti
             MessageBody::ConfigureQueue {
                 queue_id: MAIN_QUEUE_ID.into(),
                 name: None,
+                queue_type: None,
                 max_concurrent: None,
+                sync_interval_mins: None,
+                retry_interval_secs: None,
+                max_retries: None,
                 schedule: None,
                 completion_action: Some(q_act),
+                completion_command: None,
+                force_shutdown: None,
             },
         )
         .await;

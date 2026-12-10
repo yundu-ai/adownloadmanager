@@ -224,6 +224,8 @@ async fn grabber_depth_cycles_filters_auth_stop_and_mirror_enqueue_e2e() {
         MessageBody::CreateQueue {
             name: "GrabQueue".into(),
             max_concurrent: Some(4),
+            queue_type: Default::default(),
+            sync_interval_mins: None,
         },
     )
     .await

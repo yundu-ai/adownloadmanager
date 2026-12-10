@@ -156,6 +156,7 @@ async fn update_task_properties_and_redownload_task_over_websocket() {
             headers: None,
             speed_limit_bps: Some(Some(128 * 1024)),
             expected_checksum: None,
+            force_sync_without_validator: None,
         },
     )
     .await;
@@ -213,10 +214,10 @@ async fn move_task_across_category_and_queue_and_delete_with_local_file() {
     store
         .upsert_queue(&StoredQueue {
             queue_id: "night".into(),
-            name: "Night Queue".into(),
-            queue_type: Default::default(),
+            name: "Night Sync Queue".into(),
+            queue_type: adm_ipc::QueueType::Sync,
             max_concurrent: 2,
-            running: true,
+            running: false,
             sync_interval_mins: adm_ipc::DEFAULT_SYNC_INTERVAL_MINS,
             retry_interval_secs: adm_ipc::DEFAULT_RETRY_INTERVAL_SECS,
             max_retries: adm_ipc::DEFAULT_MAX_RETRIES,

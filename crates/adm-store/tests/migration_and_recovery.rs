@@ -180,6 +180,7 @@ fn recover_interrupted_tasks_preserves_queued_state_and_queue_settings() {
         is_live_recording: false,
         recorded_duration_secs: 0,
         server_last_modified: None,
+        server_etag: None,
         created_at: now,
         updated_at: now,
     };
@@ -325,6 +326,7 @@ fn migrates_v10_db_to_v11_and_persists_task_queue_template_and_quota_fields() {
                 is_live_recording: true,
                 recorded_duration_secs: 95,
                 server_last_modified: Some("Wed, 21 Oct 2015 07:28:00 GMT".into()),
+                server_etag: Some("\"v12-etag\"".into()),
                 created_at: now,
                 updated_at: now,
             })
@@ -394,6 +396,7 @@ fn migrates_v10_db_to_v11_and_persists_task_queue_template_and_quota_fields() {
             live.server_last_modified.as_deref(),
             Some("Wed, 21 Oct 2015 07:28:00 GMT")
         );
+        assert_eq!(live.server_etag.as_deref(), Some("\"v12-etag\""));
 
         let q = store.get_queue("sync-docs").unwrap().unwrap();
         assert_eq!(q.queue_type, adm_ipc::QueueType::Sync);

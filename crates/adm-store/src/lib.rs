@@ -404,6 +404,7 @@ mod tests {
             is_live_recording: false,
             recorded_duration_secs: 0,
             server_last_modified: None,
+            server_etag: None,
             created_at: now,
             updated_at: now,
         };

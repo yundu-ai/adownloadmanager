@@ -33,7 +33,25 @@ pub fn expand_post_process_command(
     Ok((program, args))
 }
 
-fn split_command_tokens(input: &str) -> Result<Vec<String>, String> {
+pub fn expand_queue_completion_command(
+    template: &str,
+    queue_id: &str,
+    queue_name: &str,
+) -> Result<(String, Vec<String>), String> {
+    let raw_tokens = split_command_tokens(template)?;
+    if raw_tokens.is_empty() {
+        return Err("queue completion command template is empty".into());
+    }
+    let mut iter = raw_tokens.into_iter().map(|tok| {
+        tok.replace("{queue_id}", queue_id)
+            .replace("{queue}", queue_name)
+    });
+    let program = iter.next().unwrap();
+    let args: Vec<String> = iter.collect();
+    Ok((program, args))
+}
+
+pub(crate) fn split_command_tokens(input: &str) -> Result<Vec<String>, String> {
     let mut tokens = Vec::new();
     let mut cur = String::new();
     let mut in_token = false;
@@ -333,5 +351,17 @@ mod tests {
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         )
         .is_some());
+    }
+
+    #[test]
+    fn expands_queue_completion_command_without_shell_injection() {
+        let (prog, args) = expand_queue_completion_command(
+            r#""/usr/bin/notify" --id {queue_id} --name "{queue}""#,
+            "q_night",
+            "Night;rm -rf /",
+        )
+        .unwrap();
+        assert_eq!(prog, "/usr/bin/notify");
+        assert_eq!(args, vec!["--id", "q_night", "--name", "Night;rm -rf /"]);
     }
 }

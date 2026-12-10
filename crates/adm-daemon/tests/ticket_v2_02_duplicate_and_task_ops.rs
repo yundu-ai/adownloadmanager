@@ -382,6 +382,7 @@ async fn clear_completed_batch_relocate_properties_headers_and_clipboard_import(
             ("X-Added".into(), "ok".into()),
         ])),
         speed_limit_bps: None, expected_checksum: None,
+        force_sync_without_validator: None,
     }).await;
     assert!(matches!(upd.body, MessageBody::Ack { ok: true, .. }));
     let moved_prop_file = prop_dir.join("done.zip");
@@ -448,7 +449,7 @@ async fn clear_completed_batch_relocate_properties_headers_and_clipboard_import(
 
     // 5. BatchImportClipboard parses multi-URL clipboard text and enqueues into target custom queue
     seq += 1;
-    let MessageBody::QueueList { queues } = send_req(&mut ws, seq, MessageBody::CreateQueue { name: "ClipboardQ".into(), max_concurrent: Some(2) }).await.body else { panic!() };
+    let MessageBody::QueueList { queues } = send_req(&mut ws, seq, MessageBody::CreateQueue { name: "ClipboardQ".into(), max_concurrent: Some(2), queue_type: adm_ipc::QueueType::Download, sync_interval_mins: None }).await.body else { panic!() };
     let clip_qid = queues.iter().find(|q| q.name == "ClipboardQ").unwrap().queue_id.clone();
 
     let clip_text = format!(

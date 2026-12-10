@@ -1,6 +1,12 @@
 #![allow(dead_code, unused_imports)]
 
+mod queue_mocks;
 mod throttled;
+pub use queue_mocks::{
+    batch_enqueue_ws, batch_item, configure_queue_ws, create_queue_ws,
+    spawn_daemon_with_clock_and_platform, spawn_retry_mock_server, spawn_sync_mock_server,
+    RetryMockState, SyncRoute,
+};
 pub use throttled::{make_payload, ThrottledServer};
 
 use adm_daemon::{run_ws_server_on_listener, DownloadManager};

@@ -125,7 +125,12 @@ impl DownloadManager {
             MessageBody::CreateQueue {
                 name,
                 max_concurrent,
-            } => match self.create_queue(name, max_concurrent).await {
+                queue_type,
+                sync_interval_mins,
+            } => match self
+                .create_queue(name, max_concurrent, queue_type, sync_interval_mins)
+                .await
+            {
                 Ok(queues) => MessageBody::QueueList { queues },
                 Err(message) => MessageBody::Error {
                     code: "queue_create_failed".into(),
@@ -135,11 +140,29 @@ impl DownloadManager {
             MessageBody::ConfigureQueue {
                 queue_id,
                 name,
+                queue_type,
                 max_concurrent,
+                sync_interval_mins,
+                retry_interval_secs,
+                max_retries,
                 schedule,
                 completion_action,
+                completion_command,
+                force_shutdown,
             } => match self
-                .configure_queue(&queue_id, name, max_concurrent, schedule, completion_action)
+                .configure_queue(super::scheduler::ConfigureQueueInput {
+                    queue_id,
+                    name,
+                    queue_type,
+                    max_concurrent,
+                    sync_interval_mins,
+                    retry_interval_secs,
+                    max_retries,
+                    schedule,
+                    completion_action,
+                    completion_command,
+                    force_shutdown,
+                })
                 .await
             {
                 Ok(queues) => MessageBody::QueueList { queues },
@@ -148,6 +171,18 @@ impl DownloadManager {
                     message,
                 },
             },
+            MessageBody::TriggerSyncQueue { queue_id } => {
+                match self.sync_queue_now(&queue_id).await {
+                    Ok(count) => MessageBody::Ack {
+                        ok: true,
+                        message: Some(format!("sync completed ({count} task(s) queued for update)")),
+                    },
+                    Err(message) => MessageBody::Error {
+                        code: "sync_queue_failed".into(),
+                        message,
+                    },
+                }
+            }
             MessageBody::DeleteQueue { queue_id } => match self.delete_queue(&queue_id).await {
                 Ok(queues) => MessageBody::QueueList { queues },
                 Err(message) => MessageBody::Error {

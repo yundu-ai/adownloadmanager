@@ -3,79 +3,32 @@ use adm_ipc::{
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS,
     DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
 };
-use adm_platform::{local_wall_clock, utc_wall_clock_from_unix_secs};
-pub use adm_platform::LocalWallClock as ClockTime;
+use adm_platform::WakeTimerStatus;
 use adm_store::{unix_now, StoredQueue};
-use std::sync::{Arc, Mutex};
-use tracing::info;
+use std::sync::Arc;
+use tracing::{info, warn};
 use uuid::Uuid;
 
+pub use super::clock::{
+    clock_time_from_unix_secs, compute_next_wake_unix_secs, parse_hhmm, parse_iso_date, Clock,
+    ClockTime, FakeClock, SystemClock,
+};
+use super::clock::schedule_matches_edge;
 use super::DownloadManager;
 
-pub trait Clock: Send + Sync {
-    fn now(&self) -> ClockTime;
-}
-
 #[derive(Debug, Default)]
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> ClockTime {
-        local_wall_clock()
-    }
-}
-
-/// Deterministic controllable clock for automated scheduler tests.
-#[derive(Debug)]
-pub struct FakeClock {
-    current: Mutex<ClockTime>,
-}
-
-impl FakeClock {
-    pub fn new(weekday: u8, hour: u8, minute: u8, minute_epoch: i64) -> Self {
-        Self {
-            current: Mutex::new(ClockTime {
-                weekday: weekday % 7,
-                hour: hour % 24,
-                minute: minute % 60,
-                minute_epoch,
-            }),
-        }
-    }
-
-    pub fn set(&self, weekday: u8, hour: u8, minute: u8, minute_epoch: i64) {
-        *self.current.lock().unwrap() = ClockTime {
-            weekday: weekday % 7,
-            hour: hour % 24,
-            minute: minute % 60,
-            minute_epoch,
-        };
-    }
-}
-
-impl Clock for FakeClock {
-    fn now(&self) -> ClockTime {
-        *self.current.lock().unwrap()
-    }
-}
-
-pub fn clock_time_from_unix_secs(epoch_secs: i64) -> ClockTime {
-    utc_wall_clock_from_unix_secs(epoch_secs)
-}
-
-pub fn parse_hhmm(raw: &str) -> Option<(u8, u8)> {
-    let (h, m) = raw.trim().split_once(':')?;
-    let hh = h.trim().parse::<u8>().ok()?;
-    let mm = m.trim().parse::<u8>().ok()?;
-    (hh < 24 && mm < 60).then_some((hh, mm))
-}
-
-fn schedule_matches(time_str: &str, days_mask: u8, now: ClockTime) -> bool {
-    let Some((hh, mm)) = parse_hhmm(time_str) else {
-        return false;
-    };
-    let day_bit = 1u8 << (now.weekday % 7);
-    (days_mask & day_bit) != 0 && now.hour == hh && now.minute == mm
+pub struct ConfigureQueueInput {
+    pub queue_id: String,
+    pub name: Option<String>,
+    pub queue_type: Option<QueueType>,
+    pub max_concurrent: Option<usize>,
+    pub sync_interval_mins: Option<u32>,
+    pub retry_interval_secs: Option<u64>,
+    pub max_retries: Option<u32>,
+    pub schedule: Option<QueueScheduleDto>,
+    pub completion_action: Option<QueueCompletionAction>,
+    pub completion_command: Option<String>,
+    pub force_shutdown: Option<bool>,
 }
 
 impl DownloadManager {
@@ -87,6 +40,8 @@ impl DownloadManager {
         &self,
         name: String,
         max_concurrent: Option<usize>,
+        queue_type: QueueType,
+        sync_interval_mins: Option<u32>,
     ) -> Result<Vec<QueueDto>, String> {
         let trimmed = name.trim().to_string();
         if trimmed.is_empty() {
@@ -119,13 +74,16 @@ impl DownloadManager {
         let limit = max_concurrent
             .unwrap_or(DEFAULT_MAIN_QUEUE_MAX_CONCURRENT)
             .max(1);
+        let sync_mins = sync_interval_mins
+            .unwrap_or(DEFAULT_SYNC_INTERVAL_MINS)
+            .max(1);
         let dto = QueueDto {
             queue_id: queue_id.clone(),
             name: trimmed.clone(),
-            queue_type: QueueType::Download,
+            queue_type,
             max_concurrent: limit,
             running: true,
-            sync_interval_mins: DEFAULT_SYNC_INTERVAL_MINS,
+            sync_interval_mins: sync_mins,
             retry_interval_secs: DEFAULT_RETRY_INTERVAL_SECS,
             max_retries: DEFAULT_MAX_RETRIES,
             schedule: QueueScheduleDto::default(),
@@ -156,35 +114,55 @@ impl DownloadManager {
         Ok(snapshot)
     }
 
-    pub async fn configure_queue(
-        &self,
-        queue_id: &str,
-        name: Option<String>,
-        max_concurrent: Option<usize>,
-        schedule: Option<QueueScheduleDto>,
-        completion_action: Option<QueueCompletionAction>,
-    ) -> Result<Vec<QueueDto>, String> {
+    pub async fn configure_queue(&self, input: ConfigureQueueInput) -> Result<Vec<QueueDto>, String> {
+        let queue_id = input.queue_id.clone();
+        if queue_id == MAIN_QUEUE_ID && input.queue_type == Some(QueueType::Sync) {
+            return Err("built-in Main Queue cannot be converted to a Sync Queue".into());
+        }
         let (stored, should_pump) = {
             let mut guard = self.queues.write().await;
             let q = guard
-                .get_mut(queue_id)
+                .get_mut(&queue_id)
                 .ok_or_else(|| format!("unknown queue_id: {queue_id}"))?;
-            if let Some(n) = name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            if let Some(n) = input
+                .name
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            {
                 q.name = n;
             }
+            if let Some(qt) = input.queue_type {
+                q.queue_type = qt;
+            }
             let mut increased = false;
-            if let Some(limit) = max_concurrent {
+            if let Some(limit) = input.max_concurrent {
                 let norm = limit.max(1);
                 if norm > q.max_concurrent {
                     increased = true;
                 }
                 q.max_concurrent = norm;
             }
-            if let Some(sched) = schedule {
+            if let Some(mins) = input.sync_interval_mins {
+                q.sync_interval_mins = mins.max(1);
+            }
+            if let Some(secs) = input.retry_interval_secs {
+                q.retry_interval_secs = secs;
+            }
+            if let Some(retries) = input.max_retries {
+                q.max_retries = retries;
+            }
+            if let Some(sched) = input.schedule {
                 q.schedule = sched;
             }
-            if let Some(act) = completion_action {
+            if let Some(act) = input.completion_action {
                 q.completion_action = act;
+            }
+            if let Some(cmd) = input.completion_command {
+                let trimmed = cmd.trim().to_string();
+                q.completion_command = (!trimmed.is_empty()).then_some(trimmed);
+            }
+            if let Some(force) = input.force_shutdown {
+                q.force_shutdown = force;
             }
             let now = unix_now();
             (
@@ -209,8 +187,9 @@ impl DownloadManager {
         };
         self.store.upsert_queue(&stored).map_err(|e| e.to_string())?;
         if should_pump {
-            self.pump_queue(queue_id).await;
+            self.pump_queue(&queue_id).await;
         }
+        self.refresh_wake_timers().await;
         let snapshot = self.list_queues_snapshot().await;
         self.broadcast_queue_list(snapshot.clone());
         Ok(snapshot)
@@ -227,6 +206,7 @@ impl DownloadManager {
         self.store
             .delete_queue(queue_id)
             .map_err(|e| e.to_string())?;
+        self.sync_last_run.lock().unwrap().remove(queue_id);
         {
             let mut tasks = self.tasks.write().await;
             for entry in tasks.values_mut() {
@@ -236,6 +216,7 @@ impl DownloadManager {
             }
         }
         self.pump_queue(MAIN_QUEUE_ID).await;
+        self.refresh_wake_timers().await;
         let snapshot = self.list_queues_snapshot().await;
         self.broadcast_queue_list(snapshot.clone());
         Ok(snapshot)
@@ -262,7 +243,6 @@ impl DownloadManager {
                     }
                 }
             }
-            // Assign any remaining tasks in this queue after the explicitly ordered list.
             let mut rest: Vec<(i64, String)> = tasks
                 .values()
                 .filter(|e| {
@@ -290,46 +270,118 @@ impl DownloadManager {
         Ok(())
     }
 
-    /// Evaluate every Queue's scheduled start/stop windows against the injected `Clock`.
+    /// Auto-start every queue configured with `start_on_startup == true` and arm OS wake timers.
+    pub async fn run_startup_queues(&self) -> Vec<String> {
+        let queues = self.list_queues_snapshot().await;
+        let mut started = Vec::new();
+        for q in queues {
+            if q.schedule.start_on_startup {
+                info!(queue_id = %q.queue_id, "auto-starting queue configured with start_on_startup");
+                if self.start_queue(&q.queue_id).await.is_some() {
+                    started.push(q.queue_id);
+                }
+            }
+        }
+        self.refresh_wake_timers().await;
+        started
+    }
+
+    /// Arm or cancel the OS wake-from-sleep timer for the earliest scheduled queue with `wake_from_sleep`.
+    pub async fn refresh_wake_timers(&self) {
+        let now = self.clock.read().unwrap().now();
+        let queues = self.list_queues_snapshot().await;
+        let earliest = queues
+            .iter()
+            .filter_map(|q| compute_next_wake_unix_secs(&q.schedule, now))
+            .min();
+
+        let prev = *self.last_scheduled_wake.lock().unwrap();
+        if earliest == prev {
+            return;
+        }
+        match earliest {
+            Some(ts) => match self.platform.schedule_wake_timer(ts) {
+                Ok(WakeTimerStatus::Scheduled { wake_at_unix_secs }) => {
+                    info!(wake_at_unix_secs, "armed OS wake-from-sleep timer");
+                    *self.last_scheduled_wake.lock().unwrap() = Some(wake_at_unix_secs);
+                }
+                Ok(WakeTimerStatus::RequiresPrivilege { note }) => {
+                    info!(wake_at_unix_secs = ts, %note, "OS wake timer requires elevated privilege");
+                    *self.last_scheduled_wake.lock().unwrap() = Some(ts);
+                }
+                Ok(WakeTimerStatus::Unavailable { note }) => {
+                    info!(wake_at_unix_secs = ts, %note, "OS wake timer unavailable");
+                    *self.last_scheduled_wake.lock().unwrap() = None;
+                }
+                Err(e) => {
+                    warn!(wake_at_unix_secs = ts, error = %e, "failed to schedule OS wake timer");
+                }
+            },
+            None => {
+                if let Err(e) = self.platform.cancel_wake_timer() {
+                    warn!(error = %e, "failed to cancel OS wake timer");
+                }
+                *self.last_scheduled_wake.lock().unwrap() = None;
+            }
+        }
+    }
+
+    /// Evaluate retry timers, scheduled start/stop windows (including `one_time_date`), and Sync Queues.
     pub async fn tick_queue_schedules(&self) {
+        self.tick_retry_timers().await;
+
         let now = self.clock.read().unwrap().now();
         let queues = self.list_queues_snapshot().await;
 
         for q in queues {
             if q.schedule.start_enabled
-                && self.try_fire_schedule_edge(&q.queue_id, "start", &q.schedule.start_time, q.schedule.days_mask, now)
+                && self.try_fire_schedule_edge(&q.queue_id, "start", &q.schedule, &q.schedule.start_time, now)
             {
                 info!(queue_id = %q.queue_id, "scheduled start triggered");
                 if !q.schedule.recurring {
                     let mut sched = q.schedule.clone();
                     sched.start_enabled = false;
-                    let _ = self.configure_queue(&q.queue_id, None, None, Some(sched), None).await;
+                    let _ = self
+                        .configure_queue(ConfigureQueueInput {
+                            queue_id: q.queue_id.clone(),
+                            schedule: Some(sched),
+                            ..Default::default()
+                        })
+                        .await;
                 }
                 let _ = self.start_queue(&q.queue_id).await;
             }
             if q.schedule.stop_enabled
-                && self.try_fire_schedule_edge(&q.queue_id, "stop", &q.schedule.stop_time, q.schedule.days_mask, now)
+                && self.try_fire_schedule_edge(&q.queue_id, "stop", &q.schedule, &q.schedule.stop_time, now)
             {
                 info!(queue_id = %q.queue_id, "scheduled stop triggered");
                 if !q.schedule.recurring {
                     let mut sched = q.schedule.clone();
                     sched.stop_enabled = false;
-                    let _ = self.configure_queue(&q.queue_id, None, None, Some(sched), None).await;
+                    let _ = self
+                        .configure_queue(ConfigureQueueInput {
+                            queue_id: q.queue_id.clone(),
+                            schedule: Some(sched),
+                            ..Default::default()
+                        })
+                        .await;
                 }
                 let _ = self.stop_queue(&q.queue_id).await;
             }
         }
+
+        self.tick_sync_queues().await;
     }
 
     fn try_fire_schedule_edge(
         &self,
         queue_id: &str,
         kind: &str,
+        schedule: &QueueScheduleDto,
         time_str: &str,
-        days_mask: u8,
         now: ClockTime,
     ) -> bool {
-        if !schedule_matches(time_str, days_mask, now) {
+        if !schedule_matches_edge(schedule, time_str, now) {
             return false;
         }
         let key = format!("{kind}:{queue_id}");

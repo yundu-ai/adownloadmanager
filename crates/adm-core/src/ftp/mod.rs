@@ -116,6 +116,7 @@ pub async fn download_ftp_with_tls(
                 final_url: req.url, output_path: target_path, total_bytes: 0,
                 elapsed_ms: started.elapsed().as_millis() as u64, total_splits: 0,
                 used_dynamic_segmentation: false, resumed_from_checkpoint: false, skipped: true,
+                etag: None, last_modified: None,
             });
         }
         PrecheckDecision::AskConflict { target_path, part_path } => {
@@ -147,6 +148,7 @@ pub async fn download_ftp_with_tls(
                 used_dynamic_segmentation: false,
                 resumed_from_checkpoint: false,
                 skipped: finalized.skipped,
+                etag: None, last_modified: None,
             })
         }
         _ => download_ftp_single(req, endpoint, total_size, part_path, control, progress_tx, started).await,
@@ -274,6 +276,7 @@ async fn download_ftp_segmented(
         used_dynamic_segmentation: true,
         resumed_from_checkpoint,
         skipped: finalized.skipped,
+        etag: None, last_modified: None,
     })
 }
 
@@ -473,5 +476,6 @@ async fn download_ftp_single(
         used_dynamic_segmentation: false,
         resumed_from_checkpoint: false,
         skipped: finalized.skipped,
+        etag: None, last_modified: None,
     })
 }

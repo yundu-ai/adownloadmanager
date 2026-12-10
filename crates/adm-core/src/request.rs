@@ -125,4 +125,8 @@ pub struct DownloadSummary {
     pub resumed_from_checkpoint: bool,
     #[serde(default)]
     pub skipped: bool,
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub last_modified: Option<String>,
 }

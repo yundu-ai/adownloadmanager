@@ -309,6 +309,7 @@ impl TaskPropertiesDialogState {
                                 headers: (!parsed_headers.is_empty()).then_some(parsed_headers),
                                 speed_limit_bps: Some(speed_limit),
                                 expected_checksum: Some(self.expected_checksum.trim().to_string()),
+                                force_sync_without_validator: None,
                             });
                             self.open = false;
                         }

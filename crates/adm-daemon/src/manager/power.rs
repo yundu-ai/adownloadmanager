@@ -3,9 +3,11 @@ use adm_platform::PowerAction;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::process::Command;
 use tracing::{info, warn};
 use uuid::Uuid;
 
+use super::post_process::expand_queue_completion_command;
 use super::DownloadManager;
 
 pub(crate) struct PendingPowerAction {
@@ -35,17 +37,24 @@ impl DownloadManager {
 
     /// Check if all tasks in `queue_id` reached a terminal success state (no failed, queued,
     /// active/downloading/probing/remuxing/recording, paused, quota_paused, or conflict tasks)
-    /// and at least one task completed; if so, trigger its configured post-completion power action.
+    /// and at least one task completed; if so, run any configured `completion_command` first
+    /// and then trigger its configured post-completion power action.
     pub(crate) async fn check_queue_completion_action(&self, queue_id: &str) {
-        let (action, q_name) = {
+        let (action, q_name, completion_command, force_shutdown) = {
             let guard = self.queues.read().await;
             let Some(q) = guard.get(queue_id) else {
                 return;
             };
-            if q.completion_action == QueueCompletionAction::None {
+            let cmd = q
+                .completion_command
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if q.completion_action == QueueCompletionAction::None && cmd.is_none() {
                 return;
             }
-            (q.completion_action, q.name.clone())
+            (q.completion_action, q.name.clone(), cmd, q.force_shutdown)
         };
 
         let all_done = {
@@ -69,12 +78,48 @@ impl DownloadManager {
         };
 
         if all_done {
-            self.trigger_power_action_countdown_with_queue(
-                format!("queue:{q_name}"),
-                Some(queue_id.to_string()),
-                action,
-            )
-            .await;
+            if let Some(cmd_template) = completion_command {
+                self.run_queue_completion_command(queue_id, &q_name, &cmd_template)
+                    .await;
+            }
+            if action != QueueCompletionAction::None {
+                self.trigger_power_action_countdown_with_queue(
+                    format!("queue:{q_name}"),
+                    Some(queue_id.to_string()),
+                    action,
+                    force_shutdown,
+                )
+                .await;
+            }
+        }
+    }
+
+    async fn run_queue_completion_command(&self, queue_id: &str, queue_name: &str, template: &str) {
+        match expand_queue_completion_command(template, queue_id, queue_name) {
+            Ok((program, args)) => {
+                info!(queue_id, %program, argc = args.len(), "running queue completion command");
+                let mut cmd = Command::new(&program);
+                cmd.args(&args);
+                #[cfg(windows)]
+                {
+                    cmd.creation_flags(0x0800_0000);
+                }
+                match cmd.output().await {
+                    Ok(out) if out.status.success() => {
+                        info!(queue_id, %program, "queue completion command succeeded");
+                    }
+                    Ok(out) => {
+                        let code = out.status.code().unwrap_or(-1);
+                        warn!(queue_id, %program, code, "queue completion command exited non-zero");
+                    }
+                    Err(e) => {
+                        warn!(queue_id, %program, error = %e, "failed to spawn queue completion command");
+                    }
+                }
+            }
+            Err(e) => {
+                warn!(queue_id, error = %e, "invalid queue completion command template");
+            }
         }
     }
 
@@ -83,7 +128,7 @@ impl DownloadManager {
         source: String,
         action: QueueCompletionAction,
     ) {
-        self.trigger_power_action_countdown_with_queue(source, None, action)
+        self.trigger_power_action_countdown_with_queue(source, None, action, false)
             .await;
     }
 
@@ -92,6 +137,7 @@ impl DownloadManager {
         source: String,
         queue_id: Option<String>,
         action: QueueCompletionAction,
+        force_shutdown: bool,
     ) {
         let Some(platform_action) = to_platform_power_action(action) else {
             return;
@@ -165,8 +211,11 @@ impl DownloadManager {
                     remaining_secs: 0,
                 },
             ));
-            info!(%source, ?platform_action, "executing post-completion power action");
-            if let Err(e) = mgr.platform.power_action(platform_action) {
+            info!(%source, ?platform_action, force_shutdown, "executing post-completion power action");
+            if let Err(e) = mgr
+                .platform
+                .power_action_with_options(platform_action, force_shutdown)
+            {
                 warn!(error = %e, "power action failed");
             }
             if platform_action == PowerAction::ExitApp {

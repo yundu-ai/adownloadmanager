@@ -2,11 +2,15 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use crate::os::{BrowserKind, FfmpegInfo, OsPlatform, PlatformAction, PlatformError, PowerAction};
+use crate::wake_timer::WakeTimerStatus;
 
 /// In-memory fake implementation of `OsPlatform` for side-effect-free automated tests.
 #[derive(Debug, Default)]
 pub struct FakeOsPlatform {
     actions: Mutex<Vec<PlatformAction>>,
+    power_actions: Mutex<Vec<(PowerAction, bool)>>,
+    scheduled_wakes: Mutex<Vec<i64>>,
+    wake_cancellations: Mutex<usize>,
     ffmpeg: Mutex<Option<FfmpegInfo>>,
     autostart: Mutex<bool>,
     installed_hosts: Mutex<Vec<BrowserKind>>,
@@ -19,6 +23,18 @@ impl FakeOsPlatform {
 
     pub fn actions(&self) -> Vec<PlatformAction> {
         self.actions.lock().unwrap().clone()
+    }
+
+    pub fn recorded_power_actions(&self) -> Vec<(PowerAction, bool)> {
+        self.power_actions.lock().unwrap().clone()
+    }
+
+    pub fn scheduled_wake_timers(&self) -> Vec<i64> {
+        self.scheduled_wakes.lock().unwrap().clone()
+    }
+
+    pub fn wake_timer_cancellations(&self) -> usize {
+        *self.wake_cancellations.lock().unwrap()
     }
 
     pub fn set_ffmpeg(&self, info: Option<FfmpegInfo>) {
@@ -124,10 +140,37 @@ impl OsPlatform for FakeOsPlatform {
     }
 
     fn power_action(&self, action: PowerAction) -> Result<(), PlatformError> {
+        self.power_action_with_options(action, false)
+    }
+
+    fn power_action_with_options(
+        &self,
+        action: PowerAction,
+        force: bool,
+    ) -> Result<(), PlatformError> {
+        self.power_actions.lock().unwrap().push((action, force));
         self.actions
             .lock()
             .unwrap()
             .push(PlatformAction::Power(action));
+        Ok(())
+    }
+
+    fn schedule_wake_timer(&self, wake_at_unix_secs: i64) -> Result<WakeTimerStatus, String> {
+        self.scheduled_wakes.lock().unwrap().push(wake_at_unix_secs);
+        self.actions
+            .lock()
+            .unwrap()
+            .push(PlatformAction::ScheduleWakeTimer { wake_at_unix_secs });
+        Ok(WakeTimerStatus::Scheduled { wake_at_unix_secs })
+    }
+
+    fn cancel_wake_timer(&self) -> Result<(), String> {
+        *self.wake_cancellations.lock().unwrap() += 1;
+        self.actions
+            .lock()
+            .unwrap()
+            .push(PlatformAction::CancelWakeTimer);
         Ok(())
     }
 

@@ -1,10 +1,12 @@
 pub mod fake_os;
 pub mod instance_lock;
+mod notify;
 pub mod os;
 pub mod paths;
 pub mod process;
 pub mod setup;
 pub mod system;
+pub mod wake_timer;
 
 pub use fake_os::FakeOsPlatform;
 pub use instance_lock::{LockError, SingleInstanceLock};
@@ -19,7 +21,12 @@ pub use paths::{
 };
 pub use process::{spawn_sibling_daemon, spawn_sibling_gui};
 pub use system::{
-    detect_system_pac_url, local_wall_clock, utc_wall_clock_from_unix_secs, LocalWallClock,
+    civil_from_days, days_from_civil, detect_system_pac_url, local_wall_clock,
+    utc_wall_clock_from_unix_secs, LocalWallClock,
+};
+pub use wake_timer::{
+    platform_wake_timer_capability_note, unix_secs_to_win32_filetime, windows_shutdown_args,
+    WakeTimerStatus,
 };
 pub use setup::{
     all_browsers, autostart_file_path, browser_slug, build_linux_autostart_desktop,

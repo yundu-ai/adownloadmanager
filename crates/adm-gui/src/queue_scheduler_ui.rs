@@ -115,6 +115,8 @@ impl QueueSchedulerUiState {
                                 client.send(MessageBody::CreateQueue {
                                     name: self.new_queue_name.trim().to_string(),
                                     max_concurrent: Some(2),
+                                    queue_type: Default::default(),
+                                    sync_interval_mins: None,
                                 });
                                 self.new_queue_name.clear();
                             }
@@ -231,9 +233,15 @@ impl QueueSchedulerUiState {
                                 queue_id: self.selected_queue_id.clone(),
                                 name: (self.selected_queue_id != MAIN_QUEUE_ID)
                                     .then(|| self.edit_name.trim().to_string()),
+                                queue_type: None,
                                 max_concurrent: Some(self.edit_max_concurrent.max(1)),
+                                sync_interval_mins: None,
+                                retry_interval_secs: None,
+                                max_retries: None,
                                 schedule: Some(self.edit_schedule.clone()),
                                 completion_action: Some(self.edit_action),
+                                completion_command: None,
+                                force_shutdown: None,
                             });
                         }
 

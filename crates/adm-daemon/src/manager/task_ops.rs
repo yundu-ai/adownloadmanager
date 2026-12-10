@@ -1,5 +1,6 @@
 use adm_ipc::{
-    filter_non_sensitive_headers, is_sensitive_header_name, ConflictPolicy, TaskCompletionAction,
+    filter_non_sensitive_headers, is_sensitive_header_name, ConflictPolicy, QueueType,
+    TaskCompletionAction,
 };
 use adm_store::{resolve_category_dir, unix_now, StoredTask};
 use std::collections::HashMap;
@@ -21,6 +22,7 @@ pub struct UpdateTaskPropertiesInput {
     pub headers: Option<HashMap<String, String>>,
     pub speed_limit_bps: Option<Option<u64>>,
     pub expected_checksum: Option<String>,
+    pub force_sync_without_validator: Option<bool>,
 }
 
 impl DownloadManager {
@@ -137,6 +139,9 @@ impl DownloadManager {
                 let trimmed = expected.trim().to_string();
                 entry.status.expected_checksum = (!trimmed.is_empty()).then_some(trimmed);
             }
+            if let Some(force_sync) = req.force_sync_without_validator {
+                entry.status.force_sync_without_validator = force_sync;
+            }
             let mut control_update = None;
             if let Some(rate_opt) = req.speed_limit_bps {
                 let normalized = rate_opt.filter(|&r| r > 0);
@@ -221,6 +226,17 @@ impl DownloadManager {
             }
 
             if let Some(target_qid) = queue_id.filter(|q| !q.trim().is_empty()) {
+                let target_queue = queues_guard
+                    .get(&target_qid)
+                    .ok_or_else(|| format!("unknown queue_id: {target_qid}"))?;
+                if entry.status.status.starts_with("completed")
+                    && target_queue.queue_type == QueueType::Download
+                {
+                    return Err(format!(
+                        "completed tasks cannot be moved into Download queue '{}'; use a Sync Queue instead",
+                        target_queue.name
+                    ));
+                }
                 if entry.status.queue_id != target_qid {
                     let prev_qid = entry.status.queue_id.clone();
                     let was_active = is_active_status(&entry.status.status);
@@ -285,6 +301,8 @@ impl DownloadManager {
             entry.status.active_workers = 0;
             entry.status.segments.clear();
             entry.status.status = "paused".into();
+            entry.status.retry_count = 0;
+            entry.next_retry_at = None;
             entry.conflict_policy = Some(ConflictPolicy::Overwrite);
 
             let stored = entry_to_stored_task(entry);
@@ -337,6 +355,7 @@ pub(crate) fn entry_to_stored_task(entry: &TaskEntry) -> StoredTask {
         is_live_recording: entry.status.is_live_recording,
         recorded_duration_secs: entry.status.recorded_duration_secs,
         server_last_modified: entry.server_last_modified.clone(),
+        server_etag: entry.server_etag.clone(),
         created_at: entry.created_at,
         updated_at: unix_now(),
     }

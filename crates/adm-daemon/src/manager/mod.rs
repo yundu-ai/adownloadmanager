@@ -1,5 +1,6 @@
 mod batch_ops;
 mod categories;
+pub mod clock;
 mod diagnostics;
 mod dispatch;
 mod dispatch_admin;
@@ -12,9 +13,11 @@ mod power;
 mod queue;
 mod refresh;
 mod relocate;
+pub mod retry;
 pub mod scheduler;
 mod spawn;
 mod spawn_media;
+pub mod sync_queue;
 mod task_ops;
 pub mod title;
 mod workers;
@@ -53,6 +56,8 @@ pub struct TaskEntry {
     pub remux_backend: RemuxBackend,
     pub media_selection: Option<MediaSelectionDto>,
     pub server_last_modified: Option<String>,
+    pub server_etag: Option<String>,
+    pub next_retry_at: Option<tokio::time::Instant>,
     pub created_at: i64,
     pub launch_id: u64,
     pub control: Option<DownloadControl>,
@@ -78,6 +83,8 @@ pub struct DownloadManager {
     pub(crate) active_refresh: Arc<RwLock<Option<refresh::AddressRefreshSession>>>,
     pub(crate) clock: Arc<std::sync::RwLock<Arc<dyn scheduler::Clock>>>,
     pub(crate) schedule_last_fired: Arc<std::sync::Mutex<HashMap<String, i64>>>,
+    pub(crate) sync_last_run: Arc<std::sync::Mutex<HashMap<String, i64>>>,
+    pub(crate) last_scheduled_wake: Arc<std::sync::Mutex<Option<i64>>>,
     pub(crate) pending_power_actions: Arc<std::sync::Mutex<HashMap<String, power::PendingPowerAction>>>,
     pub(crate) power_countdown_secs: Arc<AtomicU64>,
     pub(crate) shutdown_notify: Arc<tokio::sync::Notify>,
@@ -239,6 +246,8 @@ impl DownloadManager {
                             .as_deref()
                             .and_then(|s| serde_json::from_str::<MediaSelectionDto>(s).ok()),
                         server_last_modified: r.server_last_modified,
+                        server_etag: r.server_etag,
+                        next_retry_at: None,
                         created_at: r.created_at,
                         launch_id: 0,
                         control: None,
@@ -283,6 +292,8 @@ impl DownloadManager {
             active_refresh: Arc::new(RwLock::new(None)),
             clock: Arc::new(std::sync::RwLock::new(Arc::new(scheduler::SystemClock))),
             schedule_last_fired: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            sync_last_run: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            last_scheduled_wake: Arc::new(std::sync::Mutex::new(None)),
             pending_power_actions: Arc::new(std::sync::Mutex::new(HashMap::new())),
             power_countdown_secs: Arc::new(AtomicU64::new(30)),
             shutdown_notify: Arc::new(tokio::sync::Notify::new()),

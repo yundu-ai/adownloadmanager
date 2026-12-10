@@ -5,12 +5,42 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Local OS wall-clock time components used by the Queue scheduler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalWallClock {
+    pub year: i32,
+    pub month: u8,
+    pub day: u8,
     /// Day of week: 0 = Monday .. 6 = Sunday.
     pub weekday: u8,
     pub hour: u8,
     pub minute: u8,
     /// Monotonic local-minute bucket (`unix_secs / 60`) for once-per-minute firing dedup.
     pub minute_epoch: i64,
+}
+
+/// Convert Gregorian civil date `(year, month, day)` to days since Unix epoch (1970-01-01).
+pub fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
+    let y = year as i64 - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64; // [0, 399]
+    let m = month as u64;
+    let d = day as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1; // [0, 365]
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; // [0, 146096]
+    era * 146_097 + doe as i64 - 719_468
+}
+
+/// Convert days since Unix epoch (1970-01-01) to Gregorian civil date `(year, month, day)`.
+pub fn civil_from_days(days_since_epoch: i64) -> (i32, u8, u8) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365; // [0, 399]
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
+    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
+    (year, m as u8, d as u8)
 }
 
 /// Read the current local OS wall-clock time (Windows / macOS / Linux).
@@ -32,6 +62,9 @@ pub fn local_wall_clock() -> LocalWallClock {
             // POSIX `tm_wday`: 0 = Sunday .. 6 = Saturday -> convert to 0 = Monday .. 6 = Sunday.
             let weekday = ((tm.tm_wday + 6) % 7) as u8;
             return LocalWallClock {
+                year: tm.tm_year + 1900,
+                month: (tm.tm_mon + 1).clamp(1, 12) as u8,
+                day: tm.tm_mday.clamp(1, 31) as u8,
                 weekday,
                 hour: tm.tm_hour.clamp(0, 23) as u8,
                 minute: tm.tm_min.clamp(0, 59) as u8,
@@ -70,6 +103,9 @@ pub fn local_wall_clock() -> LocalWallClock {
         unsafe { GetLocalTime(&mut st) };
         let weekday = ((st.w_day_of_week + 6) % 7) as u8;
         return LocalWallClock {
+            year: st.w_year as i32,
+            month: st.w_month.clamp(1, 12) as u8,
+            day: st.w_day.clamp(1, 31) as u8,
             weekday,
             hour: st.w_hour.min(23) as u8,
             minute: st.w_minute.min(59) as u8,
@@ -83,9 +119,13 @@ pub fn local_wall_clock() -> LocalWallClock {
 
 pub fn utc_wall_clock_from_unix_secs(epoch_secs: i64) -> LocalWallClock {
     let days = epoch_secs.div_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
     let weekday = (days + 3).rem_euclid(7) as u8;
     let secs_of_day = epoch_secs.rem_euclid(86_400);
     LocalWallClock {
+        year,
+        month,
+        day,
         weekday,
         hour: (secs_of_day / 3600) as u8,
         minute: ((secs_of_day % 3600) / 60) as u8,
