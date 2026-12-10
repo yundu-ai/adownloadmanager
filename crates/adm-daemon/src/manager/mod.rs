@@ -2,8 +2,10 @@ mod categories;
 mod dispatch;
 mod lifecycle;
 mod offers;
+pub mod post_process;
 mod queue;
 mod spawn;
+mod spawn_media;
 mod task_ops;
 pub mod title;
 mod workers;
@@ -164,6 +166,10 @@ impl DownloadManager {
                             .map(|(_, v)| v.clone())
                     }),
                     description: r.description.clone(),
+                    expected_checksum: r.expected_checksum.clone(),
+                    actual_checksum: r.actual_checksum.clone(),
+                    checksum_status: r.checksum_status.clone(),
+                    post_process_result: r.post_process_result.clone(),
                     segments: vec![],
                 };
                 initial.insert(

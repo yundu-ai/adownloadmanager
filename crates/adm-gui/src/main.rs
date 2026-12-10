@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bottom_panel;
 mod categories_tab;
 mod clipboard_drop;
 mod dialogs;
@@ -18,8 +19,7 @@ mod tray;
 mod widgets;
 
 use adm_ipc::{
-    AppSettings, ConflictPolicy, MessageBody, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT,
-    MAIN_QUEUE_ID,
+    AppSettings, MessageBody, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT, MAIN_QUEUE_ID,
 };
 use adm_platform::{gui_lock_path, SingleInstanceLock};
 use eframe::egui;
@@ -27,9 +27,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
+use bottom_panel::show_bottom_panel;
 use clipboard_drop::{ClipboardMonitorState, DropTargetState};
 use dialogs::AddDialogsState;
-use i18n::{tr, translate_status, Language};
+use i18n::{tr, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
 use offer_dialog::OfferDialogsState;
 use options::OptionsDialogState;
@@ -39,7 +40,7 @@ use speed_limiter_ui::SpeedLimiterUiState;
 use task_properties::TaskPropertiesDialogState;
 use task_table::{TableAction, TaskTableState};
 use tray::{TrayAction, TrayHandle};
-use widgets::{draw_segment_visualizer, format_bytes};
+use widgets::format_bytes;
 
 struct AdmGuiApp {
     _rt: Arc<Runtime>,
@@ -315,76 +316,21 @@ impl eframe::App for AdmGuiApp {
         });
 
         // Bottom live segment visualizer + status bar
-        egui::TopBottomPanel::bottom("segment_panel")
-            .min_height(130.0)
-            .show(ctx, |ui| {
-                ui.add_space(4.0);
-                let selected = self
-                    .table
-                    .primary_selected
-                    .as_deref()
-                    .and_then(|id| tasks_all.iter().find(|t| t.task_id == id));
-
-                if let Some(task) = selected {
-                    ui.horizontal(|ui| {
-                        ui.strong(&task.filename);
-                        ui.label(format!(
-                            "| {}: {} | {}: {} | {}: {}",
-                            s.workers_label,
-                            task.active_workers,
-                            s.splits_label,
-                            task.total_splits,
-                            s.save_path_label,
-                            task.output_path
-                        ));
-                        self.speed_limiter_ui.draw_task_limit_control(
-                            ui,
-                            self.lang,
-                            task,
-                            &self.client,
-                        );
-                    });
-                    if task.status == "conflict" {
-                        ui.horizontal(|ui| {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(250, 204, 21),
-                                translate_status(self.lang, &task.status),
-                            );
-                            for (label, policy) in [
-                                (s.conflict_auto_rename, ConflictPolicy::AutoRename),
-                                (s.conflict_overwrite, ConflictPolicy::Overwrite),
-                                (s.conflict_skip, ConflictPolicy::Skip),
-                            ] {
-                                if ui.small_button(label).clicked() {
-                                    self.client.send(MessageBody::ResolveConflict {
-                                        task_id: task.task_id.clone(),
-                                        policy,
-                                    });
-                                }
-                            }
-                        });
-                    }
-                    if task.status.starts_with("failed:") {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(248, 113, 113),
-                            translate_status(self.lang, &task.status),
-                        );
-                    }
-                    ui.add_space(4.0);
-                    draw_segment_visualizer(ui, self.lang, task.total_bytes, &task.segments);
-                } else {
-                    ui.label(s.select_task_hint);
-                }
-                ui.separator();
-                ui.small(format!(
-                    "{} | {}: {} | {}: {}",
-                    status_line,
-                    s.proxy_label,
-                    proxy_text,
-                    s.save_path_label,
-                    self.settings.download_dir
-                ));
-            });
+        let selected = self
+            .table
+            .primary_selected
+            .as_deref()
+            .and_then(|id| tasks_all.iter().find(|t| t.task_id == id));
+        show_bottom_panel(
+            ctx,
+            self.lang,
+            selected,
+            &status_line,
+            &proxy_text,
+            &self.settings.download_dir,
+            &mut self.speed_limiter_ui,
+            &self.client,
+        );
 
         // Left category & queue sidebar
         show_sidebar(
@@ -432,7 +378,8 @@ impl eframe::App for AdmGuiApp {
         self.progress_windows
             .show(ctx, self.lang, &tasks_all, &self.client);
         self.add_dialogs.show(ctx, self.lang, &self.client);
-        self.props_dialog.show(ctx, self.lang, &self.client);
+        self.props_dialog
+            .show(ctx, self.lang, &tasks_all, &self.client);
         self.offer_dialogs.show(
             ctx,
             self.lang,

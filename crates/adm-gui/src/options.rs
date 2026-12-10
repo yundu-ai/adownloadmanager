@@ -224,6 +224,33 @@ impl OptionsDialogState {
                         if ui.button(s.btn_reset_default).clicked() {
                             self.draft.default_user_agent = default_user_agent();
                         }
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+                        ui.checkbox(
+                            &mut self.draft.notifications_enabled,
+                            s.opt_notifications_enabled,
+                        );
+                        ui.add_enabled(
+                            self.draft.notifications_enabled,
+                            egui::Checkbox::new(
+                                &mut self.draft.notification_sound,
+                                s.opt_notification_sound,
+                            ),
+                        );
+                        ui.add_space(6.0);
+                        ui.checkbox(
+                            &mut self.draft.post_process_enabled,
+                            s.opt_post_process_enabled,
+                        );
+                        ui.add_enabled_ui(self.draft.post_process_enabled, |ui| {
+                            ui.label(s.opt_post_process_cmd);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.draft.post_process_command)
+                                    .desired_width(500.0),
+                            );
+                            ui.small(s.opt_post_process_hint);
+                        });
                     }
                     OptionsTab::Connection => {
                         ui.horizontal(|ui| {

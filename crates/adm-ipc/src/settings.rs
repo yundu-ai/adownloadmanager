@@ -93,9 +93,25 @@ pub struct AppSettings {
     /// When true, display a compact always-on-top desktop drop target window (default false).
     #[serde(default)]
     pub drop_target_enabled: bool,
+    /// Send a native OS notification when a download completes.
+    #[serde(default = "default_true")]
+    pub notifications_enabled: bool,
+    /// Play a sound with completion notifications.
+    #[serde(default = "default_true")]
+    pub notification_sound: bool,
+    /// Enable running a custom post-processing command after each task finishes.
+    #[serde(default)]
+    pub post_process_enabled: bool,
+    /// Command template supporting `{file}`, `{dir}`, and `{category}` placeholders.
+    #[serde(default)]
+    pub post_process_command: String,
 }
 
 fn default_close_to_tray() -> bool {
+    true
+}
+
+fn default_true() -> bool {
     true
 }
 
@@ -124,6 +140,10 @@ impl Default for AppSettings {
             auto_open_progress_window: false,
             clipboard_monitor_enabled: false,
             drop_target_enabled: false,
+            notifications_enabled: true,
+            notification_sound: true,
+            post_process_enabled: false,
+            post_process_command: String::new(),
         }
     }
 }
@@ -160,6 +180,10 @@ impl fmt::Debug for AppSettings {
             .field("auto_open_progress_window", &self.auto_open_progress_window)
             .field("clipboard_monitor_enabled", &self.clipboard_monitor_enabled)
             .field("drop_target_enabled", &self.drop_target_enabled)
+            .field("notifications_enabled", &self.notifications_enabled)
+            .field("notification_sound", &self.notification_sound)
+            .field("post_process_enabled", &self.post_process_enabled)
+            .field("post_process_command", &self.post_process_command)
             .finish()
     }
 }

@@ -42,6 +42,7 @@ pub struct OfferResponseInput {
     pub save_dir: Option<String>,
     pub queue_id: Option<String>,
     pub conflict_policy: Option<ConflictPolicy>,
+    pub expected_checksum: Option<String>,
 }
 
 impl DownloadManager {
@@ -86,6 +87,7 @@ impl DownloadManager {
                     queue_id: None,
                     start_paused: false,
                     known_total_bytes: input.file_size,
+                    expected_checksum: None,
                 })
                 .await;
             return MessageBody::DownloadDecision {
@@ -256,6 +258,10 @@ impl DownloadManager {
                         queue_id,
                         start_paused: req.action == OfferAction::DownloadLater,
                         known_total_bytes: pending.dto.file_size,
+                        expected_checksum: req
+                            .expected_checksum
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty()),
                     })
                     .await;
 

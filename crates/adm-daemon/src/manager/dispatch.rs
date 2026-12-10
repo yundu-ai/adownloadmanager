@@ -110,6 +110,7 @@ impl DownloadManager {
                 save_dir,
                 queue_id,
                 conflict_policy,
+                expected_checksum,
             } => {
                 let ok = self
                     .respond_download_offer(OfferResponseInput {
@@ -120,6 +121,7 @@ impl DownloadManager {
                         save_dir,
                         queue_id,
                         conflict_policy,
+                        expected_checksum,
                     })
                     .await;
                 MessageBody::Ack {
@@ -143,21 +145,30 @@ impl DownloadManager {
                 conflict_policy,
                 method,
                 post_body_b64,
+                expected_checksum,
             } => {
                 let fname = filename
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| infer_name_from_url(&url));
                 let task_id = self
-                    .spawn_file_download_with_options(
+                    .spawn_file_download_params(super::spawn::FileDownloadParams {
                         url,
-                        fname,
+                        filename: fname,
                         headers,
-                        max_connections,
-                        speed_limit_bps.filter(|&r| r > 0),
+                        explicit_max_connections: max_connections,
+                        speed_limit_bps: speed_limit_bps.filter(|&r| r > 0),
                         conflict_policy,
                         method,
                         post_body_b64,
-                    )
+                        category_override: None,
+                        save_dir_override: None,
+                        queue_id: None,
+                        start_paused: false,
+                        known_total_bytes: None,
+                        expected_checksum: expected_checksum
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty()),
+                    })
                     .await;
                 MessageBody::DownloadDecision {
                     accepted: true,
@@ -295,6 +306,7 @@ impl DownloadManager {
                 description,
                 headers,
                 speed_limit_bps,
+                expected_checksum,
             } => match self
                 .update_task_properties(UpdateTaskPropertiesInput {
                     task_id,
@@ -304,6 +316,7 @@ impl DownloadManager {
                     description,
                     headers,
                     speed_limit_bps,
+                    expected_checksum,
                 })
                 .await
             {
@@ -313,6 +326,20 @@ impl DownloadManager {
                 },
                 Err(message) => MessageBody::Error {
                     code: "update_task_properties_failed".into(),
+                    message,
+                },
+            },
+            MessageBody::VerifyTaskChecksum {
+                task_id,
+                expected_checksum,
+                algorithm,
+            } => match self
+                .verify_task_checksum(&task_id, expected_checksum, algorithm)
+                .await
+            {
+                Ok(res) => res,
+                Err(message) => MessageBody::Error {
+                    code: "verify_checksum_failed".into(),
                     message,
                 },
             },

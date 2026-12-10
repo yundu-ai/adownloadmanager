@@ -167,6 +167,10 @@ fn recover_interrupted_tasks_preserves_queued_state_and_queue_settings() {
         post_body_b64: None,
         referer: None,
         description: None,
+        expected_checksum: None,
+        actual_checksum: None,
+        checksum_status: None,
+        post_process_result: None,
         created_at: now,
         updated_at: now,
     };

@@ -146,6 +146,7 @@ async fn main() {
                     conflict_policy: None,
                     method: None,
                     post_body_b64: None,
+                    expected_checksum: None,
                 },
                 detach,
             )

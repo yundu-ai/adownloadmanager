@@ -186,6 +186,7 @@ async fn offer_download_probes_metadata_and_start_now_applies_user_overrides() {
             save_dir: Some(custom_dir.display().to_string()),
             queue_id: Some(MAIN_QUEUE_ID.into()),
             conflict_policy: Some(ConflictPolicy::Overwrite),
+            expected_checksum: None,
         },
     )
     .await;
@@ -263,6 +264,7 @@ async fn offer_download_later_persists_paused_task_and_cancels_browser_download(
             save_dir: None,
             queue_id: Some(MAIN_QUEUE_ID.into()),
             conflict_policy: None,
+            expected_checksum: None,
         },
     )
     .await;
@@ -361,6 +363,7 @@ async fn offer_download_reject_returns_to_browser_without_persisting_task() {
             save_dir: None,
             queue_id: None,
             conflict_policy: None,
+            expected_checksum: None,
         },
     )
     .await;

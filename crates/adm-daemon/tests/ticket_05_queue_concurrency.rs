@@ -73,6 +73,7 @@ async fn main_queue_enforces_max_concurrent_and_auto_promotes_queued_tasks() {
                 conflict_policy: None,
                 method: None,
                 post_body_b64: None,
+                expected_checksum: None,
             },
         )
         .await;
@@ -177,6 +178,7 @@ async fn pause_active_task_and_increase_limit_both_promote_queued_tasks() {
                 conflict_policy: None,
                 method: None,
                 post_body_b64: None,
+                expected_checksum: None,
             },
         )
         .await;
@@ -273,6 +275,7 @@ async fn stop_queue_pauses_active_tasks_and_blocks_promotion_until_start_queue()
                 conflict_policy: None,
                 method: None,
                 post_body_b64: None,
+                expected_checksum: None,
             },
         )
         .await;
@@ -398,6 +401,7 @@ async fn restart_recovery_preserves_queued_tasks_and_queue_config_in_sqlite() {
                         conflict_policy: None,
                         method: None,
                         post_body_b64: None,
+                        expected_checksum: None,
                     },
                 )
                 .await;

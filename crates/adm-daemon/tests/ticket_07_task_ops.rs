@@ -60,6 +60,7 @@ async fn open_file_and_reveal_in_folder_invoke_os_platform_contract() {
             conflict_policy: None,
             method: None,
             post_body_b64: None,
+            expected_checksum: None,
         },
     )
     .await;
@@ -126,6 +127,7 @@ async fn update_task_properties_and_redownload_task_over_websocket() {
             conflict_policy: None,
             method: None,
             post_body_b64: None,
+            expected_checksum: None,
         },
     )
     .await;
@@ -152,6 +154,7 @@ async fn update_task_properties_and_redownload_task_over_websocket() {
             description: Some("Quarterly financial bundle".into()),
             headers: None,
             speed_limit_bps: Some(Some(128 * 1024)),
+            expected_checksum: None,
         },
     )
     .await;
@@ -235,6 +238,7 @@ async fn move_task_across_category_and_queue_and_delete_with_local_file() {
                 conflict_policy: None,
                 method: None,
                 post_body_b64: None,
+                expected_checksum: None,
             },
         )
         .await;

@@ -92,6 +92,8 @@ pub enum MessageBody {
         method: Option<String>,
         #[serde(default)]
         post_body_b64: Option<String>,
+        #[serde(default)]
+        expected_checksum: Option<String>,
     },
     /// Daemon decision telling the caller whether a download was accepted and its task ID.
     DownloadDecision {
@@ -123,6 +125,8 @@ pub enum MessageBody {
         queue_id: Option<String>,
         #[serde(default)]
         conflict_policy: Option<ConflictPolicy>,
+        #[serde(default)]
+        expected_checksum: Option<String>,
     },
     /// Broadcast by daemon once a pending Download Offer is accepted or rejected.
     DownloadOfferResolved {
@@ -213,6 +217,23 @@ pub enum MessageBody {
         headers: Option<HashMap<String, String>>,
         #[serde(default)]
         speed_limit_bps: Option<Option<u64>>,
+        #[serde(default)]
+        expected_checksum: Option<String>,
+    },
+    VerifyTaskChecksum {
+        task_id: String,
+        #[serde(default)]
+        expected_checksum: Option<String>,
+        #[serde(default)]
+        algorithm: Option<String>,
+    },
+    ChecksumResult {
+        task_id: String,
+        algorithm: String,
+        actual: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        expected: Option<String>,
+        status: String,
     },
     MoveTask {
         task_id: String,

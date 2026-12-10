@@ -161,7 +161,13 @@ impl DownloadManager {
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
-            let mut on_complete_action: Option<(TaskCompletionAction, PathBuf)> = None;
+            let mut completed_hook: Option<(
+                String,
+                String,
+                PathBuf,
+                TaskCompletionAction,
+                Option<String>,
+            )> = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
                     if entry.launch_id == launch_id {
@@ -181,9 +187,12 @@ impl DownloadManager {
                             }
                         }
                         if final_status == "completed" {
-                            on_complete_action = Some((
-                                entry.status.completion_action,
+                            completed_hook = Some((
+                                entry.status.filename.clone(),
+                                entry.status.category.clone(),
                                 PathBuf::from(&entry.status.output_path),
+                                entry.status.completion_action,
+                                entry.status.expected_checksum.clone(),
                             ));
                         }
                         let _ = mgr.store.update_completion(
@@ -203,8 +212,9 @@ impl DownloadManager {
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
             }
-            if let Some((action, path)) = on_complete_action {
-                mgr.run_task_completion_action(action, &path);
+            if let Some((fname, cat, path, action, expected)) = completed_hook {
+                mgr.handle_task_completed_hooks(tid.clone(), fname, cat, path, action, expected)
+                    .await;
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;
@@ -337,7 +347,13 @@ impl DownloadManager {
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
-            let mut on_complete_action: Option<(TaskCompletionAction, PathBuf)> = None;
+            let mut completed_hook: Option<(
+                String,
+                String,
+                PathBuf,
+                TaskCompletionAction,
+                Option<String>,
+            )> = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid_main) {
                     if entry.launch_id == launch_id {
@@ -353,9 +369,12 @@ impl DownloadManager {
                             entry.status.total_bytes = Some(b);
                         }
                         if status.starts_with("completed") {
-                            on_complete_action = Some((
-                                entry.status.completion_action,
+                            completed_hook = Some((
+                                entry.status.filename.clone(),
+                                entry.status.category.clone(),
                                 PathBuf::from(&entry.status.output_path),
+                                entry.status.completion_action,
+                                entry.status.expected_checksum.clone(),
                             ));
                         }
                         let _ = mgr.store.update_progress(
@@ -373,8 +392,9 @@ impl DownloadManager {
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
             }
-            if let Some((action, path)) = on_complete_action {
-                mgr.run_task_completion_action(action, &path);
+            if let Some((fname, cat, path, action, expected)) = completed_hook {
+                mgr.handle_task_completed_hooks(tid_main.clone(), fname, cat, path, action, expected)
+                    .await;
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;

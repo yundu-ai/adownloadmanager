@@ -39,7 +39,16 @@ pub struct FfmpegInfo {
 pub enum PlatformAction {
     OpenFile(PathBuf),
     RevealInFolder(PathBuf),
-    Notify { title: String, body: String },
+    Notify {
+        title: String,
+        body: String,
+    },
+    NotifyCompletion {
+        title: String,
+        body: String,
+        sound: bool,
+        target_path: Option<PathBuf>,
+    },
     SetAutostart { enabled: bool, executable: PathBuf },
     InstallNativeHost { browser: BrowserKind, manifest_path: PathBuf },
     UninstallNativeHost { browser: BrowserKind },
@@ -51,6 +60,16 @@ pub trait OsPlatform: Send + Sync {
     fn open_file(&self, path: &Path) -> Result<(), PlatformError>;
     fn reveal_in_folder(&self, path: &Path) -> Result<(), PlatformError>;
     fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError>;
+    fn notify_completion(
+        &self,
+        title: &str,
+        body: &str,
+        sound: bool,
+        target_path: Option<&Path>,
+    ) -> Result<(), PlatformError> {
+        let _ = (sound, target_path);
+        self.notify(title, body)
+    }
     fn set_autostart(&self, enabled: bool, executable: &Path) -> Result<(), PlatformError>;
     fn install_native_host(
         &self,
@@ -102,25 +121,70 @@ impl OsPlatform for RealOsPlatform {
     }
 
     fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError> {
+        self.notify_completion(title, body, true, None)
+    }
+
+    fn notify_completion(
+        &self,
+        title: &str,
+        body: &str,
+        sound: bool,
+        target_path: Option<&Path>,
+    ) -> Result<(), PlatformError> {
         #[cfg(target_os = "macos")]
         {
+            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+            let sound_clause = if sound { " sound name \"Glass\"" } else { "" };
             let script = format!(
-                "display notification \"{}\" with title \"{}\"",
-                body.replace('"', "'"),
-                title.replace('"', "'")
+                "display notification \"{}\" with title \"{}\"{}",
+                esc(body),
+                esc(title),
+                sound_clause
             );
+            let _ = target_path;
             spawn_detached("osascript", &["-e", &script])
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
-            spawn_detached("notify-send", &[title, body])
+            let _ = target_path;
+            let res = spawn_detached("notify-send", &[title, body]);
+            if sound {
+                let _ = spawn_detached("canberra-gtk-play", &["-i", "complete"]);
+            }
+            res
         }
         #[cfg(target_os = "windows")]
         {
-            let _ = (title, body);
-            Err(PlatformError::Command(
-                "Windows toast notification backend is wired in ticket 10".into(),
-            ))
+            let xml_esc = |s: &str| {
+                s.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+                    .replace('\'', "&apos;")
+            };
+            let audio_xml = if sound {
+                ""
+            } else {
+                "<audio silent=\"true\"/>"
+            };
+            let launch_attr = target_path
+                .map(|p| {
+                    let uri = format!("file:///{}", p.display().to_string().replace('\\', "/"));
+                    format!(" activationType=\"protocol\" launch=\"{}\"", xml_esc(&uri))
+                })
+                .unwrap_or_default();
+            let ps = format!(
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+                 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
+                 $xml.LoadXml('<toast{launch_attr}><visual><binding template=\"ToastText02\"><text id=\"1\">{}</text><text id=\"2\">{}</text></binding></visual>{audio_xml}</toast>'); \
+                 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('ADM').Show([Windows.UI.Notifications.ToastNotification]::new($xml));",
+                xml_esc(title),
+                xml_esc(body),
+            );
+            spawn_detached(
+                "powershell",
+                &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps],
+            )
         }
     }
 
@@ -240,6 +304,25 @@ impl OsPlatform for FakeOsPlatform {
             title: title.to_string(),
             body: body.to_string(),
         });
+        Ok(())
+    }
+
+    fn notify_completion(
+        &self,
+        title: &str,
+        body: &str,
+        sound: bool,
+        target_path: Option<&Path>,
+    ) -> Result<(), PlatformError> {
+        self.actions
+            .lock()
+            .unwrap()
+            .push(PlatformAction::NotifyCompletion {
+                title: title.to_string(),
+                body: body.to_string(),
+                sound,
+                target_path: target_path.map(Path::to_path_buf),
+            });
         Ok(())
     }
 

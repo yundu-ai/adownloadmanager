@@ -24,6 +24,10 @@ fn sample_task(id: &str, name: &str, total: u64, speed: u64, created: i64) -> Ta
         created_at: created,
         referer: None,
         description: None,
+        expected_checksum: None,
+        actual_checksum: None,
+        checksum_status: None,
+        post_process_result: None,
         segments: vec![],
     }
 }

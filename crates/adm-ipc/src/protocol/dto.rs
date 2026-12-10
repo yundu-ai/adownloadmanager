@@ -130,5 +130,13 @@ pub struct TaskStatusDto {
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
+    pub expected_checksum: Option<String>,
+    #[serde(default)]
+    pub actual_checksum: Option<String>,
+    #[serde(default)]
+    pub checksum_status: Option<String>,
+    #[serde(default)]
+    pub post_process_result: Option<String>,
+    #[serde(default)]
     pub segments: Vec<SegmentDto>,
 }

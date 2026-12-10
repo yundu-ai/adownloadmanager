@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod checksum;
 pub mod conflict;
 pub mod engine;
 pub mod error;
@@ -13,6 +14,10 @@ mod worker;
 
 pub use auth::{
     build_basic_header, parse_www_authenticate, send_with_auth, AuthChallenge, HttpAuth,
+};
+pub use checksum::{
+    compute_file_checksum, parse_expected_checksum, verify_file_checksum, ChecksumAlgorithm,
+    ChecksumVerification,
 };
 pub use conflict::{
     finalize_part_file, numbered_candidate, part_path_for, ConflictPolicy, FinalizeOutcome,

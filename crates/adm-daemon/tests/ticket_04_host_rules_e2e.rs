@@ -291,6 +291,7 @@ async fn host_connection_limit_and_post_download_over_websocket_e2e() {
             conflict_policy: None,
             method: None,
             post_body_b64: None,
+            expected_checksum: None,
         },
     )
     .await;
@@ -339,6 +340,7 @@ async fn host_connection_limit_and_post_download_over_websocket_e2e() {
             conflict_policy: None,
             method: Some("POST".into()),
             post_body_b64: Some(base64_encode(&form_body)),
+            expected_checksum: None,
         },
     )
     .await;

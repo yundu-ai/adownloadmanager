@@ -16,6 +16,7 @@ pub struct UpdateTaskPropertiesInput {
     pub description: Option<String>,
     pub headers: Option<HashMap<String, String>>,
     pub speed_limit_bps: Option<Option<u64>>,
+    pub expected_checksum: Option<String>,
 }
 
 impl DownloadManager {
@@ -107,6 +108,10 @@ impl DownloadManager {
             if let Some(desc) = req.description {
                 let trimmed = desc.trim().to_string();
                 entry.status.description = (!trimmed.is_empty()).then_some(trimmed);
+            }
+            if let Some(expected) = req.expected_checksum {
+                let trimmed = expected.trim().to_string();
+                entry.status.expected_checksum = (!trimmed.is_empty()).then_some(trimmed);
             }
             let mut control_update = None;
             if let Some(rate_opt) = req.speed_limit_bps {
@@ -284,6 +289,10 @@ pub(crate) fn entry_to_stored_task(entry: &TaskEntry) -> StoredTask {
         post_body_b64: entry.post_body_b64.clone(),
         referer: entry.status.referer.clone(),
         description: entry.status.description.clone(),
+        expected_checksum: entry.status.expected_checksum.clone(),
+        actual_checksum: entry.status.actual_checksum.clone(),
+        checksum_status: entry.status.checksum_status.clone(),
+        post_process_result: entry.status.post_process_result.clone(),
         created_at: entry.created_at,
         updated_at: unix_now(),
     }

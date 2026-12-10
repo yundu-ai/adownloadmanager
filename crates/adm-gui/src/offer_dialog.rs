@@ -17,6 +17,7 @@ struct OfferDraft {
     save_dir: String,
     queue_id: String,
     conflict_policy: ConflictPolicy,
+    expected_checksum: String,
     responded: bool,
 }
 
@@ -55,6 +56,7 @@ impl OfferDialogsState {
                     save_dir: offer.save_dir.clone(),
                     queue_id: offer.queue_id.clone(),
                     conflict_policy: offer.conflict_policy,
+                    expected_checksum: String::new(),
                     responded: false,
                 });
 
@@ -217,6 +219,13 @@ impl OfferDialogsState {
                                     );
                                 });
                             ui.end_row();
+
+                            ui.strong(s.props_expected_checksum);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut draft.expected_checksum)
+                                    .desired_width(380.0),
+                            );
+                            ui.end_row();
                         });
 
                     ui.add_space(14.0);
@@ -240,6 +249,10 @@ impl OfferDialogsState {
 
             if let Some(action) = chosen_action {
                 draft.responded = true;
+                let expected = {
+                    let t = draft.expected_checksum.trim();
+                    (!t.is_empty()).then(|| t.to_string())
+                };
                 client.send(MessageBody::RespondDownloadOffer {
                     offer_id: offer.offer_id.clone(),
                     action,
@@ -248,6 +261,7 @@ impl OfferDialogsState {
                     save_dir: Some(draft.save_dir.trim().to_string()),
                     queue_id: Some(draft.queue_id.clone()),
                     conflict_policy: Some(draft.conflict_policy),
+                    expected_checksum: expected,
                 });
             }
         }

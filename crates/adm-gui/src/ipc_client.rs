@@ -299,9 +299,9 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
                 true
             }
         }
-        MessageBody::DownloadDecision { accepted: true, .. } | MessageBody::Ack { ok: true, .. } => {
-            true
-        }
+        MessageBody::DownloadDecision { accepted: true, .. }
+        | MessageBody::Ack { ok: true, .. }
+        | MessageBody::ChecksumResult { .. } => true,
         _ => false,
     }
 }

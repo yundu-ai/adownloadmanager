@@ -300,6 +300,10 @@ mod tests {
             post_body_b64: Some("Zm9vPWJhcg==".into()),
             referer: Some("https://example.com".into()),
             description: Some("Release archive".into()),
+            expected_checksum: None,
+            actual_checksum: None,
+            checksum_status: None,
+            post_process_result: None,
             created_at: now,
             updated_at: now,
         };

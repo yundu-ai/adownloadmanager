@@ -6,7 +6,6 @@ use crate::ipc_client::DaemonClient;
 use crate::task_table::format_timestamp;
 use crate::widgets::format_bytes;
 
-#[derive(Default)]
 pub struct TaskPropertiesDialogState {
     pub open: bool,
     pub task_id: String,
@@ -15,6 +14,8 @@ pub struct TaskPropertiesDialogState {
     pub referer: String,
     pub description: String,
     pub speed_limit_kbps: String,
+    pub expected_checksum: String,
+    pub hash_algo: String,
     pub output_path: String,
     pub category: String,
     pub queue_id: String,
@@ -22,6 +23,35 @@ pub struct TaskPropertiesDialogState {
     pub created_at: i64,
     pub downloaded_bytes: u64,
     pub total_bytes: Option<u64>,
+    pub actual_checksum: Option<String>,
+    pub checksum_status: Option<String>,
+    pub post_process_result: Option<String>,
+}
+
+impl Default for TaskPropertiesDialogState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            task_id: String::new(),
+            url: String::new(),
+            filename: String::new(),
+            referer: String::new(),
+            description: String::new(),
+            speed_limit_kbps: "0".into(),
+            expected_checksum: String::new(),
+            hash_algo: "sha256".into(),
+            output_path: String::new(),
+            category: String::new(),
+            queue_id: String::new(),
+            status: String::new(),
+            created_at: 0,
+            downloaded_bytes: 0,
+            total_bytes: None,
+            actual_checksum: None,
+            checksum_status: None,
+            post_process_result: None,
+        }
+    }
 }
 
 impl TaskPropertiesDialogState {
@@ -36,6 +66,7 @@ impl TaskPropertiesDialogState {
             .speed_limit_bps
             .map(|b| (b / 1024).to_string())
             .unwrap_or_else(|| "0".into());
+        self.expected_checksum = task.expected_checksum.clone().unwrap_or_default();
         self.output_path = task.output_path.clone();
         self.category = task.category.clone();
         self.queue_id = task.queue_id.clone();
@@ -43,12 +74,32 @@ impl TaskPropertiesDialogState {
         self.created_at = task.created_at;
         self.downloaded_bytes = task.downloaded_bytes;
         self.total_bytes = task.total_bytes;
+        self.actual_checksum = task.actual_checksum.clone();
+        self.checksum_status = task.checksum_status.clone();
+        self.post_process_result = task.post_process_result.clone();
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, lang: Language, client: &DaemonClient) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        lang: Language,
+        tasks: &[TaskStatusDto],
+        client: &DaemonClient,
+    ) {
         if !self.open {
             return;
         }
+        // Keep read-only fields live-updated while open (e.g. after clicking Verify Hash).
+        if let Some(live) = tasks.iter().find(|t| t.task_id == self.task_id) {
+            self.output_path = live.output_path.clone();
+            self.status = live.status.clone();
+            self.downloaded_bytes = live.downloaded_bytes;
+            self.total_bytes = live.total_bytes;
+            self.actual_checksum = live.actual_checksum.clone();
+            self.checksum_status = live.checksum_status.clone();
+            self.post_process_result = live.post_process_result.clone();
+        }
+
         let s = tr(lang);
         let mut keep_open = true;
 
@@ -56,27 +107,27 @@ impl TaskPropertiesDialogState {
             .open(&mut keep_open)
             .collapsible(false)
             .resizable(false)
-            .default_width(520.0)
+            .default_width(560.0)
             .show(ctx, |ui| {
                 egui::Grid::new("task_props_grid")
                     .num_columns(2)
                     .spacing([10.0, 6.0])
                     .show(ui, |ui| {
                         ui.strong(s.field_url);
-                        ui.add(egui::TextEdit::singleline(&mut self.url).desired_width(370.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.url).desired_width(380.0));
                         ui.end_row();
 
                         ui.strong(s.offer_filename_label);
-                        ui.add(egui::TextEdit::singleline(&mut self.filename).desired_width(370.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.filename).desired_width(380.0));
                         ui.end_row();
 
                         ui.strong(s.field_referer_opt);
-                        ui.add(egui::TextEdit::singleline(&mut self.referer).desired_width(370.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.referer).desired_width(380.0));
                         ui.end_row();
 
                         ui.strong(s.props_description);
                         ui.add(
-                            egui::TextEdit::singleline(&mut self.description).desired_width(370.0),
+                            egui::TextEdit::singleline(&mut self.description).desired_width(380.0),
                         );
                         ui.end_row();
 
@@ -86,6 +137,80 @@ impl TaskPropertiesDialogState {
                                 .desired_width(100.0),
                         );
                         ui.end_row();
+
+                        ui.strong(s.props_expected_checksum);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.expected_checksum)
+                                .desired_width(380.0),
+                        );
+                        ui.end_row();
+
+                        ui.strong(s.props_actual_checksum);
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("props_hash_algo")
+                                .width(78.0)
+                                .selected_text(self.hash_algo.to_ascii_uppercase())
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.hash_algo, "md5".into(), "MD5");
+                                    ui.selectable_value(
+                                        &mut self.hash_algo,
+                                        "sha1".into(),
+                                        "SHA-1",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.hash_algo,
+                                        "sha256".into(),
+                                        "SHA-256",
+                                    );
+                                });
+                            if ui.small_button(s.btn_verify_checksum).clicked() {
+                                let exp = {
+                                    let t = self.expected_checksum.trim();
+                                    (!t.is_empty()).then(|| t.to_string())
+                                };
+                                client.send(MessageBody::VerifyTaskChecksum {
+                                    task_id: self.task_id.clone(),
+                                    expected_checksum: exp,
+                                    algorithm: Some(self.hash_algo.clone()),
+                                });
+                            }
+                        });
+                        ui.end_row();
+
+                        if let Some(actual) = &self.actual_checksum {
+                            ui.strong(s.props_checksum_status);
+                            ui.vertical(|ui| {
+                                if let Some(st) = &self.checksum_status {
+                                    let (label, color) = match st.as_str() {
+                                        "verified" => (
+                                            s.checksum_verified,
+                                            egui::Color32::from_rgb(74, 222, 128),
+                                        ),
+                                        "mismatch" => (
+                                            s.checksum_mismatch,
+                                            egui::Color32::from_rgb(248, 113, 113),
+                                        ),
+                                        "computed" => (
+                                            s.checksum_computed,
+                                            egui::Color32::from_rgb(125, 211, 252),
+                                        ),
+                                        other => (other, egui::Color32::from_rgb(250, 204, 21)),
+                                    };
+                                    ui.colored_label(color, label);
+                                }
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(actual).small().monospace())
+                                        .wrap(),
+                                );
+                            });
+                            ui.end_row();
+                        }
+
+                        if let Some(pp) = &self.post_process_result {
+                            ui.strong(s.props_post_process_result);
+                            ui.label(pp);
+                            ui.end_row();
+                        }
 
                         ui.strong(s.save_path_label);
                         ui.label(&self.output_path);
@@ -102,7 +227,11 @@ impl TaskPropertiesDialogState {
                         ui.strong(s.col_size);
                         let size_text = match self.total_bytes {
                             Some(tot) => {
-                                format!("{} / {}", format_bytes(self.downloaded_bytes), format_bytes(tot))
+                                format!(
+                                    "{} / {}",
+                                    format_bytes(self.downloaded_bytes),
+                                    format_bytes(tot)
+                                )
                             }
                             None => format_bytes(self.downloaded_bytes),
                         };
@@ -136,6 +265,7 @@ impl TaskPropertiesDialogState {
                             description: Some(self.description.trim().to_string()),
                             headers: None,
                             speed_limit_bps: Some(speed_limit),
+                            expected_checksum: Some(self.expected_checksum.trim().to_string()),
                         });
                         self.open = false;
                     }

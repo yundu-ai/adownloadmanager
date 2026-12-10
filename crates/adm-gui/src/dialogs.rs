@@ -13,6 +13,7 @@ pub struct AddDialogsState {
     pub new_referer: String,
     pub new_connections: usize,
     pub new_limit_kbps: String,
+    pub new_expected_checksum: String,
     pub show_add_media: bool,
     pub new_media_url: String,
     pub new_media_filename: String,
@@ -29,6 +30,7 @@ impl AddDialogsState {
             new_referer: String::new(),
             new_connections: default_connections,
             new_limit_kbps: "0".into(),
+            new_expected_checksum: String::new(),
             show_add_media: false,
             new_media_url: String::new(),
             new_media_filename: String::new(),
@@ -64,6 +66,11 @@ impl AddDialogsState {
                                 .desired_width(80.0),
                         );
                     });
+                    ui.label(s.props_expected_checksum);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_expected_checksum)
+                            .desired_width(430.0),
+                    );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button(s.btn_start_download).clicked()
@@ -87,6 +94,10 @@ impl AddDialogsState {
                                 .ok()
                                 .filter(|&k| k > 0)
                                 .map(|k| k * 1024);
+                            let expected = {
+                                let t = self.new_expected_checksum.trim();
+                                (!t.is_empty()).then(|| t.to_string())
+                            };
                             client.send(MessageBody::DownloadFile {
                                 url,
                                 filename: Some(fname),
@@ -96,10 +107,12 @@ impl AddDialogsState {
                                 conflict_policy: None,
                                 method: None,
                                 post_body_b64: None,
+                                expected_checksum: expected,
                             });
                             self.new_url.clear();
                             self.new_filename.clear();
                             self.new_referer.clear();
+                            self.new_expected_checksum.clear();
                             self.show_add_url = false;
                         }
                         if ui.button(s.btn_cancel).clicked() {

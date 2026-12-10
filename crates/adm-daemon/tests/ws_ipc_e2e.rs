@@ -262,6 +262,7 @@ async fn end_to_end_download_settings_and_lifecycle_over_websocket_ipc() {
             conflict_policy: None,
             method: None,
             post_body_b64: None,
+            expected_checksum: None,
         },
     )
     .await;

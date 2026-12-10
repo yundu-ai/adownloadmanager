@@ -93,6 +93,7 @@ async fn submit_file(
             conflict_policy,
             method: None,
             post_body_b64: None,
+            expected_checksum: None,
         },
     )
     .await;
@@ -294,6 +295,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
             save_dir: None,
             queue_id: None,
             conflict_policy: None,
+            expected_checksum: None,
         },
     )
     .await;
