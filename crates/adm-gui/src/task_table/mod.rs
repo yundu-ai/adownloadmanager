@@ -303,6 +303,21 @@ impl TaskTableState {
             action = Some(TableAction::OpenProperties(t.clone()));
             ui.close_menu();
         }
+        if !t.status.starts_with("completed") {
+            if t.awaiting_address_refresh {
+                if ui.button(s.ctx_cancel_refresh).clicked() {
+                    client.send(MessageBody::CancelAddressRefresh {
+                        task_id: t.task_id.clone(),
+                    });
+                    ui.close_menu();
+                }
+            } else if ui.button(s.ctx_refresh_address).clicked() {
+                client.send(MessageBody::BeginAddressRefresh {
+                    task_id: t.task_id.clone(),
+                });
+                ui.close_menu();
+            }
+        }
         if ui.button(s.ctx_redownload).clicked() {
             for id in &batch_ids {
                 client.send(MessageBody::RedownloadTask {

@@ -52,6 +52,8 @@ pub(super) static ZH_CN: Strings = Strings {
     ctx_progress_window: "独立进度窗口",
     ctx_copy_url: "复制链接",
     ctx_properties: "查看 / 编辑属性...",
+    ctx_refresh_address: "刷新下载地址 (Address Refresh)",
+    ctx_cancel_refresh: "取消等待地址刷新",
     ctx_redownload: "重新下载",
     ctx_move_category: "移动到分类",
     ctx_move_queue: "移动到队列",

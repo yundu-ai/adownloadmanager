@@ -279,6 +279,7 @@ impl DownloadManager {
                 actual_checksum: None,
                 checksum_status: None,
                 post_process_result: None,
+                awaiting_address_refresh: false,
                 segments: vec![],
             };
             tasks_guard.insert(

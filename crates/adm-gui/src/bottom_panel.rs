@@ -56,6 +56,19 @@ pub fn show_bottom_panel(
                         }
                     });
                 }
+                if task.awaiting_address_refresh {
+                    ui.horizontal(|ui| {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(56, 189, 248),
+                            s.ctx_refresh_address,
+                        );
+                        if ui.small_button(s.ctx_cancel_refresh).clicked() {
+                            client.send(MessageBody::CancelAddressRefresh {
+                                task_id: task.task_id.clone(),
+                            });
+                        }
+                    });
+                }
                 if task.status.starts_with("failed:") {
                     ui.colored_label(
                         egui::Color32::from_rgb(248, 113, 113),

@@ -91,6 +91,8 @@ pub struct Strings {
     pub ctx_progress_window: &'static str,
     pub ctx_copy_url: &'static str,
     pub ctx_properties: &'static str,
+    pub ctx_refresh_address: &'static str,
+    pub ctx_cancel_refresh: &'static str,
     pub ctx_redownload: &'static str,
     pub ctx_move_category: &'static str,
     pub ctx_move_queue: &'static str,

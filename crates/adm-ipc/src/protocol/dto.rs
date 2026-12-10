@@ -138,6 +138,8 @@ pub struct TaskStatusDto {
     #[serde(default)]
     pub post_process_result: Option<String>,
     #[serde(default)]
+    pub awaiting_address_refresh: bool,
+    #[serde(default)]
     pub segments: Vec<SegmentDto>,
 }
 

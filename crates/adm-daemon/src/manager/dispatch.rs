@@ -7,6 +7,7 @@ use adm_store::AppSettings;
 use tracing::info;
 
 use super::offers::{OfferInput, OfferResponseInput};
+use super::refresh::RefreshCompletionInput;
 use super::task_ops::UpdateTaskPropertiesInput;
 use super::{infer_name_from_url, DownloadManager};
 
@@ -309,6 +310,59 @@ impl DownloadManager {
                     }),
                 }
             }
+            MessageBody::BeginAddressRefresh { task_id } => {
+                match self.begin_address_refresh(&task_id).await {
+                    Ok(()) => MessageBody::Ack {
+                        ok: true,
+                        message: Some("address refresh started".into()),
+                    },
+                    Err(message) => MessageBody::Error {
+                        code: "address_refresh_failed".into(),
+                        message,
+                    },
+                }
+            }
+            MessageBody::CancelAddressRefresh { task_id } => {
+                let ok = self.cancel_address_refresh(&task_id).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "address refresh cancelled".into()
+                    } else {
+                        "no active refresh for task".into()
+                    }),
+                }
+            }
+            MessageBody::CompleteAddressRefresh {
+                task_id,
+                new_url,
+                headers,
+                referer,
+                cookies,
+                user_agent,
+            } => match self
+                .complete_address_refresh(RefreshCompletionInput {
+                    task_id,
+                    new_url,
+                    headers,
+                    referer,
+                    cookies,
+                    user_agent,
+                })
+                .await
+            {
+                Ok(tid) => MessageBody::DownloadDecision {
+                    accepted: true,
+                    task_id: Some(tid),
+                    reason: Some("address refreshed".into()),
+                    offer_id: None,
+                    pending_confirmation: false,
+                },
+                Err(message) => MessageBody::Error {
+                    code: "address_refresh_failed".into(),
+                    message,
+                },
+            },
             MessageBody::OpenTaskFile { task_id } => match self.open_task_file(&task_id).await {
                 Ok(()) => MessageBody::Ack {
                     ok: true,

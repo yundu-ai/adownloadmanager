@@ -232,6 +232,38 @@ pub enum MessageBody {
     RedownloadTask {
         task_id: String,
     },
+    /// Initiate Address Refresh for an expired/failed unfinished task: notifies extensions to open
+    /// the original Referer page and capture the refreshed URL/headers back into `task_id`.
+    BeginAddressRefresh {
+        task_id: String,
+    },
+    CancelAddressRefresh {
+        task_id: String,
+    },
+    /// Sent by a browser extension (or manual client) to supply refreshed URL/headers for `task_id`.
+    CompleteAddressRefresh {
+        task_id: String,
+        new_url: String,
+        #[serde(default)]
+        headers: HashMap<String, String>,
+        #[serde(default)]
+        referer: Option<String>,
+        #[serde(default)]
+        cookies: Option<String>,
+        #[serde(default)]
+        user_agent: Option<String>,
+    },
+    AddressRefreshStarted {
+        task_id: String,
+        #[serde(default)]
+        referer: Option<String>,
+        filename: String,
+        task_kind: String,
+    },
+    AddressRefreshEnded {
+        task_id: String,
+        completed: bool,
+    },
     OpenTaskFile {
         task_id: String,
     },

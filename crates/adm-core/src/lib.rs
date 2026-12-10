@@ -35,4 +35,7 @@ pub use probe::{probe_request, probe_url, ProbeInfo, ProbeOutcome};
 pub use proxy::{apply_proxy, normalize_proxy_url, resolve_proxy, ProxyConfig, ResolvedProxy};
 pub use rate_limiter::{TokenBucketLimiter, TwoTierLimiter};
 pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};
-pub use storage::{checkpoint_path_for, load_checkpoint, DownloadCheckpoint, RandomAccessFile};
+pub use storage::{
+    checkpoint_path_for, load_checkpoint, save_checkpoint_atomic, DownloadCheckpoint,
+    RandomAccessFile,
+};

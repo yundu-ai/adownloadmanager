@@ -53,6 +53,8 @@ pub(super) static EN: Strings = Strings {
     ctx_progress_window: "Progress Window",
     ctx_copy_url: "Copy URL",
     ctx_properties: "Properties...",
+    ctx_refresh_address: "Refresh Download Address",
+    ctx_cancel_refresh: "Cancel Address Refresh",
     ctx_redownload: "Redownload",
     ctx_move_category: "Move to Category",
     ctx_move_queue: "Move to Queue",

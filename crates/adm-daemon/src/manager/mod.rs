@@ -6,6 +6,7 @@ mod lifecycle;
 mod offers;
 pub mod post_process;
 mod queue;
+mod refresh;
 mod spawn;
 mod spawn_media;
 mod task_ops;
@@ -62,6 +63,7 @@ pub struct DownloadManager {
     pub(crate) queues: Arc<RwLock<HashMap<String, QueueDto>>>,
     pub(crate) tasks: Arc<RwLock<HashMap<String, TaskEntry>>>,
     pub(crate) pending_offers: Arc<RwLock<HashMap<String, offers::PendingOffer>>>,
+    pub(crate) active_refresh: Arc<RwLock<Option<refresh::AddressRefreshSession>>>,
     gui_clients: Arc<AtomicUsize>,
     ws_listening: Arc<AtomicBool>,
     pub(crate) events_tx: broadcast::Sender<Envelope>,
@@ -174,6 +176,7 @@ impl DownloadManager {
                     actual_checksum: r.actual_checksum.clone(),
                     checksum_status: r.checksum_status.clone(),
                     post_process_result: r.post_process_result.clone(),
+                    awaiting_address_refresh: false,
                     segments: vec![],
                 };
                 initial.insert(
@@ -214,6 +217,7 @@ impl DownloadManager {
             queues: Arc::new(RwLock::new(initial_queues)),
             tasks: Arc::new(RwLock::new(initial)),
             pending_offers: Arc::new(RwLock::new(HashMap::new())),
+            active_refresh: Arc::new(RwLock::new(None)),
             gui_clients: Arc::new(AtomicUsize::new(0)),
             ws_listening: Arc::new(AtomicBool::new(false)),
             events_tx,

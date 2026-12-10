@@ -15,6 +15,7 @@ class AdmBridge {
     this.siteRules = [];
     this.mediaAutoBestQuality = false;
     this.altSuppressed = false;
+    this.refreshSession = null; // { taskId, taskKind, referer, timer }
     this.pausedDownloads = new Map(); // downloadId -> { item }
     this.offerManager = new PendingOfferManager((offerId) => {
       this.request({
@@ -233,7 +234,38 @@ class AdmBridge {
     if (env.type === "config_updated") {
       AdmRules.applyConfigUpdate(this, env);
       this.broadcastSiteRulesToTabs();
+      return;
     }
+    if (env.type === "address_refresh_started") {
+      this.startRefreshSession(env);
+      return;
+    }
+    if (env.type === "address_refresh_ended") {
+      this.clearRefreshSession();
+    }
+  }
+
+  startRefreshSession(env) {
+    this.clearRefreshSession();
+    const timer = setTimeout(() => this.clearRefreshSession(), 5 * 60 * 1000);
+    this.refreshSession = {
+      taskId: env.task_id,
+      taskKind: env.task_kind || "file",
+      referer: env.referer || null,
+      timer,
+    };
+    if (env.referer && /^https?:\/\//i.test(env.referer)) {
+      try {
+        chrome.tabs.create({ url: env.referer });
+      } catch {}
+    }
+  }
+
+  clearRefreshSession() {
+    if (this.refreshSession?.timer) {
+      clearTimeout(this.refreshSession.timer);
+    }
+    this.refreshSession = null;
   }
 
   broadcastSiteRulesToTabs() {
@@ -273,11 +305,14 @@ class AdmBridge {
     let host = "";
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
 
+    const inRefreshMode =
+      this.refreshSession && this.refreshSession.taskKind !== "media";
     const shouldCapture =
       this.mode !== "disconnected" &&
       !this.altSuppressed &&
-      !AdmRules.isExcludedDomain(host, this.excludedDomains) &&
-      this.captureExtensions.has(ext);
+      (inRefreshMode ||
+        (!AdmRules.isExcludedDomain(host, this.excludedDomains) &&
+          this.captureExtensions.has(ext)));
 
     if (!shouldCapture) {
       suggest();
@@ -288,6 +323,27 @@ class AdmBridge {
     (async () => {
       try {
         const cookies = await this.collectCookies(url);
+        if (inRefreshMode && this.refreshSession) {
+          const taskId = this.refreshSession.taskId;
+          const decision = await this.request(
+            {
+              type: "complete_address_refresh",
+              task_id: taskId,
+              new_url: url,
+              referer: item.referrer || null,
+              cookies,
+              user_agent: navigator.userAgent,
+              headers: {},
+            },
+            5000
+          );
+          if (decision.type === "download_decision" && decision.accepted) {
+            this.clearRefreshSession();
+            chrome.downloads.cancel(item.id, () => void chrome.runtime.lastError);
+            chrome.downloads.erase({ id: item.id }, () => void chrome.runtime.lastError);
+            return;
+          }
+        }
         const postEntry = this.postCache.consume(item.url, item.finalUrl);
         const extraHeaders = {};
         if (postEntry?.contentType) {
@@ -377,6 +433,28 @@ class AdmBridge {
     chrome.tabs
       .sendMessage(tabId, { kind: "tab_media_detected", entry })
       .catch(() => {});
+
+    // If waiting for a refreshed Media Stream address, route directly back to the original task.
+    if (
+      this.mode !== "disconnected" &&
+      this.refreshSession &&
+      this.refreshSession.taskKind === "media" &&
+      (entry.mediaKind === "hls" || entry.mediaKind === "dash")
+    ) {
+      const taskId = this.refreshSession.taskId;
+      const cookies = await this.collectCookies(entry.mediaUrl);
+      this.clearRefreshSession();
+      this.request({
+        type: "complete_address_refresh",
+        task_id: taskId,
+        new_url: entry.mediaUrl,
+        referer: entry.pageUrl || null,
+        cookies,
+        user_agent: navigator.userAgent,
+        headers: {},
+      }).catch(() => {});
+      return;
+    }
 
     if (this.mode !== "disconnected") {
       this.request({

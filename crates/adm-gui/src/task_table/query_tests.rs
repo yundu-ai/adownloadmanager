@@ -28,6 +28,7 @@ fn sample_task(id: &str, name: &str, total: u64, speed: u64, created: i64) -> Ta
         actual_checksum: None,
         checksum_status: None,
         post_process_result: None,
+        awaiting_address_refresh: false,
         segments: vec![],
     }
 }

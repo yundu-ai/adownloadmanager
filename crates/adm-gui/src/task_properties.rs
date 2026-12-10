@@ -26,6 +26,7 @@ pub struct TaskPropertiesDialogState {
     pub actual_checksum: Option<String>,
     pub checksum_status: Option<String>,
     pub post_process_result: Option<String>,
+    pub awaiting_address_refresh: bool,
 }
 
 impl Default for TaskPropertiesDialogState {
@@ -50,6 +51,7 @@ impl Default for TaskPropertiesDialogState {
             actual_checksum: None,
             checksum_status: None,
             post_process_result: None,
+            awaiting_address_refresh: false,
         }
     }
 }
@@ -77,6 +79,7 @@ impl TaskPropertiesDialogState {
         self.actual_checksum = task.actual_checksum.clone();
         self.checksum_status = task.checksum_status.clone();
         self.post_process_result = task.post_process_result.clone();
+        self.awaiting_address_refresh = task.awaiting_address_refresh;
     }
 
     pub fn show(
@@ -98,6 +101,7 @@ impl TaskPropertiesDialogState {
             self.actual_checksum = live.actual_checksum.clone();
             self.checksum_status = live.checksum_status.clone();
             self.post_process_result = live.post_process_result.clone();
+            self.awaiting_address_refresh = live.awaiting_address_refresh;
         }
 
         let s = tr(lang);
@@ -245,30 +249,45 @@ impl TaskPropertiesDialogState {
 
                 ui.add_space(10.0);
                 ui.separator();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(s.btn_cancel).clicked() {
-                        self.open = false;
+                ui.horizontal(|ui| {
+                    if !self.status.starts_with("completed") {
+                        if self.awaiting_address_refresh {
+                            if ui.button(s.ctx_cancel_refresh).clicked() {
+                                client.send(MessageBody::CancelAddressRefresh {
+                                    task_id: self.task_id.clone(),
+                                });
+                            }
+                        } else if ui.button(s.ctx_refresh_address).clicked() {
+                            client.send(MessageBody::BeginAddressRefresh {
+                                task_id: self.task_id.clone(),
+                            });
+                        }
                     }
-                    if ui.button(s.btn_ok).clicked() {
-                        let speed_limit = self
-                            .speed_limit_kbps
-                            .trim()
-                            .parse::<u64>()
-                            .ok()
-                            .filter(|&k| k > 0)
-                            .map(|k| k * 1024);
-                        client.send(MessageBody::UpdateTaskProperties {
-                            task_id: self.task_id.clone(),
-                            url: Some(self.url.trim().to_string()),
-                            filename: Some(self.filename.trim().to_string()),
-                            referer: Some(self.referer.trim().to_string()),
-                            description: Some(self.description.trim().to_string()),
-                            headers: None,
-                            speed_limit_bps: Some(speed_limit),
-                            expected_checksum: Some(self.expected_checksum.trim().to_string()),
-                        });
-                        self.open = false;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(s.btn_cancel).clicked() {
+                            self.open = false;
+                        }
+                        if ui.button(s.btn_ok).clicked() {
+                            let speed_limit = self
+                                .speed_limit_kbps
+                                .trim()
+                                .parse::<u64>()
+                                .ok()
+                                .filter(|&k| k > 0)
+                                .map(|k| k * 1024);
+                            client.send(MessageBody::UpdateTaskProperties {
+                                task_id: self.task_id.clone(),
+                                url: Some(self.url.trim().to_string()),
+                                filename: Some(self.filename.trim().to_string()),
+                                referer: Some(self.referer.trim().to_string()),
+                                description: Some(self.description.trim().to_string()),
+                                headers: None,
+                                speed_limit_bps: Some(speed_limit),
+                                expected_checksum: Some(self.expected_checksum.trim().to_string()),
+                            });
+                            self.open = false;
+                        }
+                    });
                 });
             });
 

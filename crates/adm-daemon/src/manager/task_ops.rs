@@ -72,6 +72,10 @@ impl DownloadManager {
                 .ok_or_else(|| format!("task '{}' not found", req.task_id))?;
 
             if let Some(url) = req.url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+                if url != entry.status.url && entry.status.task_kind != "media" {
+                    let p = PathBuf::from(&entry.status.output_path);
+                    super::refresh::relax_checkpoint_validators_for_refresh(&p, &url);
+                }
                 entry.status.url = url;
             }
             if let Some(raw_name) = req
