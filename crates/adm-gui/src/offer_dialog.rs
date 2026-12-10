@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use crate::i18n::{tr, translate_category, Language};
 use crate::ipc_client::DaemonClient;
+use crate::picker::pick_folder;
 use crate::widgets::format_bytes;
 
 struct OfferDraft {
@@ -139,10 +140,17 @@ impl OfferDialogsState {
                             ui.end_row();
 
                             ui.strong(s.save_path_label);
-                            ui.add(
-                                egui::TextEdit::singleline(&mut draft.save_dir)
-                                    .desired_width(380.0),
-                            );
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.save_dir)
+                                        .desired_width(305.0),
+                                );
+                                if ui.button(s.btn_browse).clicked() {
+                                    if let Some(picked) = pick_folder(&draft.save_dir) {
+                                        draft.save_dir = picked;
+                                    }
+                                }
+                            });
                             ui.end_row();
 
                             ui.strong(s.queues_heading);

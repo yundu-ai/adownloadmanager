@@ -7,6 +7,7 @@ use adm_store::AppSettings;
 use tracing::info;
 
 use super::offers::{OfferInput, OfferResponseInput};
+use super::task_ops::UpdateTaskPropertiesInput;
 use super::{infer_name_from_url, DownloadManager};
 
 pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
@@ -253,6 +254,82 @@ impl DownloadManager {
                     }),
                 }
             }
+            MessageBody::RedownloadTask { task_id } => {
+                let ok = self.redownload_task(&task_id).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "redownload started".into()
+                    } else {
+                        "task not found".into()
+                    }),
+                }
+            }
+            MessageBody::OpenTaskFile { task_id } => match self.open_task_file(&task_id).await {
+                Ok(()) => MessageBody::Ack {
+                    ok: true,
+                    message: Some("opened file".into()),
+                },
+                Err(message) => MessageBody::Error {
+                    code: "open_file_failed".into(),
+                    message,
+                },
+            },
+            MessageBody::RevealTaskInFolder { task_id } => {
+                match self.reveal_task_in_folder(&task_id).await {
+                    Ok(()) => MessageBody::Ack {
+                        ok: true,
+                        message: Some("revealed in folder".into()),
+                    },
+                    Err(message) => MessageBody::Error {
+                        code: "reveal_folder_failed".into(),
+                        message,
+                    },
+                }
+            }
+            MessageBody::UpdateTaskProperties {
+                task_id,
+                url,
+                filename,
+                referer,
+                description,
+                headers,
+                speed_limit_bps,
+            } => match self
+                .update_task_properties(UpdateTaskPropertiesInput {
+                    task_id,
+                    url,
+                    filename,
+                    referer,
+                    description,
+                    headers,
+                    speed_limit_bps,
+                })
+                .await
+            {
+                Ok(()) => MessageBody::Ack {
+                    ok: true,
+                    message: Some("task properties updated".into()),
+                },
+                Err(message) => MessageBody::Error {
+                    code: "update_task_properties_failed".into(),
+                    message,
+                },
+            },
+            MessageBody::MoveTask {
+                task_id,
+                category,
+                queue_id,
+            } => match self.move_task(&task_id, category, queue_id).await {
+                Ok(()) => MessageBody::Ack {
+                    ok: true,
+                    message: Some("task moved".into()),
+                },
+                Err(message) => MessageBody::Error {
+                    code: "move_task_failed".into(),
+                    message,
+                },
+            },
             MessageBody::DeleteTask {
                 task_id,
                 delete_file,

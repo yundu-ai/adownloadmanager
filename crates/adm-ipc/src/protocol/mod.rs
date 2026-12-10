@@ -1,18 +1,19 @@
+pub mod dto;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::settings::{AppSettings, ConflictPolicy};
+pub use dto::{
+    default_queue_id, CategoryRule, DownloadOfferDto, OfferAction, QueueDto,
+    RemuxBackendPreference, SegmentDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    MAIN_QUEUE_ID,
+};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_WS_PORT: u16 = 17890;
 pub const NATIVE_HOST_NAME: &str = "com.adm.downloader";
 pub const WINDOWS_PIPE_NAME: &str = adm_platform::paths::WINDOWS_PIPE_NAME;
-pub const MAIN_QUEUE_ID: &str = "main";
-pub const DEFAULT_MAIN_QUEUE_MAX_CONCURRENT: usize = 4;
-
-pub fn default_queue_id() -> String {
-    MAIN_QUEUE_ID.to_string()
-}
 
 /// Canonical message envelope shared across BOTH channels:
 /// 1. Primary low-latency channel: Local WebSocket (`ws://127.0.0.1:17890`)
@@ -26,63 +27,6 @@ pub struct Envelope {
     pub reply_to: Option<u64>,
     #[serde(flatten)]
     pub body: MessageBody,
-}
-
-/// Persistent download category rule mapping file extensions to a save directory.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CategoryRule {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub extensions: Vec<String>,
-    #[serde(default)]
-    pub save_dir: String,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RemuxBackendPreference {
-    #[default]
-    Auto,
-    Native,
-    Ffmpeg,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OfferAction {
-    StartNow,
-    DownloadLater,
-    Reject,
-}
-
-/// Pending Download Offer pushed to desktop clients for pre-download confirmation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DownloadOfferDto {
-    pub offer_id: String,
-    #[serde(default)]
-    pub browser_download_id: Option<i64>,
-    pub url: String,
-    pub filename: String,
-    #[serde(default)]
-    pub mime: Option<String>,
-    #[serde(default)]
-    pub file_size: Option<u64>,
-    #[serde(default)]
-    pub supports_range: Option<bool>,
-    pub category: String,
-    pub save_dir: String,
-    #[serde(default = "default_queue_id")]
-    pub queue_id: String,
-    #[serde(default)]
-    pub conflict_policy: ConflictPolicy,
-    #[serde(default)]
-    pub referer: Option<String>,
-    #[serde(default)]
-    pub method: String,
-    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -246,6 +190,37 @@ pub enum MessageBody {
     ResumeTask {
         task_id: String,
     },
+    RedownloadTask {
+        task_id: String,
+    },
+    OpenTaskFile {
+        task_id: String,
+    },
+    RevealTaskInFolder {
+        task_id: String,
+    },
+    UpdateTaskProperties {
+        task_id: String,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        filename: Option<String>,
+        #[serde(default)]
+        referer: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        headers: Option<HashMap<String, String>>,
+        #[serde(default)]
+        speed_limit_bps: Option<Option<u64>>,
+    },
+    MoveTask {
+        task_id: String,
+        #[serde(default)]
+        category: Option<String>,
+        #[serde(default)]
+        queue_id: Option<String>,
+    },
     DeleteTask {
         task_id: String,
         #[serde(default)]
@@ -318,50 +293,6 @@ pub enum MessageBody {
         code: String,
         message: String,
     },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SegmentDto {
-    pub id: u64,
-    pub start: u64,
-    pub current: u64,
-    pub end: u64,
-    pub state: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QueueDto {
-    #[serde(default = "default_queue_id")]
-    pub queue_id: String,
-    pub name: String,
-    pub max_concurrent: usize,
-    pub running: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TaskStatusDto {
-    pub task_id: String,
-    pub url: String,
-    pub filename: String,
-    pub output_path: String,
-    #[serde(default)]
-    pub category: String,
-    #[serde(default = "default_queue_id")]
-    pub queue_id: String,
-    #[serde(default)]
-    pub queue_order: i64,
-    #[serde(default)]
-    pub task_kind: String,
-    pub downloaded_bytes: u64,
-    pub total_bytes: Option<u64>,
-    pub speed_bps: u64,
-    pub active_workers: usize,
-    pub total_splits: u64,
-    pub status: String,
-    #[serde(default)]
-    pub speed_limit_bps: Option<u64>,
-    #[serde(default)]
-    pub segments: Vec<SegmentDto>,
 }
 
 impl Envelope {

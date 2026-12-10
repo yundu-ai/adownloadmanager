@@ -81,6 +81,13 @@ pub struct AppSettings {
     /// When true, browser-captured Download Offers skip the confirmation dialog and start immediately.
     #[serde(default)]
     pub silent_download_mode: bool,
+    /// When true, closing the main window hides it to the system tray instead of exiting the GUI.
+    #[serde(default = "default_close_to_tray")]
+    pub close_to_tray: bool,
+}
+
+fn default_close_to_tray() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -104,6 +111,7 @@ impl Default for AppSettings {
             proxy_password: String::new(),
             conflict_policy: ConflictPolicy::default(),
             silent_download_mode: false,
+            close_to_tray: true,
         }
     }
 }
@@ -136,6 +144,7 @@ impl fmt::Debug for AppSettings {
             )
             .field("conflict_policy", &self.conflict_policy)
             .field("silent_download_mode", &self.silent_download_mode)
+            .field("close_to_tray", &self.close_to_tray)
             .finish()
     }
 }

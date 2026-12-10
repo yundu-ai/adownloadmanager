@@ -209,6 +209,10 @@ impl DownloadManager {
                 )
             });
 
+            let referer_val = headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
+                .map(|(_, v)| v.clone());
             let stored = StoredTask {
                 task_id: task_id.clone(),
                 url: url.clone(),
@@ -227,6 +231,8 @@ impl DownloadManager {
                 headers: headers.clone(),
                 method: normalized_method.clone(),
                 post_body_b64: post_body_b64.clone(),
+                referer: referer_val.clone(),
+                description: None,
                 created_at: now,
                 updated_at: now,
             };
@@ -250,6 +256,9 @@ impl DownloadManager {
                 total_splits: 0,
                 status: initial_status.into(),
                 speed_limit_bps,
+                created_at: now,
+                referer: referer_val,
+                description: None,
                 segments: vec![],
             };
             tasks_guard.insert(
@@ -396,6 +405,10 @@ impl DownloadManager {
                 )
             });
 
+            let referer_val = headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
+                .map(|(_, v)| v.clone());
             let stored = StoredTask {
                 task_id: task_id.clone(),
                 url: manifest_url.clone(),
@@ -414,6 +427,8 @@ impl DownloadManager {
                 headers: headers.clone(),
                 method: "GET".into(),
                 post_body_b64: None,
+                referer: referer_val.clone(),
+                description: None,
                 created_at: now,
                 updated_at: now,
             };
@@ -435,6 +450,9 @@ impl DownloadManager {
                 total_splits: 0,
                 status: dto_status.into(),
                 speed_limit_bps,
+                created_at: now,
+                referer: referer_val,
+                description: None,
                 segments: vec![],
             };
             tasks_guard.insert(

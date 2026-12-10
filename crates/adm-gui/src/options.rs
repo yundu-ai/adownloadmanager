@@ -7,6 +7,7 @@ use eframe::egui;
 use crate::categories_tab::CategoriesEditorState;
 use crate::i18n::{tr, Language};
 use crate::ipc_client::DaemonClient;
+use crate::picker::pick_folder;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OptionsTab {
@@ -109,10 +110,19 @@ impl OptionsDialogState {
                         });
                         ui.add_space(8.0);
                         ui.label(s.opt_save_dir);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.draft.download_dir)
-                                .desired_width(500.0),
-                        );
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.draft.download_dir)
+                                    .desired_width(420.0),
+                            );
+                            if ui.button(s.btn_browse).clicked() {
+                                if let Some(picked) = pick_folder(&self.draft.download_dir) {
+                                    self.draft.download_dir = picked;
+                                }
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.checkbox(&mut self.draft.close_to_tray, s.opt_close_to_tray);
                     }
                     OptionsTab::Categories => {
                         self.categories_editor.show(ui, lang, categories, client);

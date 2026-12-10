@@ -165,6 +165,8 @@ fn recover_interrupted_tasks_preserves_queued_state_and_queue_settings() {
         headers: std::collections::HashMap::new(),
         method: "GET".into(),
         post_body_b64: None,
+        referer: None,
+        description: None,
         created_at: now,
         updated_at: now,
     };

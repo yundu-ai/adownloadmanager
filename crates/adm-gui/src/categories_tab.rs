@@ -3,6 +3,7 @@ use eframe::egui;
 
 use crate::i18n::{tr, translate_category, Language};
 use crate::ipc_client::DaemonClient;
+use crate::picker::pick_folder;
 
 #[derive(Default)]
 pub struct CategoriesEditorState {
@@ -90,7 +91,14 @@ impl CategoriesEditorState {
                 ui.add_space(4.0);
 
                 ui.label(s.cat_field_save_dir);
-                ui.add(egui::TextEdit::singleline(&mut self.edit_save_dir).desired_width(320.0));
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.edit_save_dir).desired_width(245.0));
+                    if ui.button(s.btn_browse).clicked() {
+                        if let Some(picked) = pick_folder(&self.edit_save_dir) {
+                            self.edit_save_dir = picked;
+                        }
+                    }
+                });
                 ui.add_space(8.0);
 
                 let is_builtin_general = self.edit_id.eq_ignore_ascii_case("general");

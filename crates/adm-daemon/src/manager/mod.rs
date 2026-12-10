@@ -4,6 +4,7 @@ mod lifecycle;
 mod offers;
 mod queue;
 mod spawn;
+mod task_ops;
 pub mod title;
 mod workers;
 
@@ -154,6 +155,14 @@ impl DownloadManager {
                     total_splits: r.total_splits,
                     status: r.status.clone(),
                     speed_limit_bps: r.speed_limit_bps,
+                    created_at: r.created_at,
+                    referer: r.referer.clone().or_else(|| {
+                        r.headers
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
+                            .map(|(_, v)| v.clone())
+                    }),
+                    description: r.description.clone(),
                     segments: vec![],
                 };
                 initial.insert(

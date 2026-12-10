@@ -1,0 +1,117 @@
+use serde::{Deserialize, Serialize};
+
+use crate::settings::ConflictPolicy;
+
+pub const MAIN_QUEUE_ID: &str = "main";
+pub const DEFAULT_MAIN_QUEUE_MAX_CONCURRENT: usize = 4;
+
+pub fn default_queue_id() -> String {
+    MAIN_QUEUE_ID.to_string()
+}
+
+/// Persistent download category rule mapping file extensions to a save directory.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CategoryRule {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub save_dir: String,
+    #[serde(default)]
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemuxBackendPreference {
+    #[default]
+    Auto,
+    Native,
+    Ffmpeg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferAction {
+    StartNow,
+    DownloadLater,
+    Reject,
+}
+
+/// Pending Download Offer pushed to desktop clients for pre-download confirmation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadOfferDto {
+    pub offer_id: String,
+    #[serde(default)]
+    pub browser_download_id: Option<i64>,
+    pub url: String,
+    pub filename: String,
+    #[serde(default)]
+    pub mime: Option<String>,
+    #[serde(default)]
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub supports_range: Option<bool>,
+    pub category: String,
+    pub save_dir: String,
+    #[serde(default = "default_queue_id")]
+    pub queue_id: String,
+    #[serde(default)]
+    pub conflict_policy: ConflictPolicy,
+    #[serde(default)]
+    pub referer: Option<String>,
+    #[serde(default)]
+    pub method: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SegmentDto {
+    pub id: u64,
+    pub start: u64,
+    pub current: u64,
+    pub end: u64,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueDto {
+    #[serde(default = "default_queue_id")]
+    pub queue_id: String,
+    pub name: String,
+    pub max_concurrent: usize,
+    pub running: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskStatusDto {
+    pub task_id: String,
+    pub url: String,
+    pub filename: String,
+    pub output_path: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default = "default_queue_id")]
+    pub queue_id: String,
+    #[serde(default)]
+    pub queue_order: i64,
+    #[serde(default)]
+    pub task_kind: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub speed_bps: u64,
+    pub active_workers: usize,
+    pub total_splits: u64,
+    pub status: String,
+    #[serde(default)]
+    pub speed_limit_bps: Option<u64>,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub referer: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub segments: Vec<SegmentDto>,
+}

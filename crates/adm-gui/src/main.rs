@@ -7,13 +7,17 @@ mod i18n;
 mod ipc_client;
 mod offer_dialog;
 mod options;
+mod picker;
 mod sidebar;
 mod speed_limiter_ui;
+mod task_properties;
+mod task_table;
+mod tray;
 mod widgets;
 
 use adm_ipc::{
-    AppSettings, ConflictPolicy, MessageBody, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    DEFAULT_WS_PORT, MAIN_QUEUE_ID,
+    AppSettings, ConflictPolicy, MessageBody, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT,
+    MAIN_QUEUE_ID,
 };
 use adm_platform::{gui_lock_path, SingleInstanceLock};
 use eframe::egui;
@@ -22,18 +26,24 @@ use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
 use dialogs::AddDialogsState;
-use i18n::{tr, translate_category, translate_status, Language};
+use i18n::{tr, translate_status, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
 use offer_dialog::OfferDialogsState;
 use options::OptionsDialogState;
-use sidebar::{matches_filter, show_sidebar, SidebarFilter};
+use sidebar::{show_sidebar, SidebarFilter};
 use speed_limiter_ui::SpeedLimiterUiState;
+use task_properties::TaskPropertiesDialogState;
+use task_table::{TableAction, TaskTableState};
+use tray::{TrayAction, TrayHandle};
 use widgets::{draw_segment_visualizer, format_bytes};
+
 struct AdmGuiApp {
     _rt: Arc<Runtime>,
     _gui_lock: SingleInstanceLock,
     client: DaemonClient,
-    selected_task_id: Option<String>,
+    tray: Option<TrayHandle>,
+    main_window_hidden: bool,
+    allow_exit: bool,
     filter: SidebarFilter,
     lang: Language,
     settings: AppSettings,
@@ -42,6 +52,8 @@ struct AdmGuiApp {
     options_dlg: OptionsDialogState,
     add_dialogs: AddDialogsState,
     offer_dialogs: OfferDialogsState,
+    props_dialog: TaskPropertiesDialogState,
+    table: TaskTableState,
     speed_limiter_ui: SpeedLimiterUiState,
     transient_status: Option<(String, Instant)>,
 }
@@ -54,12 +66,15 @@ impl AdmGuiApp {
         let initial_limit_kbps = initial.global_speed_limit_kbps;
         let options_dlg =
             OptionsDialogState::from_settings(initial.clone(), DEFAULT_MAIN_QUEUE_MAX_CONCURRENT);
+        let tray = TrayHandle::try_create(lang);
 
         Self {
             _rt: rt,
             _gui_lock: gui_lock,
             client,
-            selected_task_id: None,
+            tray,
+            main_window_hidden: false,
+            allow_exit: false,
             filter: SidebarFilter::All,
             lang,
             settings: initial,
@@ -68,6 +83,8 @@ impl AdmGuiApp {
             options_dlg,
             add_dialogs: AddDialogsState::new(default_conns),
             offer_dialogs: OfferDialogsState::default(),
+            props_dialog: TaskPropertiesDialogState::default(),
+            table: TaskTableState::default(),
             speed_limiter_ui: SpeedLimiterUiState::new(initial_limit_kbps),
             transient_status: None,
         }
@@ -84,11 +101,74 @@ impl AdmGuiApp {
         ));
         self.client.send(MessageBody::UpdateSettings { settings: next });
     }
+
+    fn show_main_window(&mut self, ctx: &egui::Context) {
+        self.main_window_hidden = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    fn hide_main_window(&mut self, ctx: &egui::Context) {
+        self.main_window_hidden = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+    }
+
+    fn handle_tray_actions(&mut self, ctx: &egui::Context) {
+        let actions = self
+            .tray
+            .as_ref()
+            .map(TrayHandle::poll_actions)
+            .unwrap_or_default();
+        for action in actions {
+            match action {
+                TrayAction::ToggleMainWindow => {
+                    if self.main_window_hidden {
+                        self.show_main_window(ctx);
+                    } else {
+                        self.hide_main_window(ctx);
+                    }
+                }
+                TrayAction::NewTask => {
+                    self.show_main_window(ctx);
+                    self.add_dialogs.new_connections = self.settings.default_max_connections;
+                    self.add_dialogs.show_add_url = true;
+                }
+                TrayAction::ToggleSpeedLimiter => {
+                    let next_enabled = !self.settings.speed_limiter_enabled;
+                    self.settings.speed_limiter_enabled = next_enabled;
+                    self.client.send(MessageBody::SetGlobalSpeedLimiter {
+                        enabled: next_enabled,
+                        limit_kbps: self.settings.global_speed_limit_kbps,
+                    });
+                }
+                TrayAction::PauseAll => {
+                    self.client.send(MessageBody::PauseAllTasks);
+                }
+                TrayAction::ExitApp => {
+                    self.allow_exit = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
 }
 
 impl eframe::App for AdmGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        ctx.request_repaint_after(Duration::from_millis(200));
+
+        // Handle close-to-tray behavior when user clicks the main window's close button.
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.allow_exit
+            && self.settings.close_to_tray
+            && self.tray.is_some()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.hide_main_window(ctx);
+        }
+
+        self.handle_tray_actions(ctx);
+
         let snap = self.client.snapshot();
         if snap.settings_version != self.seen_settings_version {
             self.seen_settings_version = snap.settings_version;
@@ -99,8 +179,7 @@ impl eframe::App for AdmGuiApp {
         }
         if snap.focus_counter != self.seen_focus_counter {
             self.seen_focus_counter = snap.focus_counter;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.show_main_window(ctx);
         }
 
         if !snap.connected
@@ -117,6 +196,12 @@ impl eframe::App for AdmGuiApp {
         let categories_all = snap.categories;
         let queues_all = snap.queues;
         let pending_offers = snap.pending_offers;
+        let total_speed: u64 = tasks_all.iter().map(|t| t.speed_bps).sum();
+
+        if let Some(tray) = self.tray.as_mut() {
+            tray.update_status(self.lang, total_speed, self.settings.speed_limiter_enabled);
+        }
+
         let main_queue_max = queues_all
             .iter()
             .find(|q| q.queue_id == MAIN_QUEUE_ID)
@@ -142,17 +227,19 @@ impl eframe::App for AdmGuiApp {
                 }
                 ui.separator();
 
-                let sel_id = self.selected_task_id.clone();
-                let has_sel = sel_id.is_some();
+                let sel_ids = self.table.selected_list();
+                let has_sel = !sel_ids.is_empty();
 
                 if ui.add_enabled(has_sel, egui::Button::new(s.btn_resume)).clicked() {
-                    if let Some(id) = sel_id.clone() {
-                        self.client.send(MessageBody::ResumeTask { task_id: id });
+                    for id in &sel_ids {
+                        self.client
+                            .send(MessageBody::ResumeTask { task_id: id.clone() });
                     }
                 }
                 if ui.add_enabled(has_sel, egui::Button::new(s.btn_stop)).clicked() {
-                    if let Some(id) = sel_id.clone() {
-                        self.client.send(MessageBody::CancelTask { task_id: id });
+                    for id in &sel_ids {
+                        self.client
+                            .send(MessageBody::CancelTask { task_id: id.clone() });
                     }
                 }
                 if ui.button(s.btn_stop_all).clicked() {
@@ -161,18 +248,12 @@ impl eframe::App for AdmGuiApp {
                 ui.separator();
 
                 if ui.add_enabled(has_sel, egui::Button::new(s.btn_delete)).clicked() {
-                    if let Some(id) = sel_id {
-                        self.client.send(MessageBody::DeleteTask {
-                            task_id: id,
-                            delete_file: false,
-                        });
-                        self.selected_task_id = None;
-                    }
+                    self.table.open_delete_confirm(sel_ids);
                 }
                 if ui.button(s.btn_delete_all).clicked() {
                     self.client
                         .send(MessageBody::DeleteAllTasks { delete_files: false });
-                    self.selected_task_id = None;
+                    self.table.clear_selection();
                 }
                 ui.separator();
 
@@ -204,7 +285,6 @@ impl eframe::App for AdmGuiApp {
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let total_speed: u64 = tasks_all.iter().map(|t| t.speed_bps).sum();
                     ui.colored_label(
                         egui::Color32::from_rgb(74, 222, 128),
                         format!("{}: {}/s", s.total_speed, format_bytes(total_speed)),
@@ -220,7 +300,8 @@ impl eframe::App for AdmGuiApp {
             .show(ctx, |ui| {
                 ui.add_space(4.0);
                 let selected = self
-                    .selected_task_id
+                    .table
+                    .primary_selected
                     .as_deref()
                     .and_then(|id| tasks_all.iter().find(|t| t.task_id == id));
 
@@ -296,110 +377,27 @@ impl eframe::App for AdmGuiApp {
             &self.client,
         );
 
-        // Center task table
+        // Center searchable, sortable, multi-select task table with context menu
         egui::CentralPanel::default().show(ctx, |ui| {
-            let visible: Vec<&TaskStatusDto> = tasks_all
-                .iter()
-                .filter(|t| matches_filter(&self.filter, t))
-                .collect();
-
-            if visible.is_empty() {
-                ui.centered_and_justified(|ui| {
-                    ui.label(s.empty_list_hint);
-                });
-                return;
+            if let Some(action) = self.table.show(
+                ui,
+                ctx,
+                self.lang,
+                &tasks_all,
+                &categories_all,
+                &queues_all,
+                &self.filter,
+                &self.client,
+            ) {
+                match action {
+                    TableAction::OpenProperties(task) => self.props_dialog.open_for(&task),
+                    TableAction::RequestDelete(_) => {}
+                }
             }
-
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                egui::Grid::new("tasks_grid")
-                    .striped(true)
-                    .num_columns(6)
-                    .spacing([12.0, 6.0])
-                    .show(ui, |ui| {
-                        ui.strong(s.col_file);
-                        ui.strong(s.col_category);
-                        ui.strong(s.col_size);
-                        ui.strong(s.col_progress);
-                        ui.strong(s.col_speed_splits);
-                        ui.strong(s.col_status);
-                        ui.end_row();
-
-                        for t in visible {
-                            let is_sel = self.selected_task_id.as_deref() == Some(&t.task_id);
-                            if ui.selectable_label(is_sel, &t.filename).clicked() {
-                                self.selected_task_id = Some(t.task_id.clone());
-                            }
-                            ui.label(translate_category(self.lang, &t.category));
-                            let size_str = match t.total_bytes {
-                                Some(tot)
-                                    if t.task_kind == "media"
-                                        && !t.status.starts_with("completed") =>
-                                {
-                                    format!(
-                                        "{} / ~{}",
-                                        format_bytes(t.downloaded_bytes),
-                                        format_bytes(tot)
-                                    )
-                                }
-                                Some(tot) => format!(
-                                    "{} / {}",
-                                    format_bytes(t.downloaded_bytes),
-                                    format_bytes(tot)
-                                ),
-                                None => format_bytes(t.downloaded_bytes),
-                            };
-                            ui.label(size_str);
-                            let frac = if t.task_kind == "media"
-                                && !t.segments.is_empty()
-                                && !t.status.starts_with("completed")
-                            {
-                                let done = t
-                                    .segments
-                                    .iter()
-                                    .filter(|sg| sg.state == "completed")
-                                    .count();
-                                (done as f32 / t.segments.len() as f32).clamp(0.0, 1.0)
-                            } else {
-                                match t.total_bytes {
-                                    Some(tot) if tot > 0 => {
-                                        (t.downloaded_bytes as f32 / tot as f32).clamp(0.0, 1.0)
-                                    }
-                                    _ => {
-                                        if t.status.starts_with("completed") {
-                                            1.0
-                                        } else {
-                                            0.0
-                                        }
-                                    }
-                                }
-                            };
-                            ui.add(
-                                egui::ProgressBar::new(frac)
-                                    .desired_width(140.0)
-                                    .show_percentage(),
-                            );
-                            ui.label(format!(
-                                "{}/s | {} / {}",
-                                format_bytes(t.speed_bps),
-                                t.active_workers,
-                                t.total_splits
-                            ));
-                            let status_label = translate_status(self.lang, &t.status);
-                            if t.status == "queued" {
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(250, 204, 21),
-                                    status_label,
-                                );
-                            } else {
-                                ui.label(status_label);
-                            }
-                            ui.end_row();
-                        }
-                    });
-            });
         });
 
         self.add_dialogs.show(ctx, self.lang, &self.client);
+        self.props_dialog.show(ctx, self.lang, &self.client);
         self.offer_dialogs.show(
             ctx,
             self.lang,
@@ -452,7 +450,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(tr(Language::ZhCn).app_title)
-            .with_inner_size([1080.0, 680.0]),
+            .with_inner_size([1180.0, 700.0]),
         ..Default::default()
     };
 
