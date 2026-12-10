@@ -336,8 +336,7 @@ impl MediaDownloader {
             let seg_idx = base_index + i;
 
             if let Some(existing_len) = store.completed_fragment_len(&job.key) {
-                tracker.live_bytes.fetch_add(existing_len, Ordering::Relaxed);
-                tracker.mark_done(seg_idx, existing_len);
+                tracker.mark_precompleted(seg_idx, existing_len);
                 continue;
             }
 

@@ -136,7 +136,14 @@
       const entries = Array.from(this.mediaItems.values());
       if (entries.length === 0) return;
 
-      const primary = entries[entries.length - 1];
+      // Prefer manifest streams (HLS / DASH) over raw video segments when multiple items exist.
+      const manifestEntries = entries.filter(
+        (m) => m.mediaKind === "hls" || m.mediaKind === "dash"
+      );
+      const primary =
+        manifestEntries.length > 0
+          ? manifestEntries[manifestEntries.length - 1]
+          : entries[entries.length - 1];
       if (this.autoBestQuality && !primary.isDrmHint) {
         this.startDownload(primary.mediaUrl, primary.pageTitle, null);
         return;
@@ -176,6 +183,43 @@
         return;
       }
 
+      let chosenAudioId = model.audioTracks?.[0]?.id || null;
+      let chosenSubId = null;
+
+      if (model.audioTracks?.length > 1) {
+        const audioSel = document.createElement("select");
+        audioSel.style.cssText =
+          "width:100%;margin-bottom:4px;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:4px;padding:3px;font-size:11px;";
+        for (const a of model.audioTracks) {
+          const opt = document.createElement("option");
+          opt.value = a.id;
+          opt.textContent = `Audio: ${a.label}`;
+          audioSel.appendChild(opt);
+        }
+        audioSel.addEventListener("click", (e) => e.stopPropagation());
+        audioSel.addEventListener("change", () => { chosenAudioId = audioSel.value || null; });
+        this.menuEl.appendChild(audioSel);
+      }
+
+      if (model.subtitleTracks?.length > 0) {
+        const subSel = document.createElement("select");
+        subSel.style.cssText =
+          "width:100%;margin-bottom:6px;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:4px;padding:3px;font-size:11px;";
+        const noneOpt = document.createElement("option");
+        noneOpt.value = "";
+        noneOpt.textContent = "Subtitle: None";
+        subSel.appendChild(noneOpt);
+        for (const st of model.subtitleTracks) {
+          const opt = document.createElement("option");
+          opt.value = st.id;
+          opt.textContent = `Subtitle: ${st.label}`;
+          subSel.appendChild(opt);
+        }
+        subSel.addEventListener("click", (e) => e.stopPropagation());
+        subSel.addEventListener("change", () => { chosenSubId = subSel.value || null; });
+        this.menuEl.appendChild(subSel);
+      }
+
       for (const item of model.items) {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -183,7 +227,14 @@
         btn.textContent = item.label;
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          this.startDownload(item.manifestUrl, model.suggestedTitle, item.selection);
+          const sel = item.selection
+            ? {
+                ...item.selection,
+                audio_id: item.selection.audio_only ? item.selection.audio_id : chosenAudioId,
+                subtitle_id: item.selection.audio_only ? null : chosenSubId,
+              }
+            : null;
+          this.startDownload(item.manifestUrl, model.suggestedTitle, sel);
           this.closeMenu();
         });
         this.menuEl.appendChild(btn);

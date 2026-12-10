@@ -164,15 +164,26 @@ async fn run_ffmpeg_copy(
     for inp in inputs {
         cmd.arg("-i").arg(inp);
     }
+    for idx in 0..inputs.len() {
+        cmd.arg("-map").arg(idx.to_string());
+    }
+    let container_fmt = infer_ffmpeg_container_format(output_path);
     cmd.arg("-c:v").arg("copy").arg("-c:a").arg("copy");
     if has_subtitles {
-        cmd.arg("-c:s").arg("mov_text");
+        if container_fmt == "mp4" {
+            cmd.arg("-c:s").arg("mov_text");
+        } else {
+            cmd.arg("-c:s").arg("copy");
+        }
     }
-    if is_ts_input {
+    if is_ts_input && container_fmt == "mp4" {
         cmd.arg("-bsf:a").arg("aac_adtstoasc");
     }
-    // Explicitly specify MP4 container format so `.admpart` temp paths work seamlessly with FFmpeg.
-    cmd.arg("-f").arg("mp4").arg("-movflags").arg("+faststart").arg(output_path);
+    cmd.arg("-f").arg(container_fmt);
+    if container_fmt == "mp4" {
+        cmd.arg("-movflags").arg("+faststart");
+    }
+    cmd.arg(output_path);
 
     let out = cmd.output().await.map_err(|e| {
         RemuxError::Ffmpeg(format!(
@@ -191,6 +202,25 @@ async fn run_ffmpeg_copy(
         backend_used: "ffmpeg-stream-copy".to_string(),
         output_bytes: len,
     })
+}
+
+/// Infer FFmpeg `-f` container muxer name from output path (stripping trailing `.admpart`).
+fn infer_ffmpeg_container_format(output_path: &Path) -> &'static str {
+    let raw = output_path.to_string_lossy();
+    let base = raw.strip_suffix(".admpart").unwrap_or(&raw);
+    let ext = Path::new(base)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "mkv" => "matroska",
+        "webm" => "webm",
+        "flv" => "flv",
+        "ts" | "m2ts" => "mpegts",
+        "m4a" | "mp4" | "m4v" => "mp4",
+        _ => "mp4",
+    }
 }
 
 fn read_head(path: &Path, n: usize) -> std::io::Result<Vec<u8>> {

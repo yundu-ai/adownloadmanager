@@ -38,6 +38,7 @@ impl DownloadManager {
                 return Err("cannot refresh address of a completed task".into());
             }
 
+            let was_active = super::queue::is_active_status(&entry.status.status);
             if let Some(ctrl) = entry.control.take() {
                 ctrl.cancel();
             }
@@ -48,6 +49,18 @@ impl DownloadManager {
                 h.abort();
             }
             entry.launch_id = 0;
+            if was_active {
+                entry.status.status = "paused".into();
+                entry.status.speed_bps = 0;
+                entry.status.active_workers = 0;
+                let _ = self.store.update_progress(
+                    task_id,
+                    entry.status.downloaded_bytes,
+                    entry.status.total_bytes,
+                    entry.status.total_splits,
+                    "paused",
+                );
+            }
             entry.status.awaiting_address_refresh = true;
 
             let referer = entry.status.referer.clone().or_else(|| {
@@ -130,14 +143,14 @@ impl DownloadManager {
         true
     }
 
-    pub async fn active_refresh_task_id(&self) -> Option<String> {
+    pub async fn active_refresh_target(&self) -> Option<(String, String)> {
         const REFRESH_TTL_SECS: i64 = 5 * 60;
         let now = unix_now();
         let active = self.active_refresh.read().await;
         active
             .as_ref()
             .filter(|s| now.saturating_sub(s.started_at) <= REFRESH_TTL_SECS)
-            .map(|s| s.task_id.clone())
+            .map(|s| (s.task_id.clone(), s.task_kind.clone()))
     }
 
     pub async fn complete_address_refresh(

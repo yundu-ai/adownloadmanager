@@ -29,9 +29,15 @@ impl MediaDownloader {
         limiter: &TwoTierLimiter,
     ) -> Result<MediaDownloadSummary, MediaPipelineError> {
         let parsed = parse_m3u8(text, &opts.manifest_url)?;
-        let (video_pl, audio_pl) = match parsed {
-            HlsPlaylist::Media(pl) => (Some(pl), None),
+        let (video_pl, audio_pl, subtitle_pl) = match parsed {
+            HlsPlaylist::Media(pl) => (Some(pl), None, None),
             HlsPlaylist::Master(master) => {
+                if !master.session_drm_systems.is_empty() {
+                    return Err(MediaPipelineError::DrmProtected(format!(
+                        "HLS master playlist uses DRM ({})",
+                        master.session_drm_systems.join(", ")
+                    )));
+                }
                 let chosen_variant = if opts.audio_only {
                     None
                 } else if let Some(ref vid) = opts.selected_video_id {
@@ -39,9 +45,7 @@ impl MediaDownloader {
                         .variants
                         .iter()
                         .enumerate()
-                        .find(|(idx, v)| {
-                            v.url == *vid || format!("hls_v_{idx}") == *vid
-                        })
+                        .find(|(idx, v)| v.url == *vid || format!("hls_v_{idx}") == *vid)
                         .map(|(_, v)| v)
                         .or_else(|| master.variants.first())
                 } else {
@@ -110,11 +114,37 @@ impl MediaDownloader {
                 } else {
                     None
                 };
-                (v_pl, a_pl)
+
+                let s_pl = if let Some(ref sid) = opts.selected_subtitle_id {
+                    let chosen_sub = master
+                        .subtitle_renditions
+                        .iter()
+                        .enumerate()
+                        .find(|(idx, r)| {
+                            r.url.as_deref() == Some(sid.as_str())
+                                || format!("hls_s_{idx}") == *sid
+                                || r.name.eq_ignore_ascii_case(sid)
+                        })
+                        .and_then(|(_, r)| r.url.as_deref());
+                    if let Some(s_url) = chosen_sub {
+                        let s_text =
+                            fetch_text_retry(&self.client, s_url, headers, opts.max_segment_retries)
+                                .await?;
+                        match parse_m3u8(&s_text, s_url)? {
+                            HlsPlaylist::Media(pl) => Some(pl),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                (v_pl, a_pl, s_pl)
             }
         };
 
-        // Check for DRM-encrypted segments (SAMPLE-AES / SAMPLE-AES-CTR / etc.) per ADR-0006.
+        // Check for DRM-encrypted Media Fragments (SAMPLE-AES / FairPlay / Widevine / PlayReady) per ADR-0006.
         for pl in video_pl.iter().chain(audio_pl.iter()) {
             if let Some(drm_method) = detect_hls_drm_method(pl) {
                 return Err(MediaPipelineError::DrmProtected(format!(
@@ -129,7 +159,8 @@ impl MediaDownloader {
         )?);
         let v_segs = video_pl.as_ref().map(|p| p.segments.len()).unwrap_or(0);
         let a_segs = audio_pl.as_ref().map(|p| p.segments.len()).unwrap_or(0);
-        let total_planned = v_segs + a_segs;
+        let s_segs = subtitle_pl.as_ref().map(|p| p.segments.len()).unwrap_or(0);
+        let total_planned = v_segs + a_segs + s_segs;
         if total_planned == 0 {
             return Err(MediaPipelineError::Unsupported(
                 "HLS playlist contains no media fragments".into(),
@@ -141,55 +172,76 @@ impl MediaDownloader {
 
         let v_raw = store.work_dir().join("video.raw");
         let a_raw = store.work_dir().join("audio.raw");
+        let s_raw = store.work_dir().join("sub.vtt");
         let mut total_segs = 0usize;
 
-        let fetch_res: Result<(Option<&Path>, Option<&Path>), MediaPipelineError> = async {
-            let v_out = if let Some(ref v_pl) = video_pl {
-                total_segs += self
-                    .fetch_hls_media_to_disk(
-                        v_pl,
-                        "v",
-                        &v_raw,
-                        &store,
-                        opts,
-                        headers,
-                        cancel_flag.clone(),
-                        &tracker,
-                        0,
-                        limiter,
-                    )
-                    .await?;
-                Some(v_raw.as_path())
-            } else {
-                None
-            };
-            let a_out = if let Some(ref a_pl) = audio_pl {
-                total_segs += self
-                    .fetch_hls_media_to_disk(
-                        a_pl,
-                        "a",
-                        &a_raw,
-                        &store,
-                        opts,
-                        headers,
-                        cancel_flag.clone(),
-                        &tracker,
-                        v_segs,
-                        limiter,
-                    )
-                    .await?;
-                Some(a_raw.as_path())
-            } else {
-                None
-            };
-            Ok((v_out, a_out))
-        }
-        .await;
+        let fetch_res: Result<(Option<&Path>, Option<&Path>, Option<&Path>), MediaPipelineError> =
+            async {
+                let v_out = if let Some(ref v_pl) = video_pl {
+                    total_segs += self
+                        .fetch_hls_media_to_disk(
+                            v_pl,
+                            "v",
+                            &v_raw,
+                            &store,
+                            opts,
+                            headers,
+                            cancel_flag.clone(),
+                            &tracker,
+                            0,
+                            limiter,
+                        )
+                        .await?;
+                    Some(v_raw.as_path())
+                } else {
+                    None
+                };
+                let a_out = if let Some(ref a_pl) = audio_pl {
+                    total_segs += self
+                        .fetch_hls_media_to_disk(
+                            a_pl,
+                            "a",
+                            &a_raw,
+                            &store,
+                            opts,
+                            headers,
+                            cancel_flag.clone(),
+                            &tracker,
+                            v_segs,
+                            limiter,
+                        )
+                        .await?;
+                    Some(a_raw.as_path())
+                } else {
+                    None
+                };
+                let s_out = if let Some(ref s_pl) = subtitle_pl {
+                    total_segs += self
+                        .fetch_hls_media_to_disk(
+                            s_pl,
+                            "s",
+                            &s_raw,
+                            &store,
+                            opts,
+                            headers,
+                            cancel_flag.clone(),
+                            &tracker,
+                            v_segs + a_segs,
+                            limiter,
+                        )
+                        .await?;
+                    Some(s_raw.as_path())
+                } else {
+                    None
+                };
+                Ok((v_out, a_out, s_out))
+            }
+            .await;
 
         tracker.stop_flag.store(true, Ordering::Relaxed);
         let _ = ticker.await;
 
-        let (v_opt, a_opt) = fetch_res?;
+        let (v_opt, a_opt, s_opt) = fetch_res?;
 
         if let Some(tx) = &progress_tx {
             let _ = tx.send(tracker.snapshot(0, "remuxing".into()));
@@ -201,6 +253,7 @@ impl MediaDownloader {
             }
         }
         let part_path = part_path_for(&opts.output_path);
+        let sub_slice: Vec<&Path> = s_opt.into_iter().collect();
         let remux_res = match (v_opt, a_opt) {
             (Some(vp), Some(ap)) => {
                 remux_video_audio_with_options(
@@ -209,7 +262,7 @@ impl MediaDownloader {
                     &part_path,
                     opts.remux_backend,
                     opts.ffmpeg_path.as_deref(),
-                    &[],
+                    &sub_slice,
                 )
                 .await?
             }
@@ -219,7 +272,7 @@ impl MediaDownloader {
                     &part_path,
                     opts.remux_backend,
                     opts.ffmpeg_path.as_deref(),
-                    &[],
+                    &sub_slice,
                 )
                 .await?
             }
@@ -283,7 +336,7 @@ impl MediaDownloader {
             concat_keys.push(init_key);
         }
 
-        // Only fetch AES-128 keys for segments that are not already persisted on disk.
+        // Only fetch AES-128 keys for Media Fragments that are not already persisted on disk.
         let mut key_cache: HashMap<String, [u8; 16]> = HashMap::new();
         for (i, seg) in pl.segments.iter().enumerate() {
             let frag_key = format!("{prefix}_{i:06}");
@@ -326,10 +379,9 @@ impl MediaDownloader {
             concat_keys.push(frag_key.clone());
             let seg_idx = base_index + i;
 
-            // Resume fast-path: skip fragments already safely persisted on disk.
+            // Resume fast-path: skip Media Fragments already safely persisted on disk.
             if let Some(existing_len) = store.completed_fragment_len(&frag_key) {
-                tracker.live_bytes.fetch_add(existing_len, Ordering::Relaxed);
-                tracker.mark_done(seg_idx, existing_len);
+                tracker.mark_precompleted(seg_idx, existing_len);
                 continue;
             }
 
@@ -403,6 +455,16 @@ impl MediaDownloader {
 pub(crate) fn detect_hls_drm_method(pl: &HlsMediaPlaylist) -> Option<String> {
     for seg in &pl.segments {
         if let Some(k) = &seg.key {
+            let kf = k.keyformat.as_deref().unwrap_or("").to_ascii_lowercase();
+            if kf.contains("com.apple.streamingkeydelivery") {
+                return Some("FairPlay".into());
+            }
+            if kf.contains("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed") {
+                return Some("Widevine".into());
+            }
+            if kf.contains("9a04f079-9840-4286-ab92-e65be0885f95") {
+                return Some("PlayReady".into());
+            }
             let m = k.method.trim().to_ascii_uppercase();
             if m.starts_with("SAMPLE-AES") || m.contains("FAIRPLAY") || m.contains("WIDEVINE") {
                 return Some(k.method.clone());

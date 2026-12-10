@@ -13,6 +13,7 @@ pub struct TaskPropertiesDialogState {
     pub filename: String,
     pub referer: String,
     pub description: String,
+    pub headers_text: String,
     pub speed_limit_kbps: String,
     pub expected_checksum: String,
     pub hash_algo: String,
@@ -38,6 +39,7 @@ impl Default for TaskPropertiesDialogState {
             filename: String::new(),
             referer: String::new(),
             description: String::new(),
+            headers_text: String::new(),
             speed_limit_kbps: "0".into(),
             expected_checksum: String::new(),
             hash_algo: "sha256".into(),
@@ -64,6 +66,7 @@ impl TaskPropertiesDialogState {
         self.filename = task.filename.clone();
         self.referer = task.referer.clone().unwrap_or_default();
         self.description = task.description.clone().unwrap_or_default();
+        self.headers_text.clear();
         self.speed_limit_kbps = task
             .speed_limit_bps
             .map(|b| (b / 1024).to_string())
@@ -132,6 +135,15 @@ impl TaskPropertiesDialogState {
                         ui.strong(s.props_description);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.description).desired_width(380.0),
+                        );
+                        ui.end_row();
+
+                        ui.strong(s.props_headers_label);
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.headers_text)
+                                .hint_text("Cookie: ...\nAuthorization: ...")
+                                .desired_width(380.0)
+                                .desired_rows(2),
                         );
                         ui.end_row();
 
@@ -275,13 +287,14 @@ impl TaskPropertiesDialogState {
                                 .ok()
                                 .filter(|&k| k > 0)
                                 .map(|k| k * 1024);
+                            let parsed_headers = parse_header_lines(&self.headers_text);
                             client.send(MessageBody::UpdateTaskProperties {
                                 task_id: self.task_id.clone(),
                                 url: Some(self.url.trim().to_string()),
                                 filename: Some(self.filename.trim().to_string()),
                                 referer: Some(self.referer.trim().to_string()),
                                 description: Some(self.description.trim().to_string()),
-                                headers: None,
+                                headers: (!parsed_headers.is_empty()).then_some(parsed_headers),
                                 speed_limit_bps: Some(speed_limit),
                                 expected_checksum: Some(self.expected_checksum.trim().to_string()),
                             });
@@ -295,4 +308,18 @@ impl TaskPropertiesDialogState {
             self.open = false;
         }
     }
+}
+
+fn parse_header_lines(raw: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for line in raw.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim();
+            let val = v.trim();
+            if !key.is_empty() && !val.is_empty() {
+                map.insert(key.to_string(), val.to_string());
+            }
+        }
+    }
+    map
 }

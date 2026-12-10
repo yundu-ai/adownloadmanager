@@ -102,6 +102,13 @@ impl DownloadManager {
                         }
                         move_file_best_effort(&old_path, &new_path)?;
                     }
+                    if old_path != new_path && entry.status.task_kind == "media" {
+                        let old_work = adm_media::default_media_work_dir(&old_path);
+                        let new_work = adm_media::default_media_work_dir(&new_path);
+                        if old_work.exists() && !new_work.exists() {
+                            let _ = std::fs::rename(&old_work, &new_work);
+                        }
+                    }
                     entry.status.output_path = new_path.display().to_string();
                     entry.status.filename = new_name;
                 }

@@ -195,8 +195,20 @@ impl DownloadManager {
                     message: Some("media recorded".into()),
                 }
             }
-            msg @ (MessageBody::ProbeMedia { .. } | MessageBody::DownloadMedia { .. }) => {
-                self.handle_media_message(msg).await
+            MessageBody::ProbeMedia {
+                manifest_url,
+                headers,
+                page_title,
+            } => self.handle_probe_media(manifest_url, headers, page_title).await,
+            MessageBody::DownloadMedia {
+                manifest_url,
+                filename,
+                headers,
+                remux_backend,
+                selection,
+            } => {
+                self.handle_download_media(manifest_url, filename, headers, remux_backend, selection)
+                    .await
             }
             MessageBody::ListTasks => MessageBody::TaskList {
                 tasks: self.list_tasks_snapshot().await,

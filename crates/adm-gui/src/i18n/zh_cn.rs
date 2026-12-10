@@ -63,6 +63,7 @@ pub(super) static ZH_CN: Strings = Strings {
     dlg_delete_with_file: "同时删除本地磁盘文件",
     props_title: "任务属性",
     props_description: "说明:",
+    props_headers_label: "自定义请求头 (每行 Key: Value):",
     props_expected_checksum: "期望哈希 (MD5/SHA-1/SHA-256):",
     props_actual_checksum: "实际哈希:",
     props_checksum_status: "校验状态:",

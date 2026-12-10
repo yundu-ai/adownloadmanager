@@ -67,6 +67,8 @@ pub struct HlsKey {
     pub method: String,
     pub uri: String,
     pub iv: Option<[u8; 16]>,
+    #[serde(default)]
+    pub keyformat: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,7 +227,13 @@ fn parse_media(lines: &[&str], base: &Url) -> Result<HlsMediaPlaylist, HlsError>
                     None => String::new(),
                 };
                 let iv = attr(&attrs, "IV").and_then(|s| parse_hex_iv(&s));
-                current_key = Some(HlsKey { method, uri, iv });
+                let keyformat = attr(&attrs, "KEYFORMAT");
+                current_key = Some(HlsKey {
+                    method,
+                    uri,
+                    iv,
+                    keyformat,
+                });
             }
         } else if let Some(rest) = line.strip_prefix("#EXT-X-BYTERANGE:") {
             let (len_s, off_s) = match rest.split_once('@') {

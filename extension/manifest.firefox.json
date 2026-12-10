@@ -34,7 +34,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["document.js", "bulk_picker.html", "bulk_picker.js"],
+      "resources": ["document.js"],
       "matches": ["*://*/*"]
     }
   ],

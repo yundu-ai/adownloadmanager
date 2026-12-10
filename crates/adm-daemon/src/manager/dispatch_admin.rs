@@ -64,55 +64,55 @@ impl DownloadManager {
         }
     }
 
-    pub(crate) async fn handle_media_message(&self, body: MessageBody) -> MessageBody {
-        match body {
-            MessageBody::ProbeMedia {
-                manifest_url,
-                headers,
-                page_title,
-            } => match self
-                .probe_media_manifest(&manifest_url, &headers, page_title.as_deref())
-                .await
-            {
-                Ok(result) => MessageBody::MediaProbeResult { result },
-                Err(message) => MessageBody::Error {
-                    code: "probe_media_failed".into(),
-                    message,
-                },
+    pub(crate) async fn handle_probe_media(
+        &self,
+        manifest_url: String,
+        headers: std::collections::HashMap<String, String>,
+        page_title: Option<String>,
+    ) -> MessageBody {
+        match self
+            .probe_media_manifest(&manifest_url, &headers, page_title.as_deref())
+            .await
+        {
+            Ok(result) => MessageBody::MediaProbeResult { result },
+            Err(message) => MessageBody::Error {
+                code: "probe_media_failed".into(),
+                message,
             },
-            MessageBody::DownloadMedia {
+        }
+    }
+
+    pub(crate) async fn handle_download_media(
+        &self,
+        manifest_url: String,
+        filename: Option<String>,
+        headers: std::collections::HashMap<String, String>,
+        remux_backend: RemuxBackendPreference,
+        selection: Option<adm_ipc::MediaSelectionDto>,
+    ) -> MessageBody {
+        let raw_name = filename.unwrap_or_default();
+        let backend = to_remux_backend(remux_backend);
+        let task_id = self
+            .spawn_media_download_params(super::spawn_media::MediaDownloadParams {
                 manifest_url,
-                filename,
+                filename: raw_name,
                 headers,
-                remux_backend,
+                backend,
+                speed_limit_bps: None,
+                category_override: None,
+                save_dir_override: None,
+                queue_id: None,
+                start_paused: false,
+                expected_checksum: None,
                 selection,
-            } => {
-                let raw_name = filename.unwrap_or_default();
-                let backend = to_remux_backend(remux_backend);
-                let task_id = self
-                    .spawn_media_download_params(super::spawn_media::MediaDownloadParams {
-                        manifest_url,
-                        filename: raw_name,
-                        headers,
-                        backend,
-                        speed_limit_bps: None,
-                        category_override: None,
-                        save_dir_override: None,
-                        queue_id: None,
-                        start_paused: false,
-                        expected_checksum: None,
-                        selection,
-                    })
-                    .await;
-                MessageBody::DownloadDecision {
-                    accepted: true,
-                    task_id: Some(task_id),
-                    reason: None,
-                    offer_id: None,
-                    pending_confirmation: false,
-                }
-            }
-            other => self.handle_admin_message(other).await,
+            })
+            .await;
+        MessageBody::DownloadDecision {
+            accepted: true,
+            task_id: Some(task_id),
+            reason: None,
+            offer_id: None,
+            pending_confirmation: false,
         }
     }
 

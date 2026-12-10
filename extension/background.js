@@ -102,8 +102,9 @@ class AdmBridge {
       tab?.id != null
     ) {
       const scope = info.menuItemId === "adm-download-selection" ? "selection" : "all";
+      const opts = typeof info.frameId === "number" ? { frameId: info.frameId } : undefined;
       try {
-        const res = await chrome.tabs.sendMessage(tab.id, { kind: "collect_page_links", scope });
+        const res = await chrome.tabs.sendMessage(tab.id, { kind: "collect_page_links", scope }, opts);
         const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         this.bulkSessions.set(sessionId, {
           links: res?.links || [],
@@ -130,10 +131,6 @@ class AdmBridge {
   }
 
   handleRuntimeMessage(msg, sender, sendResponse) {
-    if (msg.kind === "alt_state") {
-      this.altSuppressed = !!msg.held;
-      return false;
-    }
     if (msg.kind === "modifier_state") {
       this.altSuppressed = !!msg.suppressed;
       this.forceCaptureHeld = !!msg.forced;
@@ -178,11 +175,16 @@ class AdmBridge {
     if (msg.kind === "submit_bulk_links") {
       (async () => {
         try {
-          const cookies = msg.pageUrl ? await this.collectCookies(msg.pageUrl) : null;
-          const batchMsg = AdmBulk.buildBatchSubmitMessage(msg.links, {
+          const enriched = await Promise.all(
+            (msg.links || []).map(async (link) => ({
+              ...link,
+              cookies: link?.url ? await this.collectCookies(link.url) : null,
+            }))
+          );
+          const batchMsg = AdmBulk.buildBatchSubmitMessage(enriched, {
             queueId: msg.queueId,
             referer: msg.pageUrl,
-            cookies,
+            cookies: null,
             userAgent: navigator.userAgent,
           });
           const res = await this.request(batchMsg, 8000);
@@ -319,11 +321,13 @@ class AdmBridge {
     const url = item.finalUrl || item.url;
     if (!url || !/^https?:\/\//i.test(url)) return;
     this.pausedDownloads.set(item.id, { item });
-    chrome.downloads.pause(item.id, () => void chrome.runtime.lastError);
-    if (!chrome.downloads.onDeterminingFilename) {
-      // Firefox MV3 fallback path
-      this.decideDownload(item, () => {});
-    }
+    chrome.downloads.pause(item.id, () => {
+      void chrome.runtime.lastError;
+      if (!chrome.downloads.onDeterminingFilename) {
+        // Firefox MV3 fallback path: evaluate after pause completes
+        this.decideDownload(item, () => {});
+      }
+    });
   }
 
   decideDownload(item, suggest) {

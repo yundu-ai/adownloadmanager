@@ -61,6 +61,8 @@
       /METHOD\s*=\s*SAMPLE-AES/i.test(head) ||
       /<ContentProtection\b/i.test(head) ||
       /edef8ba9-79d6-4ace-a3c8-27dcd51d21ed/i.test(head) ||
+      /9a04f079-9840-4286-ab92-e65be0885f95/i.test(head) ||
+      /94ce86fb-07ff-4f43-adb8-93d2fa968ca2/i.test(head) ||
       /com\.apple\.streamingkeydelivery/i.test(head);
 
     if (ct.includes("mpegurl") || /\.m3u8(\?|#|$)/i.test(url) || head.startsWith("#EXTM3U")) {
@@ -127,7 +129,11 @@
         const ct = this.getResponseHeader("content-type") || "";
         if (!looksInspectableText(finalUrl, ct)) return;
         const txt =
-          this.responseType === "" || this.responseType === "text" ? this.responseText : "";
+          this.responseType === "" || this.responseType === "text"
+            ? this.responseText
+            : this.responseType === "json" && this.response != null
+            ? JSON.stringify(this.response)
+            : "";
         classifyAndEmit(finalUrl, ct, txt);
       } catch {}
     });

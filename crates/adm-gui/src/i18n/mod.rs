@@ -102,6 +102,7 @@ pub struct Strings {
     pub dlg_delete_with_file: &'static str,
     pub props_title: &'static str,
     pub props_description: &'static str,
+    pub props_headers_label: &'static str,
     pub props_expected_checksum: &'static str,
     pub props_actual_checksum: &'static str,
     pub props_checksum_status: &'static str,

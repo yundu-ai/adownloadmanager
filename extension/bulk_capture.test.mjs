@@ -6,8 +6,8 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const bulk = require("../bulk_capture.js");
-const extDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const bulk = require("./bulk_capture.js");
+const extDir = path.dirname(fileURLToPath(import.meta.url));
 
 describe("ADM Bulk Link Capture, Hotkeys & Firefox MV3 (Ticket 16)", () => {
   it("extracts, resolves, classifies, and deduplicates links from selection or full page", () => {

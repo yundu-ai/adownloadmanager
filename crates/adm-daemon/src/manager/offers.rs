@@ -48,33 +48,40 @@ pub struct OfferResponseInput {
 impl DownloadManager {
     pub async fn handle_offer_download(&self, mut input: OfferInput) -> MessageBody {
         let target_url = input.final_url.unwrap_or(input.url);
-        if let Some(refresh_tid) = self.active_refresh_task_id().await {
-            if let Ok(tid) = self
-                .complete_address_refresh(super::refresh::RefreshCompletionInput {
-                    task_id: refresh_tid,
-                    new_url: target_url,
-                    headers: input.headers,
-                    referer: input.referer,
-                    cookies: input.cookies,
-                    user_agent: input.user_agent,
-                })
-                .await
-            {
+        let offered_kind = if is_media_manifest_url(&target_url) {
+            "media"
+        } else {
+            "file"
+        };
+        if let Some((refresh_tid, refresh_kind)) = self.active_refresh_target().await {
+            if refresh_kind == offered_kind {
+                if let Ok(tid) = self
+                    .complete_address_refresh(super::refresh::RefreshCompletionInput {
+                        task_id: refresh_tid,
+                        new_url: target_url,
+                        headers: input.headers,
+                        referer: input.referer,
+                        cookies: input.cookies,
+                        user_agent: input.user_agent,
+                    })
+                    .await
+                {
+                    return MessageBody::DownloadDecision {
+                        accepted: true,
+                        task_id: Some(tid),
+                        reason: Some("address refreshed".into()),
+                        offer_id: None,
+                        pending_confirmation: false,
+                    };
+                }
                 return MessageBody::DownloadDecision {
-                    accepted: true,
-                    task_id: Some(tid),
-                    reason: Some("address refreshed".into()),
+                    accepted: false,
+                    task_id: None,
+                    reason: Some("address refresh failed".into()),
                     offer_id: None,
                     pending_confirmation: false,
                 };
             }
-            return MessageBody::DownloadDecision {
-                accepted: false,
-                task_id: None,
-                reason: Some("address refresh failed".into()),
-                offer_id: None,
-                pending_confirmation: false,
-            };
         }
 
         if let Some(r) = input.referer.clone() {

@@ -56,6 +56,18 @@ impl ProgressTracker {
         }
     }
 
+    /// Record a Media Fragment that was already persisted on disk before this session (resume fast-path)
+    /// without decrementing `active_workers`.
+    pub(crate) fn mark_precompleted(&self, idx: usize, fragment_bytes: u64) {
+        self.live_bytes.fetch_add(fragment_bytes, Ordering::Relaxed);
+        self.done_segments.fetch_add(1, Ordering::Relaxed);
+        self.completed_bytes
+            .fetch_add(fragment_bytes, Ordering::Relaxed);
+        if let Some(slot) = self.states.get(idx) {
+            slot.store(2, Ordering::Relaxed);
+        }
+    }
+
     pub(crate) fn mark_failed(&self, idx: usize) {
         self.active_workers.fetch_sub(1, Ordering::Relaxed);
         if let Some(slot) = self.states.get(idx) {

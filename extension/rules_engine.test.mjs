@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const rules = require("../rules_engine.js");
+const rules = require("./rules_engine.js");
 
 describe("ADM Extension Rules Engine (Ticket 14)", () => {
   it("matches exact and wildcard excluded domains accurately", () => {
@@ -47,6 +47,7 @@ describe("ADM Extension Rules Engine (Ticket 14)", () => {
     assert.equal(dashByBody.isDrmHint, true);
 
     assert.equal(rules.classifyMediaResponse("https://site.test/page.html", "text/html", "<html>"), null);
+    assert.equal(rules.classifyMediaResponse("https://cdn.test/seg01.ts", "video/mp2t", ""), null);
   });
 
   it("extracts media URLs from declarative JSON Site Rules", () => {

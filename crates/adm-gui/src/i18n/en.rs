@@ -64,6 +64,7 @@ pub(super) static EN: Strings = Strings {
     dlg_delete_with_file: "Also delete local file(s) on disk",
     props_title: "Task Properties",
     props_description: "Description:",
+    props_headers_label: "Custom Headers (Key: Value per line):",
     props_expected_checksum: "Expected Checksum (MD5/SHA-1/SHA-256):",
     props_actual_checksum: "Actual Checksum:",
     props_checksum_status: "Verification:",

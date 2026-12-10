@@ -153,13 +153,7 @@ impl MediaDownloader {
                         .collect();
 
                     let is_drm = !drm_systems.is_empty();
-                    let drm_message = is_drm.then(|| {
-                        format!(
-                            "受 DRM 保护 ({})，无法下载 / DRM protected ({}), cannot download",
-                            drm_systems.join(", "),
-                            drm_systems.join(", ")
-                        )
-                    });
+                    let drm_message = format_drm_message(&drm_systems);
                     Ok(MediaProbeReport {
                         protocol: "HLS".into(),
                         manifest_url: manifest_url.to_string(),
@@ -180,13 +174,7 @@ impl MediaDownloader {
                         drm_systems.push(m);
                     }
                     let is_drm = !drm_systems.is_empty();
-                    let drm_message = is_drm.then(|| {
-                        format!(
-                            "受 DRM 保护 ({})，无法下载 / DRM protected ({}), cannot download",
-                            drm_systems.join(", "),
-                            drm_systems.join(", ")
-                        )
-                    });
+                    let drm_message = format_drm_message(&drm_systems);
                     Ok(MediaProbeReport {
                         protocol: "HLS".into(),
                         manifest_url: manifest_url.to_string(),
@@ -296,13 +284,11 @@ impl MediaDownloader {
                 first.is_default = true;
             }
 
-            let drm_message = manifest.is_drm_protected.then(|| {
-                format!(
-                    "受 DRM 保护 ({})，无法下载 / DRM protected ({}), cannot download",
-                    manifest.drm_systems.join(", "),
-                    manifest.drm_systems.join(", ")
-                )
-            });
+            let drm_message = if manifest.is_drm_protected {
+                format_drm_message(&manifest.drm_systems)
+            } else {
+                None
+            };
 
             Ok(MediaProbeReport {
                 protocol: "DASH".into(),
@@ -321,6 +307,16 @@ impl MediaDownloader {
             ))
         }
     }
+}
+
+fn format_drm_message(drm_systems: &[String]) -> Option<String> {
+    if drm_systems.is_empty() {
+        return None;
+    }
+    let joined = drm_systems.join(", ");
+    Some(format!(
+        "受 DRM 保护 ({joined})，无法下载 / DRM protected ({joined}), cannot download"
+    ))
 }
 
 fn format_video_label(

@@ -8,8 +8,6 @@
     "application/dash+xml": "dash",
     "video/mp4": "mp4",
     "video/webm": "webm",
-    "video/mp2t": "hls",
-    "audio/mp4": "m4a",
   };
 
   function matchesDomainPattern(host, pattern) {
@@ -181,6 +179,7 @@
     }
 
     const defaultAudio = probeResult.audio_tracks?.[0] || null;
+    const defaultSub = probeResult.subtitle_tracks?.[0] || null;
     const items = [];
     for (const v of probeResult.video_variants || []) {
       const est = formatBytesShort(v.estimated_bytes);
@@ -213,6 +212,9 @@
       drmProtected: false,
       drmMessage: null,
       suggestedTitle: probeResult.suggested_title || fallbackEntry?.pageTitle || "video.mp4",
+      audioTracks: probeResult.audio_tracks || [],
+      subtitleTracks: probeResult.subtitle_tracks || [],
+      defaultSubtitleId: defaultSub ? defaultSub.id : null,
       items,
     };
   }
