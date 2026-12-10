@@ -1,10 +1,15 @@
 pub mod auth;
+pub mod batch_io;
 pub mod framing;
 pub mod protocol;
 pub mod settings;
 
 pub use auth::{
     is_authorized_ws_client, is_trusted_extension_origin, load_or_create_token, token_file_path,
+};
+pub use batch_io::{
+    expand_batch_pattern, parse_ef2, parse_import_file, parse_txt_urls, serialize_ef2,
+    serialize_txt_urls, BatchTransferEntry, DEFAULT_MAX_BATCH_ITEMS,
 };
 pub use framing::{
     read_frame_async, read_frame_sync, write_frame_async, write_frame_sync, FrameError,

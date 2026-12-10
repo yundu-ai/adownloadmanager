@@ -88,6 +88,7 @@ async fn custom_queue_crud_reordering_and_scheduled_start_stop_windows() {
                     referer: None,
                     cookies: None,
                     user_agent: None,
+                    description: None,
                     headers: HashMap::new(),
                 },
                 BatchDownloadItem {
@@ -96,6 +97,7 @@ async fn custom_queue_crud_reordering_and_scheduled_start_stop_windows() {
                     referer: None,
                     cookies: None,
                     user_agent: None,
+                    description: None,
                     headers: HashMap::new(),
                 },
                 BatchDownloadItem {
@@ -104,6 +106,7 @@ async fn custom_queue_crud_reordering_and_scheduled_start_stop_windows() {
                     referer: None,
                     cookies: None,
                     user_agent: None,
+                    description: None,
                     headers: HashMap::new(),
                 },
             ],

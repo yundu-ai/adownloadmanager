@@ -4,9 +4,9 @@
 
 **Blocked by:** 05: 主 Queue 并发控制与 Queued 排队自动接棒, 07: 三端系统托盘常驻、原生目录框与主列表右键完整操作
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 新增 **Batch Pattern** 弹窗，支持单/多组数字区间（含前导零宽度与步长）和字母区间通配符实时预览展开条目，选定目标 **Category** 与 **Queue** 后一键批量创建任务
-- [ ] 支持导入纯文本 `.txt` URL 列表与 IDM `.ef2` 格式文件（解析 URL、Referer、Cookie、User-Agent、描述等元数据），并在导入前预览勾选
-- [ ] 支持将当前选中任务、指定 **Queue** 或全部任务导出为 `.txt` 或 `.ef2` 文件
-- [ ] 自动化测试覆盖 **Batch Pattern** 边界展开（前导零、倒序/非法语法报错、大批量上限保护）以及 `.ef2` 与 `.txt` 导入导出往返保真
+- [x] 新增 **Batch Pattern** 弹窗，支持单/多组数字区间（含前导零宽度与步长）和字母区间通配符实时预览展开条目，选定目标 **Category** 与 **Queue** 后一键批量创建任务
+- [x] 支持导入纯文本 `.txt` URL 列表与 IDM `.ef2` 格式文件（解析 URL、Referer、Cookie、User-Agent、描述等元数据），并在导入前预览勾选
+- [x] 支持将当前选中任务、指定 **Queue** 或全部任务导出为 `.txt` 或 `.ef2` 文件
+- [x] 自动化测试覆盖 **Batch Pattern** 边界展开（前导零、倒序/非法语法报错、大批量上限保护）以及 `.ef2` 与 `.txt` 导入导出往返保真

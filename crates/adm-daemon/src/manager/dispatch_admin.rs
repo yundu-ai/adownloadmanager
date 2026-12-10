@@ -1,4 +1,7 @@
-use adm_ipc::{BatchDownloadItem, Envelope, MessageBody, RemuxBackendPreference, SiteRule};
+use adm_ipc::{
+    serialize_ef2, serialize_txt_urls, BatchDownloadItem, BatchTransferEntry, Envelope,
+    MessageBody, RemuxBackendPreference, SiteRule,
+};
 use adm_media::RemuxBackend;
 
 use super::{infer_name_from_url, DownloadManager};
@@ -54,6 +57,10 @@ impl DownloadManager {
                     start_paused: false,
                     known_total_bytes: None,
                     expected_checksum: None,
+                    description: item
+                        .description
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty()),
                 })
                 .await;
             task_ids.push(tid);
@@ -61,6 +68,61 @@ impl DownloadManager {
         MessageBody::BatchDownloadResult {
             accepted_count: task_ids.len(),
             task_ids,
+        }
+    }
+
+    pub(crate) async fn handle_export_tasks(
+        &self,
+        format: String,
+        task_ids: Vec<String>,
+        queue_id: Option<String>,
+    ) -> MessageBody {
+        let entries: Vec<BatchTransferEntry> = {
+            let guard = self.tasks.read().await;
+            let mut list: Vec<_> = guard.values().collect();
+            list.sort_by_key(|e| (e.status.queue_order, e.created_at));
+            list.into_iter()
+                .filter(|e| {
+                    if !task_ids.is_empty() {
+                        task_ids.iter().any(|id| id == &e.status.task_id)
+                    } else if let Some(ref qid) = queue_id {
+                        &e.status.queue_id == qid
+                    } else {
+                        true
+                    }
+                })
+                .map(|e| {
+                    let find_hdr = |name: &str| -> Option<String> {
+                        e.headers
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                            .map(|(_, v)| v.clone())
+                    };
+                    BatchTransferEntry {
+                        url: e.status.url.clone(),
+                        filename: Some(e.status.filename.clone()),
+                        referer: e.status.referer.clone().or_else(|| find_hdr("referer")),
+                        cookies: find_hdr("cookie"),
+                        user_agent: find_hdr("user-agent"),
+                        username: None,
+                        password: None,
+                        description: e.status.description.clone(),
+                        headers: std::collections::HashMap::new(),
+                    }
+                })
+                .collect()
+        };
+        let count = entries.len();
+        let fmt_lower = format.trim().to_ascii_lowercase();
+        let (norm_fmt, content) = if fmt_lower == "ef2" {
+            ("ef2".to_string(), serialize_ef2(&entries))
+        } else {
+            ("txt".to_string(), serialize_txt_urls(&entries))
+        };
+        MessageBody::ExportedTasks {
+            format: norm_fmt,
+            content,
+            count,
         }
     }
 
@@ -136,6 +198,11 @@ impl DownloadManager {
 
     pub(crate) async fn handle_admin_message(&self, body: MessageBody) -> MessageBody {
         match body {
+            MessageBody::ExportTasks {
+                format,
+                task_ids,
+                queue_id,
+            } => self.handle_export_tasks(format, task_ids, queue_id).await,
             MessageBody::ListQueues => MessageBody::QueueList {
                 queues: self.list_queues_snapshot().await,
             },

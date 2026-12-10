@@ -124,6 +124,7 @@ impl DownloadManager {
                     start_paused: false,
                     known_total_bytes: input.file_size,
                     expected_checksum: None,
+                    description: None,
                 })
                 .await;
             return MessageBody::DownloadDecision {
@@ -300,6 +301,7 @@ impl DownloadManager {
                             .expected_checksum
                             .map(|s| s.trim().to_string())
                             .filter(|s| !s.is_empty()),
+                        description: None,
                     })
                     .await;
 

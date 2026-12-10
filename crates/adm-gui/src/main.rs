@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod batch_dialog;
 mod bottom_panel;
 mod categories_tab;
 mod clipboard_drop;
@@ -30,6 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
+use batch_dialog::BatchDialogState;
 use bottom_panel::show_bottom_panel;
 use clipboard_drop::{ClipboardMonitorState, DropTargetState};
 use dialogs::AddDialogsState;
@@ -60,6 +62,7 @@ struct AdmGuiApp {
     seen_focus_counter: u64,
     options_dlg: OptionsDialogState,
     add_dialogs: AddDialogsState,
+    batch_dialog: BatchDialogState,
     offer_dialogs: OfferDialogsState,
     progress_windows: TaskProgressWindowsState,
     queue_scheduler_ui: QueueSchedulerUiState,
@@ -95,6 +98,7 @@ impl AdmGuiApp {
             seen_focus_counter: 0,
             options_dlg,
             add_dialogs: AddDialogsState::new(default_conns),
+            batch_dialog: BatchDialogState::default(),
             offer_dialogs: OfferDialogsState::default(),
             progress_windows: TaskProgressWindowsState::default(),
             queue_scheduler_ui: QueueSchedulerUiState::default(),
@@ -254,6 +258,9 @@ impl eframe::App for AdmGuiApp {
                 if ui.button(s.btn_media_stream).clicked() {
                     self.add_dialogs.show_add_media = true;
                 }
+                if ui.button(s.btn_batch_io).clicked() {
+                    self.batch_dialog.open = true;
+                }
                 ui.separator();
 
                 let sel_ids = self.table.selected_list();
@@ -387,6 +394,17 @@ impl eframe::App for AdmGuiApp {
             .sync_auto_open(&tasks_all, self.settings.auto_open_progress_window);
         self.progress_windows
             .show(ctx, self.lang, &tasks_all, &self.client);
+        self.batch_dialog
+            .sync_export(snap.exported_version, snap.exported_tasks.as_ref());
+        let selected_for_export = self.table.selected_list();
+        self.batch_dialog.show(
+            ctx,
+            self.lang,
+            &categories_all,
+            &queues_all,
+            &selected_for_export,
+            &self.client,
+        );
         self.queue_scheduler_ui
             .show(ctx, self.lang, &queues_all, &tasks_all, &self.client);
         show_power_countdown_modal(ctx, self.lang, snap.power_countdown.as_ref(), &self.client);

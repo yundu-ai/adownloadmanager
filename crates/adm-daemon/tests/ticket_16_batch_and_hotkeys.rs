@@ -79,6 +79,7 @@ async fn batch_download_files_enqueues_into_target_queue_and_hot_pushes_hotkey()
                     referer: Some("https://gallery.example/page".into()),
                     cookies: None,
                     user_agent: None,
+                    description: None,
                     headers: HashMap::new(),
                 },
                 BatchDownloadItem {
@@ -87,6 +88,7 @@ async fn batch_download_files_enqueues_into_target_queue_and_hot_pushes_hotkey()
                     referer: Some("https://gallery.example/page".into()),
                     cookies: None,
                     user_agent: None,
+                    description: None,
                     headers: HashMap::new(),
                 },
                 BatchDownloadItem {
@@ -95,6 +97,7 @@ async fn batch_download_files_enqueues_into_target_queue_and_hot_pushes_hotkey()
                     referer: None,
                     cookies: None,
                     user_agent: None,
+                    description: None,
                     headers: HashMap::new(),
                 },
             ],

@@ -167,6 +167,7 @@ impl DownloadManager {
                         expected_checksum: expected_checksum
                             .map(|s| s.trim().to_string())
                             .filter(|s| !s.is_empty()),
+                        description: None,
                     })
                     .await;
                 MessageBody::DownloadDecision {

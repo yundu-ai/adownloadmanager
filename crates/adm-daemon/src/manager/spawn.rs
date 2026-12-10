@@ -29,6 +29,7 @@ pub struct FileDownloadParams {
     pub start_paused: bool,
     pub known_total_bytes: Option<u64>,
     pub expected_checksum: Option<String>,
+    pub description: Option<String>,
 }
 
 impl DownloadManager {
@@ -81,6 +82,7 @@ impl DownloadManager {
             start_paused: false,
             known_total_bytes: None,
             expected_checksum: None,
+            description: None,
         })
         .await
     }
@@ -101,6 +103,7 @@ impl DownloadManager {
             start_paused,
             known_total_bytes,
             expected_checksum,
+            description,
         } = params;
 
         let normalized_method = method
@@ -242,7 +245,7 @@ impl DownloadManager {
                 method: normalized_method.clone(),
                 post_body_b64: post_body_b64.clone(),
                 referer: referer_val.clone(),
-                description: None,
+                description: description.clone(),
                 expected_checksum: expected_checksum.clone(),
                 actual_checksum: None,
                 checksum_status: None,
@@ -274,7 +277,7 @@ impl DownloadManager {
                 completion_action: TaskCompletionAction::None,
                 created_at: now,
                 referer: referer_val,
-                description: None,
+                description,
                 expected_checksum,
                 actual_checksum: None,
                 checksum_status: None,

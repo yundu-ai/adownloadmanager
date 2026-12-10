@@ -310,5 +310,7 @@ pub struct BatchDownloadItem {
     #[serde(default)]
     pub user_agent: Option<String>,
     #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
     pub headers: std::collections::HashMap<String, String>,
 }

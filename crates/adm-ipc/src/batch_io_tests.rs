@@ -1,0 +1,98 @@
+use super::*;
+
+#[test]
+fn expands_numeric_letter_step_and_multi_group_patterns() {
+    let padded = expand_batch_pattern("https://cdn.example/img_[001-004].jpg", 100).unwrap();
+    assert_eq!(
+        padded,
+        vec![
+            "https://cdn.example/img_001.jpg",
+            "https://cdn.example/img_002.jpg",
+            "https://cdn.example/img_003.jpg",
+            "https://cdn.example/img_004.jpg",
+        ]
+    );
+
+    let stepped = expand_batch_pattern("https://ex/p_[01-07:3].png", 100).unwrap();
+    assert_eq!(
+        stepped,
+        vec![
+            "https://ex/p_01.png",
+            "https://ex/p_04.png",
+            "https://ex/p_07.png",
+        ]
+    );
+
+    let cartesian = expand_batch_pattern("https://ex/[a-b]_[1-2].zip", 100).unwrap();
+    assert_eq!(
+        cartesian,
+        vec![
+            "https://ex/a_1.zip",
+            "https://ex/a_2.zip",
+            "https://ex/b_1.zip",
+            "https://ex/b_2.zip",
+        ]
+    );
+
+    let upper = expand_batch_pattern("https://ex/vol_[A-C].pdf", 100).unwrap();
+    assert_eq!(
+        upper,
+        vec![
+            "https://ex/vol_A.pdf",
+            "https://ex/vol_B.pdf",
+            "https://ex/vol_C.pdf",
+        ]
+    );
+}
+
+#[test]
+fn rejects_reversed_invalid_and_oversized_batch_patterns() {
+    assert!(expand_batch_pattern("https://ex/[10-1].bin", 100).is_err());
+    assert!(expand_batch_pattern("https://ex/[z-a].bin", 100).is_err());
+    assert!(expand_batch_pattern("https://ex/[a-Z].bin", 100).is_err());
+    assert!(expand_batch_pattern("https://ex/[1-5:0].bin", 100).is_err());
+    assert!(expand_batch_pattern("https://ex/[001-100.bin", 100).is_err());
+    assert!(expand_batch_pattern("https://ex/[].bin", 100).is_err());
+    // Cartesian cap protection: 100 * 100 = 10_000 > 500
+    assert!(expand_batch_pattern("https://ex/[001-100]/[001-100].bin", 500).is_err());
+}
+
+#[test]
+fn roundtrips_ef2_and_txt_formats_with_full_metadata() {
+    let entries = vec![
+        BatchTransferEntry {
+            url: "https://files.example.com/release.zip".into(),
+            filename: Some("release.zip".into()),
+            referer: Some("https://files.example.com/downloads".into()),
+            cookies: Some("sid=xyz123; theme=dark".into()),
+            user_agent: Some("ADM/1.0".into()),
+            username: Some("alice".into()),
+            password: Some("s3cr3t".into()),
+            description: Some("Main release archive".into()),
+            headers: HashMap::new(),
+        },
+        BatchTransferEntry {
+            url: "ftp://mirror.example.org/pub/readme.txt".into(),
+            filename: None,
+            referer: None,
+            cookies: None,
+            user_agent: None,
+            username: None,
+            password: None,
+            description: Some("Mirror readme".into()),
+            headers: HashMap::new(),
+        },
+    ];
+
+    let ef2 = serialize_ef2(&entries);
+    let parsed_ef2 = parse_import_file(&ef2, Some("backup.ef2")).unwrap();
+    assert_eq!(parsed_ef2, entries);
+
+    let txt = serialize_txt_urls(&entries);
+    let parsed_txt = parse_import_file(&txt, Some("links.txt")).unwrap();
+    assert_eq!(parsed_txt.len(), 2);
+    assert_eq!(parsed_txt[0].url, entries[0].url);
+    assert_eq!(parsed_txt[1].url, entries[1].url);
+
+    assert!(parse_ef2("<\nhttps://broken.example/file.bin\n").is_err());
+}

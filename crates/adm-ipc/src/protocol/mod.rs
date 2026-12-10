@@ -134,6 +134,20 @@ pub enum MessageBody {
         accepted_count: usize,
         task_ids: Vec<String>,
     },
+    /// Export selected tasks, a Queue's tasks, or all tasks to `.txt` or IDM `.ef2` format.
+    ExportTasks {
+        /// `"txt"` | `"ef2"`
+        format: String,
+        #[serde(default)]
+        task_ids: Vec<String>,
+        #[serde(default)]
+        queue_id: Option<String>,
+    },
+    ExportedTasks {
+        format: String,
+        content: String,
+        count: usize,
+    },
     /// Daemon decision telling the caller whether a download was accepted and its task ID.
     DownloadDecision {
         accepted: bool,

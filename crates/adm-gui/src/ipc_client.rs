@@ -34,6 +34,8 @@ pub struct ClientSnapshot {
     pub site_rules: Vec<SiteRule>,
     pub site_rules_version: u64,
     pub power_countdown: Option<PowerCountdownSnapshot>,
+    pub exported_tasks: Option<(String, String, usize)>,
+    pub exported_version: u64,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -63,6 +65,8 @@ impl Default for ClientSnapshot {
             site_rules: Vec::new(),
             site_rules_version: 0,
             power_countdown: None,
+            exported_tasks: None,
+            exported_version: 0,
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -344,6 +348,15 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
             {
                 g.power_countdown = None;
             }
+            false
+        }
+        MessageBody::ExportedTasks {
+            format,
+            content,
+            count,
+        } => {
+            g.exported_tasks = Some((format, content, count));
+            g.exported_version += 1;
             false
         }
         MessageBody::MediaProbeResult { result } => {
