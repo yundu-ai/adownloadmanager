@@ -10,6 +10,8 @@ use crate::diagnostics_tab::show_diagnostics_tab;
 use crate::i18n::{tr, Language};
 use crate::ipc_client::DaemonClient;
 use crate::picker::pick_folder;
+use crate::proxy_tab::show_proxy_tab;
+use crate::site_logins_tab::SiteLoginsEditorState;
 use crate::site_rules_ui::SiteRulesEditorState;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,6 +22,7 @@ pub enum OptionsTab {
     Download,
     Connection,
     Proxy,
+    SiteLogins,
     Integration,
 }
 
@@ -29,8 +32,10 @@ pub struct OptionsDialogState {
     pub draft: AppSettings,
     pub exts_text: String,
     pub excluded_text: String,
+    pub bypass_text: String,
     pub global_limit_text: String,
     pub categories_editor: CategoriesEditorState,
+    pub site_logins_editor: SiteLoginsEditorState,
     pub site_rules_editor: SiteRulesEditorState,
     pub new_rule_pattern: String,
     pub new_rule_conns: usize,
@@ -46,6 +51,7 @@ impl OptionsDialogState {
             .collect::<Vec<_>>()
             .join(" ");
         let excluded_text = settings.excluded_domains.join(" ");
+        let bypass_text = settings.proxy_bypass_list.join(" ");
         let global_limit_text = settings.global_speed_limit_kbps.to_string();
         Self {
             open: false,
@@ -53,8 +59,10 @@ impl OptionsDialogState {
             draft: settings,
             exts_text,
             excluded_text,
+            bypass_text,
             global_limit_text,
             categories_editor: CategoriesEditorState::default(),
+            site_logins_editor: SiteLoginsEditorState::default(),
             site_rules_editor: SiteRulesEditorState::default(),
             new_rule_pattern: String::new(),
             new_rule_conns: 2,
@@ -102,6 +110,7 @@ impl OptionsDialogState {
                     ui.selectable_value(&mut self.tab, OptionsTab::Download, s.tab_download);
                     ui.selectable_value(&mut self.tab, OptionsTab::Connection, s.tab_connection);
                     ui.selectable_value(&mut self.tab, OptionsTab::Proxy, s.tab_proxy);
+                    ui.selectable_value(&mut self.tab, OptionsTab::SiteLogins, s.tab_site_logins);
                     ui.selectable_value(
                         &mut self.tab,
                         OptionsTab::Integration,
@@ -391,71 +400,10 @@ impl OptionsDialogState {
                         }
                     }
                     OptionsTab::Proxy => {
-                        ui.radio_value(
-                            &mut self.draft.proxy_mode,
-                            "direct".to_string(),
-                            s.opt_proxy_direct,
-                        );
-                        ui.radio_value(
-                            &mut self.draft.proxy_mode,
-                            "system".to_string(),
-                            s.opt_proxy_system,
-                        );
-                        ui.radio_value(
-                            &mut self.draft.proxy_mode,
-                            "manual".to_string(),
-                            s.opt_proxy_manual,
-                        );
-
-                        ui.add_space(6.0);
-                        ui.add_enabled_ui(self.draft.proxy_mode == "manual", |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(s.opt_proxy_scheme);
-                                egui::ComboBox::from_id_salt("opt_proxy_scheme")
-                                    .selected_text(&self.draft.proxy_scheme)
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(
-                                            &mut self.draft.proxy_scheme,
-                                            "http".into(),
-                                            "http",
-                                        );
-                                        ui.selectable_value(
-                                            &mut self.draft.proxy_scheme,
-                                            "https".into(),
-                                            "https",
-                                        );
-                                        ui.selectable_value(
-                                            &mut self.draft.proxy_scheme,
-                                            "socks5h".into(),
-                                            "socks5h",
-                                        );
-                                    });
-                                ui.label(s.opt_proxy_host);
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.draft.proxy_host)
-                                        .desired_width(150.0),
-                                );
-                                ui.label(s.opt_proxy_port);
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.draft.proxy_port)
-                                        .desired_width(60.0),
-                                );
-                            });
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                ui.label(s.opt_proxy_user);
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.draft.proxy_username)
-                                        .desired_width(140.0),
-                                );
-                                ui.label(s.opt_proxy_pass);
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.draft.proxy_password)
-                                        .password(true)
-                                        .desired_width(140.0),
-                                );
-                            });
-                        });
+                        show_proxy_tab(ui, lang, &mut self.draft, &mut self.bypass_text);
+                    }
+                    OptionsTab::SiteLogins => {
+                        self.site_logins_editor.show(ui, lang, &mut self.draft);
                     }
                     OptionsTab::Integration => {
                         show_diagnostics_tab(ui, lang, &mut self.draft, connected, diagnostics, client);
@@ -477,6 +425,11 @@ impl OptionsDialogState {
                             .collect();
                         self.draft.excluded_domains = self
                             .excluded_text
+                            .split_whitespace()
+                            .map(String::from)
+                            .collect();
+                        self.draft.proxy_bypass_list = self
+                            .bypass_text
                             .split_whitespace()
                             .map(String::from)
                             .collect();

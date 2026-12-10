@@ -12,7 +12,7 @@ use crate::auth::send_with_auth;
 use crate::conflict::{finalize_part_file, part_path_for};
 use crate::error::{AdmError, Result};
 use crate::probe::{probe_request, ProbeInfo};
-use crate::proxy::{apply_proxy, ProxyConfig, ResolvedProxy};
+use crate::proxy::{apply_proxy_with_bypass, ProxyConfig, ResolvedProxy};
 pub use crate::rate_limiter::DownloadControl;
 pub use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
 use crate::scheduler::DynamicSegmentScheduler;
@@ -40,6 +40,14 @@ impl DownloadEngine {
     }
 
     pub fn with_proxy_and_ua(proxy: &ProxyConfig, user_agent: &str) -> Result<Self> {
+        Self::with_proxy_bypass_and_ua(proxy, &[], user_agent)
+    }
+
+    pub fn with_proxy_bypass_and_ua(
+        proxy: &ProxyConfig,
+        bypass_list: &[String],
+        user_agent: &str,
+    ) -> Result<Self> {
         let ua = if user_agent.trim().is_empty() {
             DEFAULT_USER_AGENT
         } else {
@@ -50,7 +58,7 @@ impl DownloadEngine {
             .tcp_keepalive(Some(Duration::from_secs(30)))
             .connect_timeout(Duration::from_secs(20))
             .user_agent(ua);
-        let (builder, resolved_proxy) = apply_proxy(builder, proxy);
+        let (builder, resolved_proxy) = apply_proxy_with_bypass(builder, proxy, bypass_list);
         let client = builder.build()?;
         Ok(Self {
             client,
@@ -64,6 +72,7 @@ impl DownloadEngine {
             resolved_proxy: ResolvedProxy {
                 url: None,
                 source: "custom-client",
+                pac_script: None,
             },
         }
     }
@@ -82,6 +91,9 @@ impl DownloadEngine {
         control: DownloadControl,
         progress_tx: Option<broadcast::Sender<ProgressEvent>>,
     ) -> Result<DownloadSummary> {
+        if crate::ftp::is_ftp_url(&req.url) {
+            return crate::ftp::download_ftp(req, control, progress_tx).await;
+        }
         let started = Instant::now();
         let method = req.parsed_method()?;
         let body_bytes = req.body.as_ref().map(|b| Bytes::copy_from_slice(b));

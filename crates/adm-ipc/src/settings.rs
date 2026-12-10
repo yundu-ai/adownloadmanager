@@ -22,9 +22,16 @@ pub struct HostConnectionRule {
     pub max_connections: usize,
 }
 
+fn default_site_login_protocol() -> String {
+    "all".to_string()
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SiteLogin {
     pub pattern: String,
+    /// `"http"` | `"ftp"` | `"all"`
+    #[serde(default = "default_site_login_protocol")]
+    pub protocol: String,
     pub username: String,
     pub password: String,
     #[serde(default)]
@@ -35,6 +42,7 @@ impl fmt::Debug for SiteLogin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SiteLogin")
             .field("pattern", &self.pattern)
+            .field("protocol", &self.protocol)
             .field("username", &self.username)
             .field(
                 "password",
@@ -68,7 +76,7 @@ pub struct AppSettings {
     /// Site credentials matched by host pattern for HTTP Basic / Digest / NTLM authentication.
     #[serde(default)]
     pub site_logins: Vec<SiteLogin>,
-    /// `"system"` | `"direct"` | `"manual"`
+    /// `"system"` | `"direct"` | `"manual"` | `"pac"`
     pub proxy_mode: String,
     /// `"http"` | `"https"` | `"socks5h"`
     pub proxy_scheme: String,
@@ -76,6 +84,12 @@ pub struct AppSettings {
     pub proxy_port: String,
     pub proxy_username: String,
     pub proxy_password: String,
+    /// PAC auto-proxy script location (local file path, `file://`, or `http(s)://` URL).
+    #[serde(default)]
+    pub proxy_pac_url: String,
+    /// Domain patterns bypassing proxies (exact or wildcard, e.g. `*.internal.corp`, `localhost`).
+    #[serde(default)]
+    pub proxy_bypass_list: Vec<String>,
     #[serde(default)]
     pub conflict_policy: ConflictPolicy,
     /// When true, browser-captured Download Offers skip the confirmation dialog and start immediately.
@@ -153,6 +167,8 @@ impl Default for AppSettings {
             proxy_port: "7897".to_string(),
             proxy_username: String::new(),
             proxy_password: String::new(),
+            proxy_pac_url: String::new(),
+            proxy_bypass_list: Vec::new(),
             conflict_policy: ConflictPolicy::default(),
             silent_download_mode: false,
             close_to_tray: true,
@@ -198,6 +214,8 @@ impl fmt::Debug for AppSettings {
                     "[REDACTED]"
                 },
             )
+            .field("proxy_pac_url", &self.proxy_pac_url)
+            .field("proxy_bypass_list", &self.proxy_bypass_list)
             .field("conflict_policy", &self.conflict_policy)
             .field("silent_download_mode", &self.silent_download_mode)
             .field("close_to_tray", &self.close_to_tray)
@@ -298,6 +316,7 @@ mod tests {
         settings.proxy_password = "super-secret-proxy-pw".into();
         settings.site_logins.push(SiteLogin {
             pattern: "*.example.com".into(),
+            protocol: "all".into(),
             username: "alice".into(),
             password: "super-secret-site-pw".into(),
             domain: None,

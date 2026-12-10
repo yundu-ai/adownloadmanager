@@ -1,107 +1,185 @@
 use reqwest::Proxy;
 use serde::{Deserialize, Serialize};
 use tracing::info;
+use url::Url;
+
+use crate::host_rules::matches_host_pattern;
+use crate::pac::{
+    detect_system_pac_url, evaluate_pac_script, load_pac_script_blocking, sh_exp_match,
+};
 
 /// Proxy configuration mode for `DownloadEngine` and `MediaDownloader`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ProxyConfig {
-    /// Automatically detect Windows Registry Internet Settings / env vars (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`).
+    /// Automatically detect system proxy / PAC / env vars (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`).
     #[default]
     System,
     /// Bypass all proxies and connect directly.
     Direct,
     /// Explicit proxy URL (e.g. `http://127.0.0.1:7897` or `socks5h://127.0.0.1:7897`).
     Custom(String),
+    /// Proxy Auto-Config (PAC) script loaded from a local file path or HTTP(S) URL.
+    Pac {
+        source: String,
+        #[serde(default)]
+        script: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub struct ResolvedProxy {
     pub url: Option<String>,
     pub source: &'static str,
+    pub pac_script: Option<String>,
 }
 
-/// Resolve the effective proxy URL for the given `ProxyConfig`.
+/// Check if `host` matches any entry in the user-configured proxy bypass list (exact, `*.domain`, or glob `*`).
+pub fn is_host_bypassed(host: &str, bypass_list: &[String]) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    if matches!(h.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]") {
+        return true;
+    }
+    bypass_list.iter().any(|pat| {
+        let p = pat.trim();
+        !p.is_empty() && (matches_host_pattern(&h, p) || sh_exp_match(&h, p))
+    })
+}
+
+/// Resolve the effective proxy configuration (including loading PAC script if configured or system-detected).
 pub fn resolve_proxy(config: &ProxyConfig) -> ResolvedProxy {
     match config {
         ProxyConfig::Direct => ResolvedProxy {
             url: None,
             source: "direct",
+            pac_script: None,
         },
-        ProxyConfig::Custom(raw) => {
-            let norm = normalize_proxy_url(raw);
-            ResolvedProxy {
-                url: norm,
-                source: "custom",
+        ProxyConfig::Custom(raw) => ResolvedProxy {
+            url: normalize_proxy_url(raw),
+            source: "custom",
+            pac_script: None,
+        },
+        ProxyConfig::Pac { source, script } => {
+            let loaded = script
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| load_pac_script_blocking(source));
+            if loaded.is_some() {
+                ResolvedProxy {
+                    url: Some(source.clone()),
+                    source: "pac",
+                    pac_script: loaded,
+                }
+            } else {
+                ResolvedProxy {
+                    url: None,
+                    source: "pac (unavailable -> direct)",
+                    pac_script: None,
+                }
             }
         }
         ProxyConfig::System => {
-            // 1. Check standard environment variables first
-            for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+            for var in [
+                "HTTPS_PROXY",
+                "https_proxy",
+                "HTTP_PROXY",
+                "http_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+            ] {
                 if let Ok(val) = std::env::var(var) {
                     if let Some(norm) = normalize_proxy_url(&val) {
                         return ResolvedProxy {
                             url: Some(norm),
                             source: "env",
+                            pac_script: None,
                         };
                     }
                 }
             }
-            // 2. Fall back to Windows Internet Settings Registry (`ProxyEnable` + `ProxyServer`)
+            if let Some(pac_url) = detect_system_pac_url() {
+                if let Some(script) = load_pac_script_blocking(&pac_url) {
+                    return ResolvedProxy {
+                        url: Some(pac_url),
+                        source: "system-pac",
+                        pac_script: Some(script),
+                    };
+                }
+            }
             if let Some(win_proxy) = read_windows_system_proxy() {
                 return ResolvedProxy {
                     url: Some(win_proxy),
                     source: "windows-registry",
+                    pac_script: None,
                 };
             }
             ResolvedProxy {
                 url: None,
                 source: "direct (no system proxy)",
+                pac_script: None,
             }
         }
     }
 }
 
-/// Apply `ProxyConfig` onto a `reqwest::ClientBuilder`.
-/// Automatically bypasses loopback hosts (`127.0.0.1`, `localhost`, `::1`) just like Windows `<local>`.
+/// Pure routing helper determining which proxy URL (or `None` for direct) applies to `target_url`.
+pub fn select_proxy_for_url(
+    resolved: &ResolvedProxy,
+    bypass_list: &[String],
+    target_url: &Url,
+) -> Option<String> {
+    let host = target_url.host_str().unwrap_or("");
+    if is_host_bypassed(host, bypass_list) {
+        return None;
+    }
+    if let Some(script) = &resolved.pac_script {
+        return evaluate_pac_script(script, target_url.as_str(), host);
+    }
+    resolved.url.clone()
+}
+
 pub fn apply_proxy(
-    mut builder: reqwest::ClientBuilder,
+    builder: reqwest::ClientBuilder,
     config: &ProxyConfig,
 ) -> (reqwest::ClientBuilder, ResolvedProxy) {
+    apply_proxy_with_bypass(builder, config, &[])
+}
+
+/// Apply `ProxyConfig` and domain bypass list onto a `reqwest::ClientBuilder`.
+pub fn apply_proxy_with_bypass(
+    mut builder: reqwest::ClientBuilder,
+    config: &ProxyConfig,
+    bypass_list: &[String],
+) -> (reqwest::ClientBuilder, ResolvedProxy) {
     let resolved = resolve_proxy(config);
-    match (&config, &resolved.url) {
-        (ProxyConfig::Direct, _) => {
+    match (&config, &resolved.url, &resolved.pac_script) {
+        (ProxyConfig::Direct, _, _) => {
             builder = builder.no_proxy();
         }
-        (_, Some(proxy_url)) => {
-            let owned = proxy_url.clone();
-            let p = Proxy::custom(move |url| {
-                let is_loopback = matches!(
-                    url.host_str(),
-                    Some("127.0.0.1" | "localhost" | "::1" | "[::1]")
-                );
-                if is_loopback {
-                    None
-                } else {
-                    Some(owned.clone())
-                }
-            });
-            info!(proxy = %proxy_url, source = resolved.source, "configured HTTP/HTTPS proxy (bypassing loopback)");
+        (_, _, Some(_)) | (_, Some(_), _) => {
+            let resolved_clone = resolved.clone();
+            let bypass_owned: Vec<String> = bypass_list.to_vec();
+            let p = Proxy::custom(move |url| select_proxy_for_url(&resolved_clone, &bypass_owned, url));
+            info!(
+                proxy = ?resolved.url,
+                source = resolved.source,
+                bypass_rules = bypass_list.len(),
+                "configured HTTP/HTTPS/PAC proxy"
+            );
             builder = builder.no_proxy().proxy(p);
         }
-        (_, None) => {}
+        _ => {}
     }
     (builder, resolved)
 }
 
 /// Normalize proxy strings such as `127.0.0.1:7897`, `http=127.0.0.1:7897;https=127.0.0.1:7897`,
-/// or `socks=127.0.0.1:1080` into a valid URL accepted by `reqwest::Proxy::all`.
+/// or `socks=127.0.0.1:1080` into a valid URL accepted by `reqwest::Proxy`.
 pub fn normalize_proxy_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
 
-    // Handle Windows per-scheme list: "http=127.0.0.1:7897;https=127.0.0.1:7897;socks=127.0.0.1:7898"
     if trimmed.contains('=') {
         let mut https_val = None;
         let mut http_val = None;
@@ -143,10 +221,8 @@ fn ensure_scheme(host_or_url: &str, default_scheme: &str) -> String {
 
 #[cfg(windows)]
 fn read_windows_system_proxy() -> Option<String> {
-    use std::process::Command;
-    // Query HKCU Internet Settings without requiring extra winreg crate dependencies.
-    // Note: CREATE_NO_WINDOW prevents flashing a console window when invoked from GUI!
     use std::os::windows::process::CommandExt;
+    use std::process::Command;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let out = Command::new("reg")

@@ -287,7 +287,7 @@ impl DownloadManager {
                 }
             }
             MessageBody::GetSettings => {
-                let settings = self.settings().await;
+                let settings = self.settings().await.redacted();
                 let resolved_proxy = self.resolved_proxy_label().await;
                 MessageBody::SettingsSnapshot {
                     settings,

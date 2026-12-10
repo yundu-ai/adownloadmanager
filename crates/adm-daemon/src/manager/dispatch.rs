@@ -17,6 +17,17 @@ pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
             .manual_proxy_url()
             .map(ProxyConfig::Custom)
             .unwrap_or(ProxyConfig::Direct),
+        "pac" => {
+            let src = s.proxy_pac_url.trim().to_string();
+            if src.is_empty() {
+                ProxyConfig::System
+            } else {
+                ProxyConfig::Pac {
+                    source: src,
+                    script: None,
+                }
+            }
+        }
         _ => ProxyConfig::System,
     }
 }
@@ -38,7 +49,27 @@ impl DownloadManager {
 
     pub async fn resolve_site_auth(&self, url: &str) -> Option<HttpAuth> {
         let cfg = self.settings().await;
-        let login = select_best_host_match(url, &cfg.site_logins, |l| l.pattern.as_str())?;
+        let scheme = url
+            .split_once("://")
+            .map(|(s, _)| s.to_ascii_lowercase())
+            .unwrap_or_else(|| "http".to_string());
+        let is_ftp = scheme == "ftp" || scheme == "ftps";
+        let matching: Vec<_> = cfg
+            .site_logins
+            .iter()
+            .filter(|l| {
+                let p = l.protocol.trim().to_ascii_lowercase();
+                if p.is_empty() || p == "all" {
+                    true
+                } else if is_ftp {
+                    p == "ftp" || p == "ftps"
+                } else {
+                    p == "http" || p == "https"
+                }
+            })
+            .cloned()
+            .collect();
+        let login = select_best_host_match(url, &matching, |l| l.pattern.as_str())?;
         let mut auth = HttpAuth::new(login.username.clone(), login.password.clone());
         auth.domain = login.domain.clone();
         Some(auth)

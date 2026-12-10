@@ -112,8 +112,9 @@ impl DownloadManager {
         std::fs::create_dir_all(&settings.download_dir)?;
 
         let proxy = proxy_config_from_settings(&settings);
-        let engine = Arc::new(DownloadEngine::with_proxy_and_ua(
+        let engine = Arc::new(DownloadEngine::with_proxy_bypass_and_ua(
             &proxy,
+            &settings.proxy_bypass_list,
             &settings.default_user_agent,
         )?);
         let global_rate = (settings.global_speed_limit_kbps > 0)
@@ -297,8 +298,9 @@ impl DownloadManager {
             let _ = std::fs::create_dir_all(&next.download_dir);
         }
         let proxy = proxy_config_from_settings(&next);
-        let new_engine = Arc::new(DownloadEngine::with_proxy_and_ua(
+        let new_engine = Arc::new(DownloadEngine::with_proxy_bypass_and_ua(
             &proxy,
+            &next.proxy_bypass_list,
             &next.default_user_agent,
         )?);
         let resolved = new_engine.resolved_proxy().clone();
@@ -338,9 +340,14 @@ impl DownloadManager {
             ProxyConfig::System => s.proxy_mode = "system".into(),
             ProxyConfig::Direct => s.proxy_mode = "direct".into(),
             ProxyConfig::Custom(_) => s.proxy_mode = "manual".into(),
+            ProxyConfig::Pac { source, .. } => {
+                s.proxy_mode = "pac".into();
+                s.proxy_pac_url = source.clone();
+            }
         }
-        let new_engine = Arc::new(DownloadEngine::with_proxy_and_ua(
+        let new_engine = Arc::new(DownloadEngine::with_proxy_bypass_and_ua(
             &config,
+            &s.proxy_bypass_list,
             &s.default_user_agent,
         )?);
         let resolved = new_engine.resolved_proxy().clone();
