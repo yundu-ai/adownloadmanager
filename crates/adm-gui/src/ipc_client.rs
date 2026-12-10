@@ -1,6 +1,6 @@
 use adm_ipc::{
     load_or_create_token, AppSettings, CategoryRule, DownloadOfferDto, Envelope,
-    HealthDiagnosticsDto, MediaProbeResultDto, MessageBody, QueueDto, TaskStatusDto,
+    HealthDiagnosticsDto, MediaProbeResultDto, MessageBody, QueueDto, SiteRule, TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_platform::spawn_sibling_daemon;
@@ -23,6 +23,8 @@ pub struct ClientSnapshot {
     pub media_probe: Option<MediaProbeResultDto>,
     pub media_probe_error: Option<String>,
     pub media_probe_version: u64,
+    pub site_rules: Vec<SiteRule>,
+    pub site_rules_version: u64,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -47,6 +49,8 @@ impl Default for ClientSnapshot {
             media_probe: None,
             media_probe_error: None,
             media_probe_version: 0,
+            site_rules: Vec::new(),
+            site_rules_version: 0,
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -186,6 +190,7 @@ async fn run_ws_loop(
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListQueues).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListPendingOffers).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::GetDiagnostics).await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::ListSiteRules).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await;
 
                 if init_ok {
@@ -295,6 +300,11 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         }
         MessageBody::DiagnosticsReport { report } => {
             g.diagnostics = Some(report);
+            false
+        }
+        MessageBody::SiteRulesList { version, rules } => {
+            g.site_rules_version = version;
+            g.site_rules = rules;
             false
         }
         MessageBody::MediaProbeResult { result } => {

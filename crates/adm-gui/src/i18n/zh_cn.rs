@@ -187,6 +187,8 @@ pub(super) static ZH_CN: Strings = Strings {
     cat_builtin_hint: "（内置 General 分类不可删除）",
     opt_capture_exts: "自动开始下载下列类型的文件（同步至浏览器扩展）:",
     opt_excluded_domains: "下列站点不要自动开始下载:",
+    opt_site_rules_title: "声明式 JSON 站点规则（实时热推送到浏览器扩展）",
+    btn_import_site_rules: "导入 / 应用 JSON 规则",
     opt_space_separated: "（使用空格分隔各扩展名或站点）",
     opt_user_agent: "手动添加下载任务时使用的用户代理 (UA):",
     opt_default_conns: "默认最大连接数:",

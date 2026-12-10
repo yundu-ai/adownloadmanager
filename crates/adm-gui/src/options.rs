@@ -1,6 +1,6 @@
 use adm_ipc::{
     default_capture_extensions, default_excluded_domains, default_user_agent, AppSettings,
-    CategoryRule, ConflictPolicy, HealthDiagnosticsDto, HostConnectionRule,
+    CategoryRule, ConflictPolicy, HealthDiagnosticsDto, HostConnectionRule, SiteRule,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
 };
 use eframe::egui;
@@ -10,6 +10,7 @@ use crate::diagnostics_tab::show_diagnostics_tab;
 use crate::i18n::{tr, Language};
 use crate::ipc_client::DaemonClient;
 use crate::picker::pick_folder;
+use crate::site_rules_ui::SiteRulesEditorState;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OptionsTab {
@@ -30,6 +31,7 @@ pub struct OptionsDialogState {
     pub excluded_text: String,
     pub global_limit_text: String,
     pub categories_editor: CategoriesEditorState,
+    pub site_rules_editor: SiteRulesEditorState,
     pub new_rule_pattern: String,
     pub new_rule_conns: usize,
     pub main_queue_max_concurrent: usize,
@@ -53,6 +55,7 @@ impl OptionsDialogState {
             excluded_text,
             global_limit_text,
             categories_editor: CategoriesEditorState::default(),
+            site_rules_editor: SiteRulesEditorState::default(),
             new_rule_pattern: String::new(),
             new_rule_conns: 2,
             main_queue_max_concurrent: main_queue_max_concurrent.max(1),
@@ -74,6 +77,8 @@ impl OptionsDialogState {
         categories: &[CategoryRule],
         connected: bool,
         diagnostics: Option<&HealthDiagnosticsDto>,
+        site_rules_version: u64,
+        site_rules: &[SiteRule],
         client: &DaemonClient,
     ) -> Option<(AppSettings, usize)> {
         if !self.open {
@@ -179,6 +184,8 @@ impl OptionsDialogState {
                                 }
                             });
                         });
+                        self.site_rules_editor
+                            .show(ui, lang, site_rules_version, site_rules, client);
                     }
                     OptionsTab::Download => {
                         ui.checkbox(

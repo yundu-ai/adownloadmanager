@@ -7,7 +7,7 @@ use crate::settings::{AppSettings, ConflictPolicy};
 pub use dto::{
     default_queue_id, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto, MediaProbeResultDto,
     MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction, QueueDto,
-    RemuxBackendPreference, SegmentDto, TaskCompletionAction, TaskStatusDto,
+    RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 
@@ -48,6 +48,27 @@ pub enum MessageBody {
         auth_token: String,
         capture_extensions: Vec<String>,
         excluded_domains: Vec<String>,
+        #[serde(default)]
+        site_rules: Vec<SiteRule>,
+        #[serde(default)]
+        media_auto_best_quality: bool,
+    },
+    /// Broadcast to connected extensions/clients whenever capture rules, excluded domains, or Site Rules change.
+    ConfigUpdated {
+        capture_extensions: Vec<String>,
+        excluded_domains: Vec<String>,
+        #[serde(default)]
+        site_rules: Vec<SiteRule>,
+        #[serde(default)]
+        media_auto_best_quality: bool,
+    },
+    ListSiteRules,
+    SiteRulesList {
+        version: u64,
+        rules: Vec<SiteRule>,
+    },
+    ImportSiteRulesJson {
+        json: String,
     },
     Ping,
     Pong,

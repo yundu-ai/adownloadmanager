@@ -13,6 +13,7 @@ mod options;
 mod picker;
 mod progress_window;
 mod sidebar;
+mod site_rules_ui;
 mod speed_limiter_ui;
 mod task_properties;
 mod task_table;
@@ -408,6 +409,8 @@ impl eframe::App for AdmGuiApp {
             &categories_all,
             is_connected,
             diagnostics_report.as_ref(),
+            snap.site_rules_version,
+            &snap.site_rules,
             &self.client,
         ) {
             self.apply_new_settings(updated);

@@ -14,7 +14,7 @@
   "content_scripts": [
     {
       "matches": ["*://*/*"],
-      "js": ["content.js"],
+      "js": ["rules_engine.js", "shadow_panel.js", "content.js"],
       "all_frames": true,
       "run_at": "document_start"
     }

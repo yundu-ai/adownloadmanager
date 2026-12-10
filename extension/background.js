@@ -1,35 +1,21 @@
 // ADM MV3 Background Service Worker
-// Dual-channel IPC client:
-//   1. Primary: Local WebSocket (ws://127.0.0.1:17890, subprotocol "adm.v1")
-//   2. Fallback / Auto-Launch: Native Messaging ("com.adm.downloader") -> adm-native-host -> Named Pipe -> adm-daemon
+// Connects to adm-daemon via AdmIpcTransport (WebSocket primary + Native Messaging fallback).
 
-importScripts("post_cache.js", "offer_manager.js");
+importScripts("post_cache.js", "offer_manager.js", "rules_engine.js", "ipc_transport.js");
 
 const DEFAULT_WS_URL = "ws://127.0.0.1:17890";
 const NATIVE_HOST = "com.adm.downloader";
-const MEDIA_MIME_MAP = {
-  "application/vnd.apple.mpegurl": "hls",
-  "application/x-mpegurl": "hls",
-  "application/dash+xml": "dash",
-  "video/mp4": "mp4",
-  "video/webm": "webm",
-};
 
 class AdmBridge {
   constructor() {
-    this.mode = "disconnected"; // "ws" | "native" | "disconnected"
-    this.ws = null;
-    this.port = null;
-    this.seq = 1;
-    this.pending = new Map(); // seq -> { resolve, reject, timer }
-    this.authToken = null;
-    this.wsUrl = DEFAULT_WS_URL;
     this.captureExtensions = new Set([
       "zip", "rar", "7z", "exe", "msi", "iso", "mp4", "mkv", "webm", "mp3", "pdf", "bin",
     ]);
-    this.excludedDomains = new Set();
+    this.excludedDomains = [];
+    this.siteRules = [];
+    this.mediaAutoBestQuality = false;
     this.altSuppressed = false;
-    this.pausedDownloads = new Map(); // downloadId -> { suggest, item }
+    this.pausedDownloads = new Map(); // downloadId -> { item }
     this.offerManager = new PendingOfferManager((offerId) => {
       this.request({
         type: "respond_download_offer",
@@ -40,10 +26,25 @@ class AdmBridge {
     this.postCache = new PostRequestCache();
     this.tabMedia = new Map(); // tabId -> Map<mediaUrl, entry>
     this.tasks = new Map(); // taskId -> TaskStatusDto
-    this.keepaliveTimer = null;
+
+    this.transport = new AdmIpcTransport({
+      defaultWsUrl: DEFAULT_WS_URL,
+      nativeHost: NATIVE_HOST,
+      onEnvelope: (env) => this.onEnvelope(env),
+      onConnected: () => this.onConnected(),
+      onDisconnect: () => this.offerManager.releaseAllToBrowser(),
+    });
 
     this.setupListeners();
-    this.connect();
+    this.transport.connect();
+  }
+
+  get mode() {
+    return this.transport.mode;
+  }
+
+  request(body, timeoutMs = 5000) {
+    return this.transport.request(body, timeoutMs);
   }
 
   setupListeners() {
@@ -71,7 +72,6 @@ class AdmBridge {
       ["responseHeaders"]
     );
 
-    // Context menu: "Download with ADM"
     chrome.runtime.onInstalled.addListener(() => {
       chrome.contextMenus.removeAll(() => {
         chrome.contextMenus.create({
@@ -102,242 +102,156 @@ class AdmBridge {
     });
 
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-      if (msg.kind === "alt_state") {
-        this.altSuppressed = !!msg.held;
-        return false;
-      }
-      if (msg.kind === "media_sniffed") {
-        const tabId = sender.tab?.id ?? -1;
-        this.recordMedia(tabId, {
-          mediaUrl: msg.mediaUrl,
-          mediaKind: msg.mediaKind,
-          pageUrl: msg.pageUrl,
-          pageTitle: msg.pageTitle,
-          preview: msg.preview,
-        });
-        return false;
-      }
-      if (msg.kind === "popup_state") {
-        const tabId = msg.tabId;
-        const mediaList = Array.from(this.tabMedia.get(tabId)?.values() || []);
-        sendResponse({
-          mode: this.mode,
-          tasks: Array.from(this.tasks.values()),
-          media: mediaList,
-        });
-        return false;
-      }
-      if (msg.kind === "popup_download_media") {
-        (async () => {
-          try {
-            const headers = { "User-Agent": navigator.userAgent };
-            if (msg.pageUrl) headers["Referer"] = msg.pageUrl;
-            const cookies = await this.collectCookies(msg.mediaUrl);
-            if (cookies) headers["Cookie"] = cookies;
-            const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "");
-            const res = await this.request({
-              type: "download_media",
-              manifest_url: msg.mediaUrl,
-              filename: titleName || null,
-              headers,
-            });
-            sendResponse({ ok: true, res });
-          } catch (err) {
-            sendResponse({ ok: false, error: String(err) });
-          }
-        })();
-        return true;
-      }
-      if (msg.kind === "popup_reconnect") {
-        this.connect();
-        sendResponse({ ok: true });
-        return false;
-      }
+      return this.handleRuntimeMessage(msg, sender, sendResponse);
+    });
+  }
+
+  handleRuntimeMessage(msg, sender, sendResponse) {
+    if (msg.kind === "alt_state") {
+      this.altSuppressed = !!msg.held;
       return false;
-    });
-  }
-
-  // ---- Dual-Channel Connection State Machine ----
-
-  async connect() {
-    this.disconnect();
-    const wsOk = await this.tryWebSocket(1500);
-    if (wsOk) return;
-    this.connectNativeFallback();
-  }
-
-  tryWebSocket(timeoutMs) {
-    return new Promise((resolve) => {
-      const url = this.authToken
-        ? `${this.wsUrl}/?token=${encodeURIComponent(this.authToken)}`
-        : this.wsUrl;
-      let settled = false;
-      const done = (ok) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(ok);
-      };
-
-      let ws;
-      try {
-        ws = new WebSocket(url, "adm.v1");
-      } catch {
-        return done(false);
-      }
-
-      const timer = setTimeout(() => {
-        try { ws.close(); } catch {}
-        done(false);
-      }, timeoutMs);
-
-      ws.onopen = () => {
-        this.ws = ws;
-        this.mode = "ws";
-        this.onConnected();
-        done(true);
-      };
-      ws.onmessage = (ev) => {
-        try {
-          this.onEnvelope(JSON.parse(ev.data));
-        } catch {}
-      };
-      ws.onerror = () => done(false);
-      ws.onclose = () => {
-        if (this.ws === ws) {
-          this.ws = null;
-          this.mode = "disconnected";
-          this.rejectAllPending("ws closed");
-          this.scheduleReconnect();
-        }
-      };
-    });
-  }
-
-  connectNativeFallback() {
-    try {
-      const port = chrome.runtime.connectNative(NATIVE_HOST);
-      this.port = port;
-      this.mode = "native";
-      port.onMessage.addListener((env) => this.onEnvelope(env));
-      port.onDisconnect.addListener(() => {
-        if (this.port === port) {
-          this.port = null;
-          this.mode = "disconnected";
-          this.rejectAllPending("native host disconnected");
-          this.scheduleReconnect();
-        }
+    }
+    if (msg.kind === "media_sniffed") {
+      const tabId = sender.tab?.id ?? -1;
+      this.recordMedia(tabId, {
+        mediaUrl: msg.mediaUrl,
+        mediaKind: msg.mediaKind,
+        pageUrl: msg.pageUrl,
+        pageTitle: msg.pageTitle,
+        preview: msg.preview,
+        isDrmHint: !!msg.isDrmHint,
       });
-      this.onConnected();
-    } catch {
-      this.mode = "disconnected";
-      this.scheduleReconnect();
+      return false;
     }
-  }
-
-  disconnect() {
-    if (this.keepaliveTimer) {
-      clearInterval(this.keepaliveTimer);
-      this.keepaliveTimer = null;
+    if (msg.kind === "get_site_rules") {
+      sendResponse({
+        siteRules: this.siteRules,
+        mediaAutoBestQuality: this.mediaAutoBestQuality,
+      });
+      return false;
     }
-    if (this.ws) {
-      try { this.ws.close(); } catch {}
-      this.ws = null;
+    if (msg.kind === "probe_media_for_panel") {
+      (async () => {
+        try {
+          const headers = { "User-Agent": navigator.userAgent };
+          if (msg.pageUrl) headers["Referer"] = msg.pageUrl;
+          const cookies = await this.collectCookies(msg.mediaUrl);
+          if (cookies) headers["Cookie"] = cookies;
+          const reply = await this.request(
+            {
+              type: "probe_media",
+              manifest_url: msg.mediaUrl,
+              headers,
+              page_title: msg.pageTitle || null,
+            },
+            8000
+          );
+          if (reply.type === "media_probe_result") {
+            sendResponse({ ok: true, result: reply.result });
+          } else {
+            sendResponse({ ok: false, error: reply.message || "probe failed" });
+          }
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err) });
+        }
+      })();
+      return true;
     }
-    if (this.port) {
-      try { this.port.disconnect(); } catch {}
-      this.port = null;
+    if (msg.kind === "popup_state") {
+      const tabId = msg.tabId;
+      const mediaList = Array.from(this.tabMedia.get(tabId)?.values() || []);
+      sendResponse({
+        mode: this.mode,
+        tasks: Array.from(this.tasks.values()),
+        media: mediaList,
+      });
+      return false;
     }
-    this.mode = "disconnected";
-  }
-
-  scheduleReconnect() {
-    setTimeout(() => {
-      if (this.mode === "disconnected") this.connect();
-    }, 5000);
+    if (msg.kind === "popup_download_media") {
+      (async () => {
+        try {
+          const headers = { "User-Agent": navigator.userAgent };
+          if (msg.pageUrl) headers["Referer"] = msg.pageUrl;
+          const cookies = await this.collectCookies(msg.mediaUrl);
+          if (cookies) headers["Cookie"] = cookies;
+          const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "");
+          const res = await this.request({
+            type: "download_media",
+            manifest_url: msg.mediaUrl,
+            filename: titleName || null,
+            headers,
+            selection: msg.selection || null,
+          });
+          sendResponse({ ok: true, res });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.kind === "popup_reconnect") {
+      this.transport.connect();
+      sendResponse({ ok: true });
+      return false;
+    }
+    return false;
   }
 
   async onConnected() {
     try {
+      const ua = navigator.userAgent || "";
+      const browser = ua.includes("Firefox/") ? "firefox" : ua.includes("Edg/") ? "edge" : "chrome";
       const welcome = await this.request({
         type: "hello",
         client_version: chrome.runtime.getManifest().version,
-        browser: navigator.userAgent.includes("Edg/") ? "edge" : "chrome",
-        auth_token: this.authToken,
+        browser,
+        auth_token: this.transport.authToken,
       });
       if (welcome.type === "welcome") {
-        this.authToken = welcome.auth_token;
-        this.wsUrl = welcome.ws_url || DEFAULT_WS_URL;
-        this.captureExtensions = new Set(welcome.capture_extensions || []);
-        this.excludedDomains = new Set(welcome.excluded_domains || []);
+        this.transport.authToken = welcome.auth_token;
+        this.transport.wsUrl = welcome.ws_url || DEFAULT_WS_URL;
+        AdmRules.applyConfigUpdate(this, welcome);
+        this.broadcastSiteRulesToTabs();
       }
       const list = await this.request({ type: "list_tasks" });
       if (list.type === "task_list") {
         for (const t of list.tasks) this.tasks.set(t.task_id, t);
       }
     } catch {}
-
-    this.keepaliveTimer = setInterval(() => {
-      if (this.mode !== "disconnected") {
-        this.request({ type: "ping" }, 4000).catch(() => {});
-      }
-    }, 15000);
-  }
-
-  request(body, timeoutMs = 5000) {
-    return new Promise((resolve, reject) => {
-      if (this.mode === "disconnected") {
-        return reject(new Error("ADM daemon disconnected"));
-      }
-      const seq = this.seq++;
-      const env = { seq, ...body };
-      const timer = setTimeout(() => {
-        this.pending.delete(seq);
-        reject(new Error(`IPC timeout for seq ${seq}`));
-      }, timeoutMs);
-      this.pending.set(seq, { resolve, reject, timer });
-
-      try {
-        if (this.mode === "ws" && this.ws?.readyState === WebSocket.OPEN) {
-          this.ws.send(JSON.stringify(env));
-        } else if (this.mode === "native" && this.port) {
-          this.port.postMessage(env);
-        } else {
-          throw new Error("transport not ready");
-        }
-      } catch (err) {
-        clearTimeout(timer);
-        this.pending.delete(seq);
-        reject(err);
-      }
-    });
   }
 
   onEnvelope(env) {
     if (!env) return;
-    if (env.reply_to != null && this.pending.has(env.reply_to)) {
-      const p = this.pending.get(env.reply_to);
-      this.pending.delete(env.reply_to);
-      clearTimeout(p.timer);
-      p.resolve(env);
-      return;
-    }
     if (env.type === "task_progress") {
       this.tasks.set(env.task_id, env);
       return;
     }
     if (env.type === "download_offer_resolved") {
       this.offerManager.resolve(env.offer_id, !!env.accepted);
+      return;
+    }
+    if (env.type === "config_updated") {
+      AdmRules.applyConfigUpdate(this, env);
+      this.broadcastSiteRulesToTabs();
     }
   }
 
-  rejectAllPending(reason) {
-    for (const [, p] of this.pending) {
-      clearTimeout(p.timer);
-      p.reject(new Error(reason));
-    }
-    this.pending.clear();
-    this.offerManager.releaseAllToBrowser();
+  broadcastSiteRulesToTabs() {
+    try {
+      chrome.tabs.query({}, (tabs) => {
+        for (const tab of tabs || []) {
+          if (tab.id != null) {
+            chrome.tabs
+              .sendMessage(tab.id, {
+                kind: "site_rules_updated",
+                siteRules: this.siteRules,
+                mediaAutoBestQuality: this.mediaAutoBestQuality,
+              })
+              .catch(() => {});
+          }
+        }
+      });
+    } catch {}
   }
 
   // ---- MV3 Download Interception (Pause -> Offer -> Cancel / Resume) ----
@@ -346,7 +260,6 @@ class AdmBridge {
     if (this.mode === "disconnected" || this.altSuppressed) return;
     const url = item.finalUrl || item.url;
     if (!url || !/^https?:\/\//i.test(url)) return;
-    // Immediately pause browser download while ADM decides in onDeterminingFilename
     this.pausedDownloads.set(item.id, { item });
     chrome.downloads.pause(item.id, () => void chrome.runtime.lastError);
   }
@@ -363,7 +276,7 @@ class AdmBridge {
     const shouldCapture =
       this.mode !== "disconnected" &&
       !this.altSuppressed &&
-      !this.excludedDomains.has(host) &&
+      !AdmRules.isExcludedDomain(host, this.excludedDomains) &&
       this.captureExtensions.has(ext);
 
     if (!shouldCapture) {
@@ -413,12 +326,11 @@ class AdmBridge {
           return;
         }
       } catch {}
-      // Fallback: hand back to Chrome cleanly
       suggest();
       chrome.downloads.resume(item.id, () => void chrome.runtime.lastError);
     })();
 
-    return true; // keep `suggest` callback valid asynchronously
+    return true;
   }
 
   // ---- Media Sniffing ----
@@ -428,18 +340,16 @@ class AdmBridge {
     const ctHeader = details.responseHeaders?.find(
       (h) => h.name.toLowerCase() === "content-type"
     );
-    const mime = (ctHeader?.value || "").split(";")[0].trim().toLowerCase();
-    let mediaKind = MEDIA_MIME_MAP[mime] || null;
-    if (!mediaKind && /\.m3u8(\?|$)/i.test(details.url)) mediaKind = "hls";
-    if (!mediaKind && /\.mpd(\?|$)/i.test(details.url)) mediaKind = "dash";
-    if (!mediaKind) return;
+    const classified = AdmRules.classifyMediaResponse(details.url, ctHeader?.value || "", "");
+    if (!classified) return;
 
     this.recordMedia(details.tabId, {
       mediaUrl: details.url,
-      mediaKind,
-      mime,
+      mediaKind: classified.kind,
+      mime: (ctHeader?.value || "").split(";")[0].trim().toLowerCase(),
       pageUrl: details.initiator || "",
       pageTitle: "",
+      isDrmHint: classified.isDrmHint,
     });
   }
 
@@ -463,6 +373,10 @@ class AdmBridge {
       return;
     }
     map.set(entry.mediaUrl, entry);
+
+    chrome.tabs
+      .sendMessage(tabId, { kind: "tab_media_detected", entry })
+      .catch(() => {});
 
     if (this.mode !== "disconnected") {
       this.request({

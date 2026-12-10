@@ -2,9 +2,10 @@ pub mod categories;
 mod migrations;
 pub mod queues;
 pub mod settings;
+pub mod site_rules;
 pub mod tasks;
 
-use adm_ipc::CategoryRule;
+use adm_ipc::{CategoryRule, SiteRule};
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -19,6 +20,7 @@ pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
     AppSettings, HostConnectionRule, SiteLogin,
 };
+pub use site_rules::default_site_rules;
 pub use tasks::StoredTask;
 
 #[derive(Debug, Error)]
@@ -231,6 +233,16 @@ impl TaskStore {
     pub fn delete_category(&self, id: &str) -> Result<bool> {
         let conn = self.conn.lock().unwrap();
         categories::delete_category_from_conn(&conn, id)
+    }
+
+    pub fn load_site_rules(&self) -> Result<(u64, Vec<SiteRule>)> {
+        let conn = self.conn.lock().unwrap();
+        site_rules::load_site_rules_from_conn(&conn)
+    }
+
+    pub fn save_site_rules(&self, rules: &[SiteRule]) -> Result<u64> {
+        let conn = self.conn.lock().unwrap();
+        site_rules::save_site_rules_to_conn(&conn, rules)
     }
 }
 

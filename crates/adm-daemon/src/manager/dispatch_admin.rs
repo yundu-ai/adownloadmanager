@@ -1,8 +1,25 @@
-use adm_ipc::{Envelope, MessageBody};
+use adm_ipc::{Envelope, MessageBody, SiteRule};
 
 use super::DownloadManager;
 
 impl DownloadManager {
+    pub(crate) async fn broadcast_config_updated(&self) {
+        let cfg = self.settings().await;
+        let (_, site_rules) = self
+            .store
+            .load_site_rules()
+            .unwrap_or_else(|_| (1, adm_store::default_site_rules()));
+        let _ = self.events_tx.send(Envelope::request(
+            self.next_seq(),
+            MessageBody::ConfigUpdated {
+                capture_extensions: cfg.capture_extensions,
+                excluded_domains: cfg.excluded_domains,
+                site_rules,
+                media_auto_best_quality: cfg.media_auto_best_quality,
+            },
+        ));
+    }
+
     pub(crate) async fn handle_admin_message(&self, body: MessageBody) -> MessageBody {
         match body {
             MessageBody::GetSettings => {
@@ -24,6 +41,7 @@ impl DownloadManager {
                     let _ = self
                         .events_tx
                         .send(Envelope::request(self.next_seq(), event.clone()));
+                    self.broadcast_config_updated().await;
                     event
                 }
                 Err(e) => MessageBody::Error {
@@ -31,6 +49,38 @@ impl DownloadManager {
                     message: e.to_string(),
                 },
             },
+            MessageBody::ListSiteRules => {
+                let (version, rules) = self
+                    .store
+                    .load_site_rules()
+                    .unwrap_or_else(|_| (1, adm_store::default_site_rules()));
+                MessageBody::SiteRulesList { version, rules }
+            }
+            MessageBody::ImportSiteRulesJson { json } => {
+                match serde_json::from_str::<Vec<SiteRule>>(&json) {
+                    Ok(rules) => match self.store.save_site_rules(&rules) {
+                        Ok(version) => {
+                            let event = MessageBody::SiteRulesList {
+                                version,
+                                rules: rules.clone(),
+                            };
+                            let _ = self
+                                .events_tx
+                                .send(Envelope::request(self.next_seq(), event.clone()));
+                            self.broadcast_config_updated().await;
+                            event
+                        }
+                        Err(e) => MessageBody::Error {
+                            code: "site_rules_save_failed".into(),
+                            message: e.to_string(),
+                        },
+                    },
+                    Err(e) => MessageBody::Error {
+                        code: "invalid_site_rules_json".into(),
+                        message: format!("invalid SiteRule JSON array: {e}"),
+                    },
+                }
+            }
             MessageBody::ListCategories => MessageBody::CategoryList {
                 categories: self.list_categories(),
             },

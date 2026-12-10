@@ -62,6 +62,10 @@ impl DownloadManager {
             } => {
                 info!(%client_version, %browser, "client connected");
                 let cfg = self.settings().await;
+                let (_, site_rules) = self
+                    .store
+                    .load_site_rules()
+                    .unwrap_or_else(|_| (1, adm_store::default_site_rules()));
                 MessageBody::Welcome {
                     protocol_version: PROTOCOL_VERSION,
                     daemon_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -69,6 +73,8 @@ impl DownloadManager {
                     auth_token: self.auth_token.clone(),
                     capture_extensions: cfg.capture_extensions,
                     excluded_domains: cfg.excluded_domains,
+                    site_rules,
+                    media_auto_best_quality: cfg.media_auto_best_quality,
                 }
             }
             MessageBody::Ping => MessageBody::Pong,

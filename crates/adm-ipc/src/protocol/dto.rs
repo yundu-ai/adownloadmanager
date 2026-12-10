@@ -218,3 +218,26 @@ pub struct MediaSelectionDto {
     #[serde(default)]
     pub audio_only: bool,
 }
+
+fn default_site_rule_enabled() -> bool {
+    true
+}
+
+/// Hot-updatable declarative JSON Site Rule for extracting video titles and Media Streams (ADR-0006).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SiteRule {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub host_patterns: Vec<String>,
+    #[serde(default)]
+    pub title_selector: Option<String>,
+    #[serde(default)]
+    pub response_url_patterns: Vec<String>,
+    #[serde(default)]
+    pub media_json_paths: Vec<String>,
+    #[serde(default)]
+    pub media_regexes: Vec<String>,
+    #[serde(default = "default_site_rule_enabled")]
+    pub enabled: bool,
+}

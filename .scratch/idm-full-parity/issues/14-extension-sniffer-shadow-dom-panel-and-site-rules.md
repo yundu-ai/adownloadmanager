@@ -4,10 +4,10 @@
 
 **Blocked by:** 13: Media Variant（清晰度/音轨/字幕）探测选择与 DRM 识别
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 页面主世界与后台嗅探不再只依赖 URL 后缀，能够基于 `Content-Type`、响应体特征（`#EXTM3U`、`<MPD` 等）和 JSON **Site Rule** 准确发现 **Media Stream** 与页面标题
-- [ ] 在播放页面 `<video>` 右上角挂载隔离的 Shadow DOM 悬浮下载条，随滚动/缩放/全屏自动定位与隐藏，点击展开 **Media Variant** 下拉菜单一键发起下载，DRM 保护流灰显提示不可下载
-- [ ] `adm-daemon` 管理并允许用户导入/更新声明式 JSON **Site Rule**，修改捕获后缀、排除域名或 **Site Rule** 后通过 WebSocket 实时推送给扩展立即生效
-- [ ] 修复排除域名匹配逻辑，正确支持通配符模式（如 `*.update.microsoft.com`、`*.example.com`）
-- [ ] 扩展纯 JS 自动化测试覆盖通配符排除匹配、**Site Rule** 提取、清晰度菜单数据组装、DRM 状态展示与配置热更新处理
+- [x] 页面主世界与后台嗅探不再只依赖 URL 后缀，能够基于 `Content-Type`、响应体特征（`#EXTM3U`、`<MPD` 等）和 JSON **Site Rule** 准确发现 **Media Stream** 与页面标题
+- [x] 在播放页面 `<video>` 右上角挂载隔离的 Shadow DOM 悬浮下载条，随滚动/缩放/全屏自动定位与隐藏，点击展开 **Media Variant** 下拉菜单一键发起下载，DRM 保护流灰显提示不可下载
+- [x] `adm-daemon` 管理并允许用户导入/更新声明式 JSON **Site Rule**，修改捕获后缀、排除域名或 **Site Rule** 后通过 WebSocket 实时推送给扩展立即生效
+- [x] 修复排除域名匹配逻辑，正确支持通配符模式（如 `*.update.microsoft.com`、`*.example.com`）
+- [x] 扩展纯 JS 自动化测试覆盖通配符排除匹配、**Site Rule** 提取、清晰度菜单数据组装、DRM 状态展示与配置热更新处理
