@@ -162,7 +162,7 @@ impl TaskProgressWindowsState {
                     });
 
                     // Post-completion action selector
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(s.prog_on_complete_label);
                         let mut act = task.completion_action;
                         let changed = ui
@@ -180,6 +180,19 @@ impl TaskProgressWindowsState {
                                     &mut act,
                                     TaskCompletionAction::RevealInFolder,
                                     s.prog_action_open_folder,
+                                )
+                                .changed()
+                            || ui
+                                .radio_value(&mut act, TaskCompletionAction::ExitApp, s.power_exit)
+                                .changed()
+                            || ui
+                                .radio_value(&mut act, TaskCompletionAction::Sleep, s.power_sleep)
+                                .changed()
+                            || ui
+                                .radio_value(
+                                    &mut act,
+                                    TaskCompletionAction::Shutdown,
+                                    s.power_shutdown,
                                 )
                                 .changed();
                         if changed {

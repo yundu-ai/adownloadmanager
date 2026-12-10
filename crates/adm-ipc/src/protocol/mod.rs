@@ -7,8 +7,9 @@ use crate::settings::{AppSettings, ConflictPolicy};
 pub use dto::{
     default_queue_id, BatchDownloadItem, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto,
     MediaProbeResultDto, MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction,
-    QueueDto, RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto,
-    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    QueueCompletionAction, QueueDto, QueueScheduleDto, RemuxBackendPreference, SegmentDto,
+    SiteRule, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    MAIN_QUEUE_ID,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -232,11 +233,47 @@ pub enum MessageBody {
         queue_id: String,
         max_concurrent: usize,
     },
+    CreateQueue {
+        name: String,
+        #[serde(default)]
+        max_concurrent: Option<usize>,
+    },
+    ConfigureQueue {
+        queue_id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        max_concurrent: Option<usize>,
+        #[serde(default)]
+        schedule: Option<QueueScheduleDto>,
+        #[serde(default)]
+        completion_action: Option<QueueCompletionAction>,
+    },
+    DeleteQueue {
+        queue_id: String,
+    },
+    ReorderQueueTasks {
+        queue_id: String,
+        task_ids: Vec<String>,
+    },
     StartQueue {
         queue_id: String,
     },
     StopQueue {
         queue_id: String,
+    },
+    /// Broadcast before executing a post-completion power action so GUI can display a cancelable countdown.
+    PowerActionCountdown {
+        countdown_id: String,
+        source: String,
+        action: QueueCompletionAction,
+        remaining_secs: u64,
+    },
+    CancelPowerAction {
+        countdown_id: String,
+    },
+    PowerActionCancelled {
+        countdown_id: String,
     },
     CancelTask {
         task_id: String,

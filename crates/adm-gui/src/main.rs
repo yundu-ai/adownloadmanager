@@ -12,6 +12,7 @@ mod offer_dialog;
 mod options;
 mod picker;
 mod progress_window;
+mod queue_scheduler_ui;
 mod sidebar;
 mod site_rules_ui;
 mod speed_limiter_ui;
@@ -37,6 +38,7 @@ use ipc_client::{request_focus_existing_gui, DaemonClient};
 use offer_dialog::OfferDialogsState;
 use options::OptionsDialogState;
 use progress_window::TaskProgressWindowsState;
+use queue_scheduler_ui::{show_power_countdown_modal, QueueSchedulerUiState};
 use sidebar::{show_sidebar, SidebarFilter};
 use speed_limiter_ui::SpeedLimiterUiState;
 use task_properties::TaskPropertiesDialogState;
@@ -60,6 +62,7 @@ struct AdmGuiApp {
     add_dialogs: AddDialogsState,
     offer_dialogs: OfferDialogsState,
     progress_windows: TaskProgressWindowsState,
+    queue_scheduler_ui: QueueSchedulerUiState,
     clipboard_monitor: ClipboardMonitorState,
     drop_target: DropTargetState,
     props_dialog: TaskPropertiesDialogState,
@@ -94,6 +97,7 @@ impl AdmGuiApp {
             add_dialogs: AddDialogsState::new(default_conns),
             offer_dialogs: OfferDialogsState::default(),
             progress_windows: TaskProgressWindowsState::default(),
+            queue_scheduler_ui: QueueSchedulerUiState::default(),
             clipboard_monitor: ClipboardMonitorState::default(),
             drop_target: DropTargetState::default(),
             props_dialog: TaskPropertiesDialogState::default(),
@@ -338,7 +342,7 @@ impl eframe::App for AdmGuiApp {
         );
 
         // Left category & queue sidebar
-        show_sidebar(
+        if show_sidebar(
             ctx,
             self.lang,
             &tasks_all,
@@ -346,7 +350,9 @@ impl eframe::App for AdmGuiApp {
             &queues_all,
             &mut self.filter,
             &self.client,
-        );
+        ) {
+            self.queue_scheduler_ui.open_dialog(&queues_all);
+        }
 
         // Center searchable, sortable, multi-select task table with context menu
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -381,6 +387,9 @@ impl eframe::App for AdmGuiApp {
             .sync_auto_open(&tasks_all, self.settings.auto_open_progress_window);
         self.progress_windows
             .show(ctx, self.lang, &tasks_all, &self.client);
+        self.queue_scheduler_ui
+            .show(ctx, self.lang, &queues_all, &tasks_all, &self.client);
+        show_power_countdown_modal(ctx, self.lang, snap.power_countdown.as_ref(), &self.client);
         self.add_dialogs.sync_probe(
             snap.media_probe_version,
             snap.media_probe.as_ref(),

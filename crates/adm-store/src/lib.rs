@@ -186,6 +186,16 @@ impl TaskStore {
         queues::upsert_queue_in_conn(&conn, queue)
     }
 
+    pub fn delete_queue(&self, queue_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        queues::delete_queue_from_conn(&conn, queue_id)
+    }
+
+    pub fn update_task_queue_order(&self, task_id: &str, queue_order: i64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        queues::update_task_queue_order_in_conn(&conn, task_id, queue_order)
+    }
+
     pub fn update_queue_max_concurrent(
         &self,
         queue_id: &str,

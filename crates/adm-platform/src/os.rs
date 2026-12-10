@@ -376,10 +376,41 @@ impl OsPlatform for RealOsPlatform {
         }
     }
 
-    fn power_action(&self, _action: PowerAction) -> Result<(), PlatformError> {
-        Err(PlatformError::Command(
-            "power actions are wired in ticket 17".into(),
-        ))
+    fn power_action(&self, action: PowerAction) -> Result<(), PlatformError> {
+        match action {
+            PowerAction::ExitApp => Ok(()),
+            PowerAction::Sleep => {
+                #[cfg(target_os = "windows")]
+                {
+                    spawn_detached("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"])
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    spawn_detached("pmset", &["sleepnow"])
+                }
+                #[cfg(all(unix, not(target_os = "macos")))]
+                {
+                    spawn_detached("systemctl", &["suspend"])
+                }
+            }
+            PowerAction::Shutdown => {
+                #[cfg(target_os = "windows")]
+                {
+                    spawn_detached("shutdown", &["/s", "/t", "0"])
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    spawn_detached(
+                        "osascript",
+                        &["-e", "tell application \"System Events\" to shut down"],
+                    )
+                }
+                #[cfg(all(unix, not(target_os = "macos")))]
+                {
+                    spawn_detached("systemctl", &["poweroff"])
+                }
+            }
+        }
     }
 
     fn detect_ffmpeg(&self, override_path: Option<&Path>) -> Option<FfmpegInfo> {

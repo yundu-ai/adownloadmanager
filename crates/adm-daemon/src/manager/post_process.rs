@@ -230,7 +230,8 @@ impl DownloadManager {
             }
         }
 
-        self.run_task_completion_action(completion_action, &output_path);
+        self.run_task_completion_action(&task_id, completion_action, &output_path)
+            .await;
 
         if settings.post_process_enabled && !settings.post_process_command.trim().is_empty() {
             let mgr = self.clone();

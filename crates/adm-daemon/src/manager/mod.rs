@@ -7,6 +7,7 @@ mod offers;
 pub mod post_process;
 mod queue;
 mod refresh;
+pub mod scheduler;
 mod spawn;
 mod spawn_media;
 mod task_ops;
@@ -15,8 +16,9 @@ mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{
-    ConflictPolicy, Envelope, MediaSelectionDto, QueueDto, TaskCompletionAction, TaskStatusDto,
-    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID, REDACTED_SECRET,
+    ConflictPolicy, Envelope, MediaSelectionDto, QueueCompletionAction, QueueDto, QueueScheduleDto,
+    TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    REDACTED_SECRET,
 };
 use adm_media::{MediaDownloader, RemuxBackend};
 use adm_platform::{OsPlatform, RealOsPlatform};
@@ -64,6 +66,10 @@ pub struct DownloadManager {
     pub(crate) tasks: Arc<RwLock<HashMap<String, TaskEntry>>>,
     pub(crate) pending_offers: Arc<RwLock<HashMap<String, offers::PendingOffer>>>,
     pub(crate) active_refresh: Arc<RwLock<Option<refresh::AddressRefreshSession>>>,
+    pub(crate) clock: Arc<std::sync::RwLock<Arc<dyn scheduler::Clock>>>,
+    pub(crate) schedule_last_fired: Arc<std::sync::Mutex<HashMap<String, i64>>>,
+    pub(crate) pending_power_actions: Arc<std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    pub(crate) power_countdown_secs: Arc<AtomicU64>,
     gui_clients: Arc<AtomicUsize>,
     ws_listening: Arc<AtomicBool>,
     pub(crate) events_tx: broadcast::Sender<Envelope>,
@@ -131,6 +137,8 @@ impl DownloadManager {
                         name: q.name,
                         max_concurrent: q.max_concurrent.max(1),
                         running: q.running,
+                        schedule: q.schedule,
+                        completion_action: q.completion_action,
                     },
                 );
             }
@@ -142,6 +150,8 @@ impl DownloadManager {
                 name: MAIN_QUEUE_NAME.to_string(),
                 max_concurrent: DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
                 running: true,
+                schedule: QueueScheduleDto::default(),
+                completion_action: QueueCompletionAction::None,
             });
 
         let mut initial = HashMap::new();
@@ -218,6 +228,10 @@ impl DownloadManager {
             tasks: Arc::new(RwLock::new(initial)),
             pending_offers: Arc::new(RwLock::new(HashMap::new())),
             active_refresh: Arc::new(RwLock::new(None)),
+            clock: Arc::new(std::sync::RwLock::new(Arc::new(scheduler::SystemClock))),
+            schedule_last_fired: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            pending_power_actions: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            power_countdown_secs: Arc::new(AtomicU64::new(30)),
             gui_clients: Arc::new(AtomicUsize::new(0)),
             ws_listening: Arc::new(AtomicBool::new(false)),
             events_tx,

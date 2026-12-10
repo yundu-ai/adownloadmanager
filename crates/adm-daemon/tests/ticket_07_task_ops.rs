@@ -215,6 +215,8 @@ async fn move_task_across_category_and_queue_and_delete_with_local_file() {
             name: "Night Queue".into(),
             max_concurrent: 2,
             running: true,
+            schedule: Default::default(),
+            completion_action: Default::default(),
             created_at: 0,
             updated_at: 0,
         })

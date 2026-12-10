@@ -43,8 +43,9 @@ pub fn show_sidebar(
     queues: &[QueueDto],
     filter: &mut SidebarFilter,
     client: &DaemonClient,
-) {
+) -> bool {
     let s = tr(lang);
+    let mut open_scheduler = false;
     egui::SidePanel::left("sidebar")
         .default_width(210.0)
         .show(ctx, |ui| {
@@ -94,7 +95,12 @@ pub fn show_sidebar(
                 }
 
                 ui.add_space(10.0);
-                ui.heading(s.queues_heading);
+                ui.horizontal(|ui| {
+                    ui.heading(s.queues_heading);
+                    if ui.small_button(s.btn_scheduler).clicked() {
+                        open_scheduler = true;
+                    }
+                });
                 ui.separator();
 
                 for q in queues {
@@ -157,4 +163,5 @@ pub fn show_sidebar(
                 }
             });
         });
+    open_scheduler
 }

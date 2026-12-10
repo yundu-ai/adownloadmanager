@@ -212,6 +212,9 @@ impl DownloadManager {
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;
+                if completed_hook.is_some() {
+                    mgr.check_queue_completion_action(&qid).await;
+                }
             }
             if let Some(hook) = completed_hook {
                 let hook_mgr = mgr.clone();
@@ -407,6 +410,9 @@ impl DownloadManager {
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;
+                if completed_hook.is_some() {
+                    mgr.check_queue_completion_action(&qid).await;
+                }
             }
             if let Some(hook) = completed_hook {
                 let hook_mgr = mgr.clone();
@@ -433,8 +439,9 @@ impl DownloadManager {
         });
     }
 
-    pub(crate) fn run_task_completion_action(
+    pub(crate) async fn run_task_completion_action(
         &self,
+        task_id: &str,
         action: TaskCompletionAction,
         output_path: &std::path::Path,
     ) {
@@ -445,6 +452,27 @@ impl DownloadManager {
             }
             TaskCompletionAction::RevealInFolder => {
                 let _ = self.platform.reveal_in_folder(output_path);
+            }
+            TaskCompletionAction::ExitApp => {
+                self.trigger_power_action_countdown(
+                    format!("task:{task_id}"),
+                    adm_ipc::QueueCompletionAction::ExitApp,
+                )
+                .await;
+            }
+            TaskCompletionAction::Sleep => {
+                self.trigger_power_action_countdown(
+                    format!("task:{task_id}"),
+                    adm_ipc::QueueCompletionAction::Sleep,
+                )
+                .await;
+            }
+            TaskCompletionAction::Shutdown => {
+                self.trigger_power_action_countdown(
+                    format!("task:{task_id}"),
+                    adm_ipc::QueueCompletionAction::Shutdown,
+                )
+                .await;
             }
         }
     }

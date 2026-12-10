@@ -73,6 +73,56 @@ pub enum TaskCompletionAction {
     None,
     OpenFile,
     RevealInFolder,
+    ExitApp,
+    Sleep,
+    Shutdown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueCompletionAction {
+    #[default]
+    None,
+    ExitApp,
+    Sleep,
+    Shutdown,
+}
+
+fn default_schedule_recurring() -> bool {
+    true
+}
+
+fn default_schedule_days_mask() -> u8 {
+    0x7F // All 7 days (Mon=bit0 .. Sun=bit6)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueScheduleDto {
+    #[serde(default)]
+    pub start_enabled: bool,
+    #[serde(default)]
+    pub start_time: String,
+    #[serde(default)]
+    pub stop_enabled: bool,
+    #[serde(default)]
+    pub stop_time: String,
+    #[serde(default = "default_schedule_recurring")]
+    pub recurring: bool,
+    #[serde(default = "default_schedule_days_mask")]
+    pub days_mask: u8,
+}
+
+impl Default for QueueScheduleDto {
+    fn default() -> Self {
+        Self {
+            start_enabled: false,
+            start_time: String::new(),
+            stop_enabled: false,
+            stop_time: String::new(),
+            recurring: true,
+            days_mask: 0x7F,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -97,6 +147,10 @@ pub struct QueueDto {
     pub name: String,
     pub max_concurrent: usize,
     pub running: bool,
+    #[serde(default)]
+    pub schedule: QueueScheduleDto,
+    #[serde(default)]
+    pub completion_action: QueueCompletionAction,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

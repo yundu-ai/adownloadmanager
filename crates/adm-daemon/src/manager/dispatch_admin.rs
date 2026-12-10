@@ -136,6 +136,89 @@ impl DownloadManager {
 
     pub(crate) async fn handle_admin_message(&self, body: MessageBody) -> MessageBody {
         match body {
+            MessageBody::ListQueues => MessageBody::QueueList {
+                queues: self.list_queues_snapshot().await,
+            },
+            MessageBody::UpdateQueue {
+                queue_id,
+                max_concurrent,
+            } => match self.update_queue(&queue_id, max_concurrent).await {
+                Some(queues) => MessageBody::QueueList { queues },
+                None => MessageBody::Error {
+                    code: "queue_not_found".into(),
+                    message: format!("unknown queue_id: {queue_id}"),
+                },
+            },
+            MessageBody::CreateQueue {
+                name,
+                max_concurrent,
+            } => match self.create_queue(name, max_concurrent).await {
+                Ok(queues) => MessageBody::QueueList { queues },
+                Err(message) => MessageBody::Error {
+                    code: "queue_create_failed".into(),
+                    message,
+                },
+            },
+            MessageBody::ConfigureQueue {
+                queue_id,
+                name,
+                max_concurrent,
+                schedule,
+                completion_action,
+            } => match self
+                .configure_queue(&queue_id, name, max_concurrent, schedule, completion_action)
+                .await
+            {
+                Ok(queues) => MessageBody::QueueList { queues },
+                Err(message) => MessageBody::Error {
+                    code: "queue_configure_failed".into(),
+                    message,
+                },
+            },
+            MessageBody::DeleteQueue { queue_id } => match self.delete_queue(&queue_id).await {
+                Ok(queues) => MessageBody::QueueList { queues },
+                Err(message) => MessageBody::Error {
+                    code: "queue_delete_failed".into(),
+                    message,
+                },
+            },
+            MessageBody::ReorderQueueTasks { queue_id, task_ids } => {
+                match self.reorder_queue_tasks(&queue_id, &task_ids).await {
+                    Ok(()) => MessageBody::Ack {
+                        ok: true,
+                        message: Some("queue order updated".into()),
+                    },
+                    Err(message) => MessageBody::Error {
+                        code: "queue_reorder_failed".into(),
+                        message,
+                    },
+                }
+            }
+            MessageBody::StartQueue { queue_id } => match self.start_queue(&queue_id).await {
+                Some(queues) => MessageBody::QueueList { queues },
+                None => MessageBody::Error {
+                    code: "queue_not_found".into(),
+                    message: format!("unknown queue_id: {queue_id}"),
+                },
+            },
+            MessageBody::StopQueue { queue_id } => match self.stop_queue(&queue_id).await {
+                Some(queues) => MessageBody::QueueList { queues },
+                None => MessageBody::Error {
+                    code: "queue_not_found".into(),
+                    message: format!("unknown queue_id: {queue_id}"),
+                },
+            },
+            MessageBody::CancelPowerAction { countdown_id } => {
+                let ok = self.cancel_power_action(&countdown_id);
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "power action cancelled".into()
+                    } else {
+                        "countdown not found".into()
+                    }),
+                }
+            }
             MessageBody::GetSettings => {
                 let settings = self.settings().await;
                 let resolved_proxy = self.resolved_proxy_label().await;

@@ -1,7 +1,7 @@
 use adm_ipc::{
     load_or_create_token, AppSettings, CategoryRule, DownloadOfferDto, Envelope,
-    HealthDiagnosticsDto, MediaProbeResultDto, MessageBody, QueueDto, SiteRule, TaskStatusDto,
-    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    HealthDiagnosticsDto, MediaProbeResultDto, MessageBody, QueueCompletionAction, QueueDto,
+    QueueScheduleDto, SiteRule, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
@@ -11,6 +11,14 @@ use tokio::sync::mpsc;
 use tokio::time::{sleep, Duration};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
+
+#[derive(Debug, Clone)]
+pub struct PowerCountdownSnapshot {
+    pub countdown_id: String,
+    pub source: String,
+    pub action: QueueCompletionAction,
+    pub remaining_secs: u64,
+}
 
 #[derive(Debug, Clone)]
 pub struct ClientSnapshot {
@@ -25,6 +33,7 @@ pub struct ClientSnapshot {
     pub media_probe_version: u64,
     pub site_rules: Vec<SiteRule>,
     pub site_rules_version: u64,
+    pub power_countdown: Option<PowerCountdownSnapshot>,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -43,6 +52,8 @@ impl Default for ClientSnapshot {
                 name: "Main Queue".into(),
                 max_concurrent: DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
                 running: true,
+                schedule: QueueScheduleDto::default(),
+                completion_action: QueueCompletionAction::None,
             }],
             pending_offers: Vec::new(),
             diagnostics: None,
@@ -51,6 +62,7 @@ impl Default for ClientSnapshot {
             media_probe_version: 0,
             site_rules: Vec::new(),
             site_rules_version: 0,
+            power_countdown: None,
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -305,6 +317,33 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         MessageBody::SiteRulesList { version, rules } => {
             g.site_rules_version = version;
             g.site_rules = rules;
+            false
+        }
+        MessageBody::PowerActionCountdown {
+            countdown_id,
+            source,
+            action,
+            remaining_secs,
+        } => {
+            if remaining_secs == 0 {
+                g.power_countdown = None;
+            } else {
+                g.power_countdown = Some(PowerCountdownSnapshot {
+                    countdown_id,
+                    source,
+                    action,
+                    remaining_secs,
+                });
+            }
+            false
+        }
+        MessageBody::PowerActionCancelled { countdown_id } => {
+            if g.power_countdown
+                .as_ref()
+                .is_some_and(|c| c.countdown_id == countdown_id)
+            {
+                g.power_countdown = None;
+            }
             false
         }
         MessageBody::MediaProbeResult { result } => {

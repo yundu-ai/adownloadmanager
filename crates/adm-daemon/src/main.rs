@@ -134,6 +134,14 @@ async fn main() {
             info!(download_dir = %dir.display(), db = %db_path.display(), port, "starting ADM daemon");
             let ws_mgr = mgr.clone();
             let local_mgr = mgr.clone();
+            let sched_mgr = mgr.clone();
+            tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(10));
+                loop {
+                    ticker.tick().await;
+                    sched_mgr.tick_queue_schedules().await;
+                }
+            });
             tokio::select! {
                 res = run_ws_server(port, ws_mgr) => {
                     if let Err(e) = res { error!(error = %e, "WS server exited"); }
