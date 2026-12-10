@@ -235,6 +235,7 @@ impl DownloadManager {
                 .spawn_file_download_params(FileDownloadParams {
                     url: res.url,
                     filename: res.filename,
+                    has_explicit_filename: true,
                     headers,
                     explicit_max_connections: None,
                     speed_limit_bps: None,

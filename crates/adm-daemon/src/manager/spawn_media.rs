@@ -326,6 +326,7 @@ impl DownloadManager {
                     explicit_max_connections: None,
                     speed_limit_bps,
                     conflict_policy: None,
+                    explicit_filename: true,
                     remux_backend: backend,
                     media_selection: selection.clone(),
                     server_last_modified: None,

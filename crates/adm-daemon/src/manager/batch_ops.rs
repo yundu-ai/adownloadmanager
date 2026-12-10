@@ -1,7 +1,8 @@
 use adm_core::auth::crypto::base64_decode;
 use adm_core::build_basic_header;
 use adm_ipc::{
-    serialize_ef2, serialize_txt_urls, BatchDownloadItem, BatchTransferEntry, MessageBody,
+    extract_clipboard_entries, serialize_ef2, serialize_txt_urls, BatchDownloadItem,
+    BatchTransferEntry, MessageBody,
 };
 use std::collections::HashMap;
 
@@ -13,6 +14,43 @@ impl DownloadManager {
         items: Vec<BatchDownloadItem>,
         queue_id: Option<String>,
         category: Option<String>,
+    ) -> MessageBody {
+        self.enqueue_batch_items(items, queue_id, category, false)
+            .await
+    }
+
+    pub(crate) async fn handle_batch_import_clipboard(
+        &self,
+        text: String,
+        queue_id: Option<String>,
+        category: Option<String>,
+        start_now: bool,
+    ) -> MessageBody {
+        let entries = extract_clipboard_entries(&text);
+        let items: Vec<BatchDownloadItem> = entries
+            .into_iter()
+            .map(|e| BatchDownloadItem {
+                url: e.url,
+                filename: e.filename,
+                referer: e.referer,
+                cookies: e.cookies,
+                user_agent: e.user_agent,
+                username: e.username,
+                password: e.password,
+                description: e.description,
+                headers: e.headers,
+            })
+            .collect();
+        self.enqueue_batch_items(items, queue_id, category, !start_now)
+            .await
+    }
+
+    async fn enqueue_batch_items(
+        &self,
+        items: Vec<BatchDownloadItem>,
+        queue_id: Option<String>,
+        category: Option<String>,
+        start_paused: bool,
     ) -> MessageBody {
         let mut task_ids = Vec::with_capacity(items.len());
         for item in items {
@@ -39,14 +77,17 @@ impl DownloadManager {
                     headers.insert("Authorization".into(), build_basic_header(&user, &pass));
                 }
             }
-            let fname = item
+            let explicit_name = item
                 .filename
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| infer_name_from_url(&url));
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let has_explicit_filename = explicit_name.is_some();
+            let fname = explicit_name.unwrap_or_else(|| infer_name_from_url(&url));
             let tid = self
                 .spawn_file_download_params(super::spawn::FileDownloadParams {
                     url,
                     filename: fname,
+                    has_explicit_filename,
                     headers,
                     explicit_max_connections: None,
                     speed_limit_bps: None,
@@ -56,7 +97,7 @@ impl DownloadManager {
                     category_override: category.clone(),
                     save_dir_override: None,
                     queue_id: queue_id.clone(),
-                    start_paused: false,
+                    start_paused,
                     known_total_bytes: None,
                     expected_checksum: None,
                     description: item

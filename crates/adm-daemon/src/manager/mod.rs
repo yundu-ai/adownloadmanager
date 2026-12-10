@@ -3,6 +3,7 @@ mod categories;
 mod diagnostics;
 mod dispatch;
 mod dispatch_admin;
+mod duplicates;
 pub mod grabber;
 mod lifecycle;
 mod offers;
@@ -10,6 +11,7 @@ pub mod post_process;
 mod power;
 mod queue;
 mod refresh;
+mod relocate;
 pub mod scheduler;
 mod spawn;
 mod spawn_media;
@@ -47,6 +49,7 @@ pub struct TaskEntry {
     pub explicit_max_connections: Option<usize>,
     pub speed_limit_bps: Option<u64>,
     pub conflict_policy: Option<ConflictPolicy>,
+    pub explicit_filename: bool,
     pub remux_backend: RemuxBackend,
     pub media_selection: Option<MediaSelectionDto>,
     pub server_last_modified: Option<String>,
@@ -70,6 +73,7 @@ pub struct DownloadManager {
     pub(crate) queues: Arc<RwLock<HashMap<String, QueueDto>>>,
     pub(crate) tasks: Arc<RwLock<HashMap<String, TaskEntry>>>,
     pub(crate) pending_offers: Arc<RwLock<HashMap<String, offers::PendingOffer>>>,
+    pub(crate) pending_duplicates: Arc<RwLock<HashMap<String, duplicates::PendingDuplicate>>>,
     pub(crate) grabber_projects: Arc<RwLock<HashMap<String, grabber::GrabberEntry>>>,
     pub(crate) active_refresh: Arc<RwLock<Option<refresh::AddressRefreshSession>>>,
     pub(crate) clock: Arc<std::sync::RwLock<Arc<dyn scheduler::Clock>>>,
@@ -228,6 +232,7 @@ impl DownloadManager {
                         explicit_max_connections: None,
                         speed_limit_bps: r.speed_limit_bps,
                         conflict_policy: None,
+                        explicit_filename: true,
                         remux_backend: RemuxBackend::Auto,
                         media_selection: r
                             .media_selection_json
@@ -273,6 +278,7 @@ impl DownloadManager {
             queues: Arc::new(RwLock::new(initial_queues)),
             tasks: Arc::new(RwLock::new(initial)),
             pending_offers: Arc::new(RwLock::new(HashMap::new())),
+            pending_duplicates: Arc::new(RwLock::new(HashMap::new())),
             grabber_projects: Arc::new(RwLock::new(initial_grabbers)),
             active_refresh: Arc::new(RwLock::new(None)),
             clock: Arc::new(std::sync::RwLock::new(Arc::new(scheduler::SystemClock))),

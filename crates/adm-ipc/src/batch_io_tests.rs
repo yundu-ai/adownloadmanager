@@ -111,3 +111,38 @@ fn handles_large_letter_step_and_u64_max_numeric_overflow_safely() {
     // Regression: u64::MAX range must return a clean limit error rather than overflowing.
     assert!(expand_batch_pattern("https://ex.com/[0-18446744073709551615].bin", 100).is_err());
 }
+
+#[test]
+fn normalizes_urls_and_extracts_deduped_clipboard_entries() {
+    assert_eq!(
+        normalize_url_for_dedup("HTTPS://Example.COM:443/dl/app.zip#section"),
+        normalize_url_for_dedup("https://example.com/dl/app.zip")
+    );
+    assert_ne!(
+        normalize_url_for_dedup("https://example.com/dl?id=1"),
+        normalize_url_for_dedup("https://example.com/dl?id=2")
+    );
+
+    let mixed = r#"
+        Check [release](https://cdn.example.com/a.zip),
+        also <a href="http://cdn.example.com:80/b.tar.gz">mirror</a>!
+        Duplicate: https://CDN.EXAMPLE.COM:443/a.zip#top
+        FTP: ftp://files.example.org/pub/doc.pdf.
+        Ignored: mailto:user@example.com file:///etc/passwd
+    "#;
+    let extracted = extract_clipboard_entries(mixed);
+    let urls: Vec<&str> = extracted.iter().map(|e| e.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        vec![
+            "https://cdn.example.com/a.zip",
+            "http://cdn.example.com/b.tar.gz",
+            "ftp://files.example.org/pub/doc.pdf",
+        ]
+    );
+
+    let ef2 = "<\nhttps://example.com/v1.zip\nreferer: https://example.com/page\n>\n<\nhttps://example.com/v1.zip#dup\n>\n";
+    let from_ef2 = extract_clipboard_entries(ef2);
+    assert_eq!(from_ef2.len(), 1);
+    assert_eq!(from_ef2[0].referer.as_deref(), Some("https://example.com/page"));
+}

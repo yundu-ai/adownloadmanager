@@ -66,7 +66,14 @@ impl TaskPropertiesDialogState {
         self.filename = task.filename.clone();
         self.referer = task.referer.clone().unwrap_or_default();
         self.description = task.description.clone().unwrap_or_default();
-        self.headers_text.clear();
+        let mut hdr_lines: Vec<String> = task
+            .headers
+            .iter()
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("referer"))
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect();
+        hdr_lines.sort();
+        self.headers_text = hdr_lines.join("\n");
         self.speed_limit_kbps = task
             .speed_limit_bps
             .map(|b| (b / 1024).to_string())
@@ -296,6 +303,7 @@ impl TaskPropertiesDialogState {
                                 task_id: self.task_id.clone(),
                                 url: Some(self.url.trim().to_string()),
                                 filename: Some(self.filename.trim().to_string()),
+                                save_dir: None,
                                 referer: Some(self.referer.trim().to_string()),
                                 description: Some(self.description.trim().to_string()),
                                 headers: (!parsed_headers.is_empty()).then_some(parsed_headers),

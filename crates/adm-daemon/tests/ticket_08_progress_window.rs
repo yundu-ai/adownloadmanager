@@ -156,7 +156,7 @@ async fn task_completion_action_open_file_and_reveal_in_folder_invoke_os_platfor
         &mut ws,
         1,
         MessageBody::DownloadFile {
-            url: url.clone(),
+            url: format!("{url}?act=open"),
             filename: Some("auto_open.pdf".into()),
             headers: HashMap::new(),
             max_connections: Some(2),
@@ -190,7 +190,7 @@ async fn task_completion_action_open_file_and_reveal_in_folder_invoke_os_platfor
         &mut ws,
         3,
         MessageBody::DownloadFile {
-            url,
+            url: format!("{url}?act=reveal"),
             filename: Some("auto_reveal.zip".into()),
             headers: HashMap::new(),
             max_connections: Some(2),

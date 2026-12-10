@@ -319,7 +319,7 @@ async fn queue_completion_triggers_cancellable_countdown_and_executes_power_acti
             &mut ws,
             seq,
             MessageBody::DownloadFile {
-                url: url.clone(),
+                url: format!("{url}?power={idx}"),
                 filename: Some(format!("power_{idx}.bin")),
                 headers: HashMap::new(),
                 max_connections: Some(1),

@@ -54,6 +54,16 @@ pub enum OfferAction {
     Reject,
 }
 
+/// Interactive resolution choice when an incoming download URL matches an existing task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicateUrlAction {
+    OpenExisting,
+    OverwriteExisting,
+    DownloadAsNew,
+    Cancel,
+}
+
 /// Pending Download Offer pushed to desktop clients for pre-download confirmation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadOfferDto {

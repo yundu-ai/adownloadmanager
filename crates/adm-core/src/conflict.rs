@@ -22,6 +22,62 @@ pub struct FinalizeOutcome {
     pub renamed: bool,
 }
 
+/// Outcome of pre-download disk conflict check (executed after probing resolves the final filename
+/// and before fetching response body bytes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrecheckDecision {
+    Proceed { target_path: PathBuf },
+    Skip { target_path: PathBuf },
+    AskConflict { target_path: PathBuf, part_path: PathBuf },
+}
+
+/// Pick the first available numbered candidate that collides with neither an existing file nor
+/// an in-progress `.admpart` file.
+pub fn pick_unique_target_path(target_path: &Path) -> Result<PathBuf> {
+    if !target_path.exists() && !part_path_for(target_path).exists() {
+        return Ok(target_path.to_path_buf());
+    }
+    for idx in 1..=10_000u32 {
+        let candidate = numbered_candidate(target_path, idx);
+        if !candidate.exists() && !part_path_for(&candidate).exists() {
+            return Ok(candidate);
+        }
+    }
+    Err(AdmError::Protocol(format!(
+        "exhausted auto-rename attempts for {}",
+        target_path.display()
+    )))
+}
+
+/// Evaluate disk conflict policy after probing and BEFORE downloading response body bytes.
+/// When `has_valid_checkpoint` is true, an in-progress resumable download proceeds normally.
+pub fn precheck_disk_conflict(
+    target_path: &Path,
+    policy: ConflictPolicy,
+    has_valid_checkpoint: bool,
+) -> Result<PrecheckDecision> {
+    if has_valid_checkpoint || !target_path.exists() {
+        return Ok(PrecheckDecision::Proceed {
+            target_path: target_path.to_path_buf(),
+        });
+    }
+    match policy {
+        ConflictPolicy::Overwrite => Ok(PrecheckDecision::Proceed {
+            target_path: target_path.to_path_buf(),
+        }),
+        ConflictPolicy::AutoRename => Ok(PrecheckDecision::Proceed {
+            target_path: pick_unique_target_path(target_path)?,
+        }),
+        ConflictPolicy::Skip => Ok(PrecheckDecision::Skip {
+            target_path: target_path.to_path_buf(),
+        }),
+        ConflictPolicy::Ask => Ok(PrecheckDecision::AskConflict {
+            target_path: target_path.to_path_buf(),
+            part_path: part_path_for(target_path),
+        }),
+    }
+}
+
 /// Derive the in-progress temporary `.admpart` path for a target output path.
 pub fn part_path_for(output_path: &Path) -> PathBuf {
     if output_path
@@ -248,6 +304,48 @@ mod tests {
         assert!(!out5.renamed);
         assert_eq!(std::fs::read(&target).unwrap(), b"v4");
         assert!(!part4.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn precheck_disk_conflict_evaluates_all_policies_and_respects_resume_checkpoint() {
+        let dir = temp_dir("precheck");
+        let target = dir.join("archive.zip");
+        std::fs::write(&target, b"existing").unwrap();
+
+        assert_eq!(
+            precheck_disk_conflict(&target, ConflictPolicy::Skip, false).unwrap(),
+            PrecheckDecision::Skip {
+                target_path: target.clone()
+            }
+        );
+        assert_eq!(
+            precheck_disk_conflict(&target, ConflictPolicy::Ask, false).unwrap(),
+            PrecheckDecision::AskConflict {
+                target_path: target.clone(),
+                part_path: part_path_for(&target),
+            }
+        );
+        assert_eq!(
+            precheck_disk_conflict(&target, ConflictPolicy::AutoRename, false).unwrap(),
+            PrecheckDecision::Proceed {
+                target_path: dir.join("archive (1).zip"),
+            }
+        );
+        assert_eq!(
+            precheck_disk_conflict(&target, ConflictPolicy::Overwrite, false).unwrap(),
+            PrecheckDecision::Proceed {
+                target_path: target.clone(),
+            }
+        );
+        // Active valid partial resume checkpoint bypasses pre-download Skip/Ask halt.
+        assert_eq!(
+            precheck_disk_conflict(&target, ConflictPolicy::Ask, true).unwrap(),
+            PrecheckDecision::Proceed {
+                target_path: target.clone(),
+            }
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

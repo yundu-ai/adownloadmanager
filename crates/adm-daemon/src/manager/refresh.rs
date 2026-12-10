@@ -183,6 +183,7 @@ impl DownloadManager {
             if let Some(ua) = input.user_agent.filter(|s| !s.trim().is_empty()) {
                 entry.headers.insert("User-Agent".into(), ua);
             }
+            entry.status.headers = adm_ipc::filter_non_sensitive_headers(&entry.headers);
 
             let out_path = PathBuf::from(&entry.status.output_path);
             if entry.status.task_kind != "media" {

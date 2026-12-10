@@ -8,8 +8,9 @@ pub use auth::{
     is_authorized_ws_client, is_trusted_extension_origin, load_or_create_token, token_file_path,
 };
 pub use batch_io::{
-    expand_batch_pattern, parse_ef2, parse_import_file, parse_txt_urls, serialize_ef2,
-    serialize_txt_urls, BatchTransferEntry, DEFAULT_MAX_BATCH_ITEMS,
+    expand_batch_pattern, extract_clipboard_entries, normalize_url_for_dedup, parse_ef2,
+    parse_import_file, parse_txt_urls, serialize_ef2, serialize_txt_urls, BatchTransferEntry,
+    DEFAULT_MAX_BATCH_ITEMS,
 };
 pub use framing::{
     read_frame_async, read_frame_sync, write_frame_async, write_frame_sync, FrameError,
@@ -18,14 +19,14 @@ pub use framing::{
 pub use protocol::{
     default_max_retries, default_queue_id, default_retry_interval_secs, default_sync_interval_mins,
     filter_non_sensitive_headers, is_active_task_status, is_sensitive_header_name,
-    BatchDownloadItem, CategoryRule, DownloadOfferDto, Envelope, GrabberDomainScope,
-    GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto, GrabberResourceDto,
-    GrabberTemplateDto, HealthDiagnosticsDto, MediaProbeResultDto, MediaSelectionDto,
-    MediaVariantDto, MessageBody, NativeHostStatusDto, OfferAction, QueueCompletionAction,
-    QueueDto, QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
-    TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
-    DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, DEFAULT_WS_PORT, MAIN_QUEUE_ID,
-    NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
+    BatchDownloadItem, CategoryRule, DownloadOfferDto, DuplicateUrlAction, Envelope,
+    GrabberDomainScope, GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto,
+    GrabberResourceDto, GrabberTemplateDto, HealthDiagnosticsDto, MediaProbeResultDto,
+    MediaSelectionDto, MediaVariantDto, MessageBody, NativeHostStatusDto, OfferAction,
+    QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType, RemuxBackendPreference,
+    SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS,
+    DEFAULT_WS_PORT, MAIN_QUEUE_ID, NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains,

@@ -9,16 +9,18 @@ use tokio::time::{Duration, Instant};
 use tracing::info;
 
 use crate::auth::send_with_auth;
-use crate::conflict::{finalize_part_file, part_path_for};
+use crate::conflict::{
+    finalize_part_file, part_path_for, precheck_disk_conflict, PrecheckDecision,
+};
 use crate::error::{AdmError, Result};
-use crate::probe::{probe_request, ProbeInfo};
+use crate::probe::{probe_request, sanitize_filename, ProbeInfo};
 use crate::proxy::{apply_proxy_with_bypass, ProxyConfig, ResolvedProxy};
 pub use crate::rate_limiter::DownloadControl;
 pub use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
 use crate::scheduler::DynamicSegmentScheduler;
 use crate::storage::{
-    load_checkpoint, remove_checkpoint, save_checkpoint_atomic, DownloadCheckpoint,
-    RandomAccessFile,
+    has_valid_resume_checkpoint, load_checkpoint, remove_checkpoint, save_checkpoint_atomic,
+    DownloadCheckpoint, RandomAccessFile,
 };
 use crate::worker::{build_header_map, spawn_reporter, worker_loop, WorkerConfig};
 
@@ -87,7 +89,7 @@ impl DownloadEngine {
 
     pub async fn download(
         &self,
-        req: DownloadRequest,
+        mut req: DownloadRequest,
         control: DownloadControl,
         progress_tx: Option<broadcast::Sender<ProgressEvent>>,
     ) -> Result<DownloadSummary> {
@@ -112,6 +114,14 @@ impl DownloadEngine {
         .await?;
         let probe = outcome.info;
 
+        if req.allow_probe_filename_override {
+            let suggested = sanitize_filename(&probe.suggested_filename);
+            if !suggested.is_empty() && suggested != "download.bin" {
+                let parent = req.output_path.parent().unwrap_or_else(|| std::path::Path::new(""));
+                req.output_path = parent.join(suggested);
+            }
+        }
+
         info!(
             url = %probe.final_url,
             method = %method,
@@ -120,6 +130,43 @@ impl DownloadEngine {
             filename = %probe.suggested_filename,
             "probe completed"
         );
+
+        // Evaluate disk conflict policy AFTER probing resolves final filename and BEFORE fetching body bytes.
+        let has_valid_checkpoint = req.resume
+            && probe.supports_range
+            && probe.total_size.is_some_and(|total| {
+                has_valid_resume_checkpoint(
+                    &req.output_path,
+                    total,
+                    probe.etag.as_deref(),
+                    probe.last_modified.as_deref(),
+                )
+            });
+        match precheck_disk_conflict(&req.output_path, req.conflict_policy, has_valid_checkpoint)? {
+            PrecheckDecision::Skip { target_path } => {
+                drop(outcome.single_stream_response);
+                return Ok(DownloadSummary {
+                    final_url: probe.final_url,
+                    output_path: target_path,
+                    total_bytes: 0,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    total_splits: 0,
+                    used_dynamic_segmentation: false,
+                    resumed_from_checkpoint: false,
+                    skipped: true,
+                });
+            }
+            PrecheckDecision::AskConflict { target_path, part_path } => {
+                drop(outcome.single_stream_response);
+                return Err(AdmError::FileConflict {
+                    target: target_path,
+                    part_path,
+                });
+            }
+            PrecheckDecision::Proceed { target_path } => {
+                req.output_path = target_path;
+            }
+        }
 
         match (probe.supports_range, probe.total_size) {
             (true, Some(total_size)) if total_size > 0 => {

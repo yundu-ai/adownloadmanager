@@ -68,7 +68,7 @@ async fn concurrent_downloads_share_single_global_bandwidth_cap() {
         &mut ws,
         2,
         MessageBody::DownloadFile {
-            url: url.clone(),
+            url: format!("{url}?part=a"),
             filename: Some("shared_a.bin".into()),
             headers: HashMap::new(),
             max_connections: Some(2),
@@ -84,7 +84,7 @@ async fn concurrent_downloads_share_single_global_bandwidth_cap() {
         &mut ws,
         3,
         MessageBody::DownloadFile {
-            url,
+            url: format!("{url}?part=b"),
             filename: Some("shared_b.bin".into()),
             headers: HashMap::new(),
             max_connections: Some(2),
@@ -165,7 +165,7 @@ async fn per_task_speed_limit_caps_individual_task_below_global_cap() {
         &mut ws,
         2,
         MessageBody::DownloadFile {
-            url: url.clone(),
+            url: format!("{url}?task=slow"),
             filename: Some("slow_task.bin".into()),
             headers: HashMap::new(),
             max_connections: Some(2),
@@ -182,7 +182,7 @@ async fn per_task_speed_limit_caps_individual_task_below_global_cap() {
         &mut ws,
         3,
         MessageBody::DownloadFile {
-            url,
+            url: format!("{url}?task=fast"),
             filename: Some("fast_task.bin".into()),
             headers: HashMap::new(),
             max_connections: Some(2),

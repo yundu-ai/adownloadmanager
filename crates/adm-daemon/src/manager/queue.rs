@@ -37,6 +37,7 @@ pub(crate) enum LaunchSpec {
         explicit_max_connections: Option<usize>,
         speed_limit_bps: Option<u64>,
         conflict_policy: ConflictPolicy,
+        allow_probe_filename_override: bool,
         control: DownloadControl,
         launch_id: u64,
     },
@@ -93,6 +94,7 @@ impl DownloadManager {
                 explicit_max_connections,
                 speed_limit_bps,
                 conflict_policy,
+                allow_probe_filename_override,
                 control,
                 launch_id,
             } => {
@@ -110,6 +112,7 @@ impl DownloadManager {
                     effective_conns,
                     speed_limit_bps,
                     conflict_policy,
+                    allow_probe_filename_override,
                     control,
                     launch_id,
                 );
@@ -201,6 +204,8 @@ impl DownloadManager {
                 explicit_max_connections: entry.explicit_max_connections,
                 speed_limit_bps: entry.speed_limit_bps,
                 conflict_policy: entry.conflict_policy.unwrap_or(default_policy),
+                allow_probe_filename_override: !entry.explicit_filename
+                    && entry.status.downloaded_bytes == 0,
                 control,
                 launch_id,
             }

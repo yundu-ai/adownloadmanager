@@ -5,10 +5,11 @@ use adm_ipc::{Envelope, MessageBody, PROTOCOL_VERSION};
 use adm_store::AppSettings;
 use tracing::info;
 
+use super::duplicates::DirectDownloadInput;
 use super::offers::{OfferInput, OfferResponseInput};
 use super::refresh::RefreshCompletionInput;
 use super::task_ops::UpdateTaskPropertiesInput;
-use super::{infer_name_from_url, DownloadManager};
+use super::DownloadManager;
 
 pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
     match s.proxy_mode.as_str() {
@@ -177,43 +178,36 @@ impl DownloadManager {
                 post_body_b64,
                 expected_checksum,
             } => {
-                let fname = filename
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| infer_name_from_url(&url));
-                let task_id = self
-                    .spawn_file_download_params(super::spawn::FileDownloadParams {
-                        url,
-                        filename: fname,
-                        headers,
-                        explicit_max_connections: max_connections,
-                        speed_limit_bps: speed_limit_bps.filter(|&r| r > 0),
-                        conflict_policy,
-                        method,
-                        post_body_b64,
-                        category_override: None,
-                        save_dir_override: None,
-                        queue_id: None,
-                        start_paused: false,
-                        known_total_bytes: None,
-                        expected_checksum: expected_checksum
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty()),
-                        description: None,
-                    })
-                    .await;
-                MessageBody::DownloadDecision {
-                    accepted: true,
-                    task_id: Some(task_id),
-                    reason: None,
-                    offer_id: None,
-                    pending_confirmation: false,
-                }
+                self.handle_download_file(DirectDownloadInput {
+                    url,
+                    filename,
+                    headers,
+                    max_connections,
+                    speed_limit_bps,
+                    conflict_policy,
+                    method,
+                    post_body_b64,
+                    expected_checksum,
+                })
+                .await
             }
             MessageBody::BatchDownloadFiles {
                 items,
                 queue_id,
                 category,
             } => self.handle_batch_download(items, queue_id, category).await,
+            MessageBody::BatchImportClipboard {
+                text,
+                queue_id,
+                category,
+                start_now,
+            } => {
+                self.handle_batch_import_clipboard(text, queue_id, category, start_now)
+                    .await
+            }
+            MessageBody::ResolveDuplicateUrl { pending_id, action } => {
+                self.resolve_duplicate_url(&pending_id, action).await
+            }
             MessageBody::MediaDetected {
                 tab_id,
                 page_url,
@@ -360,6 +354,7 @@ impl DownloadManager {
                 task_id,
                 url,
                 filename,
+                save_dir,
                 referer,
                 description,
                 headers,
@@ -370,6 +365,7 @@ impl DownloadManager {
                     task_id,
                     url,
                     filename,
+                    save_dir,
                     referer,
                     description,
                     headers,

@@ -17,6 +17,7 @@ use super::{DownloadManager, TaskEntry};
 pub struct FileDownloadParams {
     pub url: String,
     pub filename: String,
+    pub has_explicit_filename: bool,
     pub headers: HashMap<String, String>,
     pub explicit_max_connections: Option<usize>,
     pub speed_limit_bps: Option<u64>,
@@ -70,6 +71,7 @@ impl DownloadManager {
         self.spawn_file_download_params(FileDownloadParams {
             url,
             filename,
+            has_explicit_filename: true,
             headers,
             explicit_max_connections,
             speed_limit_bps,
@@ -91,6 +93,7 @@ impl DownloadManager {
         let FileDownloadParams {
             url,
             filename,
+            has_explicit_filename,
             headers,
             explicit_max_connections,
             speed_limit_bps,
@@ -184,11 +187,14 @@ impl DownloadManager {
             if effective_policy == ConflictPolicy::AutoRename {
                 let mut candidate = target_path.clone();
                 let mut suffix = 1u32;
-                while tasks_guard.values().any(|e| {
-                    (super::queue::is_active_status(&e.status.status)
-                        || e.status.status == "queued")
-                        && e.status.output_path == candidate.display().to_string()
-                }) {
+                while (has_explicit_filename
+                    && (candidate.exists() || adm_core::part_path_for(&candidate).exists()))
+                    || tasks_guard.values().any(|e| {
+                        (super::queue::is_active_status(&e.status.status)
+                            || e.status.status == "queued")
+                            && e.status.output_path == candidate.display().to_string()
+                    })
+                {
                     candidate = adm_core::numbered_candidate(&target_path, suffix);
                     suffix += 1;
                 }
@@ -311,6 +317,7 @@ impl DownloadManager {
                     explicit_max_connections,
                     speed_limit_bps,
                     conflict_policy,
+                    explicit_filename: has_explicit_filename,
                     remux_backend: RemuxBackend::Auto,
                     media_selection: None,
                     server_last_modified: None,
@@ -341,6 +348,7 @@ impl DownloadManager {
                 effective_conns,
                 speed_limit_bps,
                 effective_policy,
+                !has_explicit_filename,
                 control,
                 launch_id,
             );

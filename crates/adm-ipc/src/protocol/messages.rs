@@ -2,9 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::dto::{
-    BatchDownloadItem, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto, MediaProbeResultDto,
-    MediaSelectionDto, OfferAction, QueueCompletionAction, QueueDto, QueueScheduleDto,
-    RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto,
+    BatchDownloadItem, CategoryRule, DownloadOfferDto, DuplicateUrlAction, HealthDiagnosticsDto,
+    MediaProbeResultDto, MediaSelectionDto, OfferAction, QueueCompletionAction, QueueDto,
+    QueueScheduleDto, RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction,
+    TaskStatusDto,
 };
 use super::grabber::{GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto};
 use crate::settings::{AppSettings, ConflictPolicy};
@@ -59,58 +60,67 @@ pub enum MessageBody {
     OfferDownload {
         browser_download_id: Option<i64>,
         url: String,
-        #[serde(default)]
-        final_url: Option<String>,
-        #[serde(default)]
-        filename: Option<String>,
-        #[serde(default)]
-        mime: Option<String>,
-        #[serde(default)]
-        file_size: Option<u64>,
-        #[serde(default)]
-        referer: Option<String>,
-        #[serde(default)]
-        cookies: Option<String>,
-        #[serde(default)]
-        user_agent: Option<String>,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-        #[serde(default)]
-        method: Option<String>,
-        #[serde(default)]
-        post_body_b64: Option<String>,
+        #[serde(default)] final_url: Option<String>,
+        #[serde(default)] filename: Option<String>,
+        #[serde(default)] mime: Option<String>,
+        #[serde(default)] file_size: Option<u64>,
+        #[serde(default)] referer: Option<String>,
+        #[serde(default)] cookies: Option<String>,
+        #[serde(default)] user_agent: Option<String>,
+        #[serde(default)] headers: HashMap<String, String>,
+        #[serde(default)] method: Option<String>,
+        #[serde(default)] post_body_b64: Option<String>,
     },
     /// Explicit direct file download request initiated from GUI or CLI.
     DownloadFile {
         url: String,
-        #[serde(default)]
-        filename: Option<String>,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-        #[serde(default)]
-        max_connections: Option<usize>,
-        #[serde(default)]
-        speed_limit_bps: Option<u64>,
-        #[serde(default)]
-        conflict_policy: Option<ConflictPolicy>,
-        #[serde(default)]
-        method: Option<String>,
-        #[serde(default)]
-        post_body_b64: Option<String>,
-        #[serde(default)]
-        expected_checksum: Option<String>,
+        #[serde(default)] filename: Option<String>,
+        #[serde(default)] headers: HashMap<String, String>,
+        #[serde(default)] max_connections: Option<usize>,
+        #[serde(default)] speed_limit_bps: Option<u64>,
+        #[serde(default)] conflict_policy: Option<ConflictPolicy>,
+        #[serde(default)] method: Option<String>,
+        #[serde(default)] post_body_b64: Option<String>,
+        #[serde(default)] expected_checksum: Option<String>,
     },
     /// Batch-submit multiple captured links (e.g., from extension bulk link picker) into a target Queue.
     BatchDownloadFiles {
         items: Vec<BatchDownloadItem>,
-        #[serde(default)]
-        queue_id: Option<String>,
-        #[serde(default)]
-        category: Option<String>,
+        #[serde(default)] queue_id: Option<String>,
+        #[serde(default)] category: Option<String>,
+    },
+    /// Parse arbitrary clipboard text (plain URLs, mixed prose, or `.ef2`) and enqueue all extracted links.
+    BatchImportClipboard {
+        text: String,
+        #[serde(default)] queue_id: Option<String>,
+        #[serde(default)] category: Option<String>,
+        #[serde(default)] start_now: bool,
     },
     BatchDownloadResult {
         accepted_count: usize,
         task_ids: Vec<String>,
+    },
+    /// Broadcast when an incoming download matches an existing task's normalized URL under `Ask` policy.
+    DuplicateUrlDetected {
+        pending_id: String,
+        url: String,
+        existing_task_id: String,
+        existing_filename: String,
+        existing_status: String,
+        existing_output_path: String,
+        suggested_filename: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] browser_download_id: Option<i64>,
+    },
+    /// Client response to a pending `DuplicateUrlDetected` prompt.
+    ResolveDuplicateUrl {
+        pending_id: String,
+        action: DuplicateUrlAction,
+    },
+    /// Reply & broadcast once a pending duplicate URL decision has been resolved.
+    DuplicateUrlResolved {
+        pending_id: String,
+        action: DuplicateUrlAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")] task_id: Option<String>,
     },
     /// Export selected tasks, a Queue's tasks, or all tasks to `.txt` or IDM `.ef2` format.
     ExportTasks {
@@ -317,20 +327,19 @@ pub enum MessageBody {
     },
     UpdateTaskProperties {
         task_id: String,
-        #[serde(default)]
-        url: Option<String>,
-        #[serde(default)]
-        filename: Option<String>,
-        #[serde(default)]
-        referer: Option<String>,
-        #[serde(default)]
-        description: Option<String>,
-        #[serde(default)]
-        headers: Option<HashMap<String, String>>,
-        #[serde(default)]
-        speed_limit_bps: Option<Option<u64>>,
-        #[serde(default)]
-        expected_checksum: Option<String>,
+        #[serde(default)] url: Option<String>,
+        #[serde(default)] filename: Option<String>,
+        #[serde(default)] save_dir: Option<String>,
+        #[serde(default)] referer: Option<String>,
+        #[serde(default)] description: Option<String>,
+        #[serde(default)] headers: Option<HashMap<String, String>>,
+        #[serde(default)] speed_limit_bps: Option<Option<u64>>,
+        #[serde(default)] expected_checksum: Option<String>,
+    },
+    /// Relocate one or more tasks (completed files or unfinished `.admpart`/checkpoint/media work dirs) to `target_dir`.
+    BatchChangeSaveDir {
+        task_ids: Vec<String>,
+        target_dir: String,
     },
     VerifyTaskChecksum {
         task_id: String,
@@ -360,8 +369,11 @@ pub enum MessageBody {
         delete_file: bool,
     },
     DeleteAllTasks {
-        #[serde(default)]
-        delete_files: bool,
+        #[serde(default)] delete_files: bool,
+    },
+    /// Remove only completed/skipped tasks from store & memory without touching unfinished tasks.
+    ClearCompletedTasks {
+        #[serde(default)] delete_files: bool,
     },
     GetSettings,
     SettingsSnapshot {

@@ -40,6 +40,7 @@ impl DownloadManager {
         max_connections: usize,
         speed_limit_bps: Option<u64>,
         conflict_policy: ConflictPolicy,
+        allow_probe_filename_override: bool,
         control: DownloadControl,
         launch_id: u64,
     ) {
@@ -59,6 +60,7 @@ impl DownloadManager {
         req.max_connections = max_connections;
         req.speed_limit_bps = speed_limit_bps;
         req.conflict_policy = to_core_conflict_policy(conflict_policy);
+        req.allow_probe_filename_override = allow_probe_filename_override;
 
         let (prog_tx, mut prog_rx) = broadcast::channel::<ProgressEvent>(64);
         let mgr = self.clone();
@@ -147,7 +149,7 @@ impl DownloadManager {
                 req.auth = mgr.resolve_site_auth(&req.url).await;
             }
             let res = engine.download(req, control, Some(prog_tx)).await;
-            let (final_status, total, resolved_path) = match res {
+            let (final_status, total, skipped, resolved_path) = match res {
                 Ok(summary) => {
                     let st = if summary.skipped {
                         info!(task_id = %tid, path = %summary.output_path.display(), "download skipped due to existing target");
@@ -156,16 +158,16 @@ impl DownloadManager {
                         info!(task_id = %tid, path = %summary.output_path.display(), bytes = summary.total_bytes, splits = summary.total_splits, "download completed");
                         "completed".to_string()
                     };
-                    (st, Some(summary.total_bytes), Some(summary.output_path))
+                    (st, Some(summary.total_bytes), summary.skipped, Some(summary.output_path))
                 }
-                Err(adm_core::AdmError::Cancelled) => ("paused".to_string(), None, None),
+                Err(adm_core::AdmError::Cancelled) => ("paused".to_string(), None, false, None),
                 Err(adm_core::AdmError::FileConflict { target, .. }) => {
                     info!(task_id = %tid, target = %target.display(), "download awaiting conflict resolution");
-                    ("conflict".to_string(), None, None)
+                    ("conflict".to_string(), None, false, Some(target))
                 }
                 Err(e) => {
                     error!(task_id = %tid, error = %e, "download failed");
-                    (format!("failed: {e}"), None, None)
+                    (format!("failed: {e}"), None, false, None)
                 }
             };
             let mut pump_queue_id: Option<String> = None;
@@ -180,13 +182,18 @@ impl DownloadManager {
                         entry.status.speed_bps = 0;
                         entry.control = None;
                         if let Some(t) = total {
-                            entry.status.total_bytes = Some(t);
-                            entry.status.downloaded_bytes = t;
+                            if skipped {
+                                entry.status.downloaded_bytes = 0;
+                            } else {
+                                entry.status.total_bytes = Some(t);
+                                entry.status.downloaded_bytes = t;
+                            }
                         }
                         if let Some(final_path) = resolved_path {
                             entry.status.output_path = final_path.display().to_string();
                             if let Some(name) = final_path.file_name().and_then(|n| n.to_str()) {
                                 entry.status.filename = name.to_string();
+                                entry.explicit_filename = true;
                             }
                         }
                         if final_status == "completed" {

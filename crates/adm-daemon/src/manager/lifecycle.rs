@@ -1,11 +1,17 @@
+use adm_core::{finalize_part_file, ConflictPolicy as CoreConflictPolicy};
 use adm_ipc::{ConflictPolicy, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT};
 use adm_store::AppSettings;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tracing::warn;
 
+use super::post_process::CompletedTaskHook;
 use super::queue::{active_count_in_queue, is_active_status};
 use super::DownloadManager;
+
+pub(crate) fn is_completed_or_skipped_status(status: &str) -> bool {
+    status.starts_with("completed") || status == "skipped"
+}
 
 impl DownloadManager {
     pub async fn pause_task(&self, task_id: &str) -> bool {
@@ -174,6 +180,26 @@ impl DownloadManager {
         }
     }
 
+    /// Remove ONLY completed/skipped tasks from memory & SQLite, preserving all unfinished tasks.
+    /// Local files are preserved unless `delete_files` is explicitly `true`.
+    pub async fn clear_completed_tasks(&self, delete_files: bool) -> usize {
+        let completed_ids: Vec<String> = {
+            let guard = self.tasks.read().await;
+            guard
+                .values()
+                .filter(|e| is_completed_or_skipped_status(&e.status.status))
+                .map(|e| e.status.task_id.clone())
+                .collect()
+        };
+        let mut removed = 0usize;
+        for id in completed_ids {
+            if self.delete_task_inner(&id, delete_files, false).await {
+                removed += 1;
+            }
+        }
+        removed
+    }
+
     pub async fn set_global_speed_limiter(&self, enabled: bool, limit_kbps: u64) -> AppSettings {
         let snapshot = {
             let mut cfg = self.settings.write().await;
@@ -211,12 +237,49 @@ impl DownloadManager {
     }
 
     /// Resolve a task paused in `"conflict"` state under `ConflictPolicy::Ask` by applying a concrete
-    /// policy (`AutoRename`, `Overwrite`, or `Skip`) and resuming it through the queue scheduler.
+    /// policy (`AutoRename`, `Overwrite`, or `Skip`). Handles both pre-download conflicts (no `.admpart`)
+    /// and post-download race conflicts (completed `.admpart` awaiting finalization).
     pub async fn resolve_conflict(&self, task_id: &str, policy: ConflictPolicy) -> bool {
         if policy == ConflictPolicy::Ask {
             return false;
         }
-        {
+
+        // Fast-path Skip: no further network traffic needed.
+        if policy == ConflictPolicy::Skip {
+            let (dto, qid) = {
+                let mut guard = self.tasks.write().await;
+                let Some(entry) = guard.get_mut(task_id) else {
+                    return false;
+                };
+                if entry.status.status != "conflict" {
+                    return false;
+                }
+                let out_path = PathBuf::from(&entry.status.output_path);
+                let _ = std::fs::remove_file(adm_core::part_path_for(&out_path));
+                let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&out_path));
+                entry.conflict_policy = Some(ConflictPolicy::Skip);
+                entry.status.status = "skipped".into();
+                entry.status.speed_bps = 0;
+                entry.status.active_workers = 0;
+                let _ = self.store.update_completion(
+                    task_id,
+                    &entry.status.filename,
+                    &entry.status.output_path,
+                    0,
+                    entry.status.total_bytes,
+                    entry.status.total_splits,
+                    "skipped",
+                );
+                (entry.status.clone(), entry.status.queue_id.clone())
+            };
+            self.broadcast_task_progress(&dto);
+            self.pump_queue(&qid).await;
+            return true;
+        }
+
+        // Check whether a completed `.admpart` (post-download race conflict without checkpoint)
+        // can be finalized immediately without re-downloading.
+        let post_download_finalized = {
             let mut guard = self.tasks.write().await;
             let Some(entry) = guard.get_mut(task_id) else {
                 return false;
@@ -225,7 +288,70 @@ impl DownloadManager {
                 return false;
             }
             entry.conflict_policy = Some(policy);
+            let target_path = PathBuf::from(&entry.status.output_path);
+            let part_path = adm_core::part_path_for(&target_path);
+            let cp_path = adm_core::checkpoint_path_for(&target_path);
+            if part_path.exists() && !cp_path.exists() {
+                let core_policy = match policy {
+                    ConflictPolicy::AutoRename => CoreConflictPolicy::AutoRename,
+                    ConflictPolicy::Overwrite => CoreConflictPolicy::Overwrite,
+                    ConflictPolicy::Skip => CoreConflictPolicy::Skip,
+                    ConflictPolicy::Ask => CoreConflictPolicy::Ask,
+                };
+                match finalize_part_file(&part_path, &target_path, core_policy) {
+                    Ok(outcome) => {
+                        let bytes = std::fs::metadata(&outcome.final_path)
+                            .map(|m| m.len())
+                            .unwrap_or(entry.status.downloaded_bytes);
+                        entry.status.output_path = outcome.final_path.display().to_string();
+                        if let Some(name) = outcome.final_path.file_name().and_then(|n| n.to_str()) {
+                            entry.status.filename = name.to_string();
+                        }
+                        entry.status.downloaded_bytes = bytes;
+                        entry.status.total_bytes = Some(bytes);
+                        entry.status.status = "completed".into();
+                        entry.status.speed_bps = 0;
+                        entry.status.active_workers = 0;
+                        let _ = self.store.update_completion(
+                            task_id,
+                            &entry.status.filename,
+                            &entry.status.output_path,
+                            bytes,
+                            Some(bytes),
+                            entry.status.total_splits,
+                            "completed",
+                        );
+                        let hook = CompletedTaskHook {
+                            task_id: task_id.to_string(),
+                            filename: entry.status.filename.clone(),
+                            category: entry.status.category.clone(),
+                            output_path: outcome.final_path,
+                            completion_action: entry.status.completion_action,
+                            expected_checksum: entry.status.expected_checksum.clone(),
+                        };
+                        Some((entry.status.clone(), entry.status.queue_id.clone(), hook))
+                    }
+                    Err(e) => {
+                        warn!(task_id, error = %e, "post-download conflict finalize failed; falling back to resume");
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        };
+
+        if let Some((dto, qid, hook)) = post_download_finalized {
+            self.broadcast_task_progress(&dto);
+            self.pump_queue(&qid).await;
+            self.check_queue_completion_action(&qid).await;
+            let hook_mgr = self.clone();
+            tokio::spawn(async move {
+                hook_mgr.handle_task_completed_hooks(hook).await;
+            });
+            return true;
         }
+
         self.resume_task(task_id).await
     }
 }

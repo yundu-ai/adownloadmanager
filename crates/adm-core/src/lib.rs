@@ -22,7 +22,8 @@ pub use checksum::{
     ChecksumVerification,
 };
 pub use conflict::{
-    finalize_part_file, numbered_candidate, part_path_for, ConflictPolicy, FinalizeOutcome,
+    finalize_part_file, numbered_candidate, part_path_for, pick_unique_target_path,
+    precheck_disk_conflict, ConflictPolicy, FinalizeOutcome, PrecheckDecision,
 };
 pub use engine::{
     DownloadControl, DownloadEngine, DownloadRequest, DownloadSummary, ProgressEvent,

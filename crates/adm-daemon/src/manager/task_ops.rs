@@ -1,4 +1,6 @@
-use adm_ipc::{filter_non_sensitive_headers, ConflictPolicy, TaskCompletionAction};
+use adm_ipc::{
+    filter_non_sensitive_headers, is_sensitive_header_name, ConflictPolicy, TaskCompletionAction,
+};
 use adm_store::{resolve_category_dir, unix_now, StoredTask};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -6,12 +8,14 @@ use std::sync::atomic::Ordering;
 use tracing::warn;
 
 use super::queue::is_active_status;
+use super::relocate::{move_file_best_effort, relocate_entry_output_path};
 use super::{DownloadManager, TaskEntry};
 
 pub struct UpdateTaskPropertiesInput {
     pub task_id: String,
     pub url: Option<String>,
     pub filename: Option<String>,
+    pub save_dir: Option<String>,
     pub referer: Option<String>,
     pub description: Option<String>,
     pub headers: Option<HashMap<String, String>>,
@@ -81,43 +85,38 @@ impl DownloadManager {
                 }
                 entry.status.url = url;
             }
-            if let Some(raw_name) = req
+            let requested_name = req
                 .filename
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
-            {
-                let new_name = super::offers::sanitize_task_filename(&raw_name);
-                if new_name != entry.status.filename {
-                    if is_active_status(&entry.status.status) {
-                        return Err("cannot rename an actively downloading task".into());
-                    }
-                    let old_path = PathBuf::from(&entry.status.output_path);
-                    let new_path = old_path
+                .map(|s| super::offers::sanitize_task_filename(&s));
+            let requested_dir = req
+                .save_dir
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            if requested_name.is_some() || requested_dir.is_some() {
+                let old_path = PathBuf::from(&entry.status.output_path);
+                let target_dir = requested_dir.clone().unwrap_or_else(|| {
+                    old_path
                         .parent()
-                        .map(|p| p.join(&new_name))
-                        .unwrap_or_else(|| PathBuf::from(&new_name));
-                    if old_path != new_path && old_path.exists() {
-                        if new_path.exists() {
-                            return Err(format!(
-                                "target file already exists: {}",
-                                new_path.display()
-                            ));
-                        }
-                        move_file_best_effort(&old_path, &new_path)?;
+                        .map(Path::to_path_buf)
+                        .unwrap_or_default()
+                });
+                let target_name = requested_name
+                    .clone()
+                    .unwrap_or_else(|| entry.status.filename.clone());
+                let target_path = target_dir.join(&target_name);
+                if target_path != old_path {
+                    if is_active_status(&entry.status.status) {
+                        return Err("cannot relocate or rename an actively downloading task".into());
                     }
-                    if old_path != new_path && entry.status.task_kind == "media" {
-                        let old_work = adm_media::default_media_work_dir(&old_path);
-                        let new_work = adm_media::default_media_work_dir(&new_path);
-                        if old_work.exists() && !new_work.exists() {
-                            let _ = std::fs::rename(&old_work, &new_work);
-                        }
-                    }
-                    entry.status.output_path = new_path.display().to_string();
-                    entry.status.filename = new_name;
+                    let changing_dir = requested_dir.is_some();
+                    relocate_entry_output_path(entry, &target_dir, &target_name, changing_dir)?;
                 }
             }
             if let Some(headers) = req.headers {
-                entry.headers = headers;
+                entry.headers = merge_updated_headers(&entry.headers, headers);
             }
             if let Some(referer) = req.referer {
                 let trimmed = referer.trim().to_string();
@@ -343,14 +342,16 @@ pub(crate) fn entry_to_stored_task(entry: &TaskEntry) -> StoredTask {
     }
 }
 
-fn move_file_best_effort(from: &Path, to: &Path) -> Result<(), String> {
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+fn merge_updated_headers(
+    existing: &HashMap<String, String>,
+    mut incoming: HashMap<String, String>,
+) -> HashMap<String, String> {
+    for (k, v) in existing {
+        if is_sensitive_header_name(k)
+            && !incoming.keys().any(|ik| ik.eq_ignore_ascii_case(k))
+        {
+            incoming.insert(k.clone(), v.clone());
+        }
     }
-    if std::fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
-    std::fs::copy(from, to).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(from);
-    Ok(())
+    incoming
 }

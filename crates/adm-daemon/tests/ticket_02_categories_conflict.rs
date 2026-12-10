@@ -197,7 +197,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
     assert!(categories.iter().any(|c| c.id == "iso_images" && c.save_dir == "DiskImages"));
 
     // 3. DownloadFile with .zip archives into <dir>/Compressed/
-    let tid1 = submit_file(&mut ws, 3, &url, "archive.zip", None).await;
+    let tid1 = submit_file(&mut ws, 3, &format!("{url}?f=archive"), "archive.zip", None).await;
     let (st1, fname1, _) = wait_terminal(&mut ws, &tid1).await;
     assert_eq!(st1, "completed");
     assert_eq!(fname1, "archive.zip");
@@ -209,7 +209,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
         4,
         MessageBody::OfferDownload {
             browser_download_id: Some(99),
-            url: url.clone(),
+            url: format!("{url}?f=ubuntu"),
             final_url: None,
             filename: Some("ubuntu.iso".into()),
             mime: None,
@@ -285,7 +285,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
         },
     )
     .await;
-    let tid3 = submit_file(&mut ws, 6, &url, "debian.img", None).await;
+    let tid3 = submit_file(&mut ws, 6, &format!("{url}?f=debian"), "debian.img", None).await;
     let (st3, _, _) = wait_terminal(&mut ws, &tid3).await;
     assert_eq!(st3, "completed");
     assert_eq!(std::fs::read(custom_abs_dir.join("debian.img")).unwrap(), payload);
@@ -297,7 +297,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
     };
     assert!(!categories.iter().any(|c| c.id == "iso_images"));
 
-    let tid4 = submit_file(&mut ws, 8, &url, "fallback.iso", None).await;
+    let tid4 = submit_file(&mut ws, 8, &format!("{url}?f=fallback"), "fallback.iso", None).await;
     let (st4, _, _) = wait_terminal(&mut ws, &tid4).await;
     assert_eq!(st4, "completed");
     assert_eq!(std::fs::read(dir.join("General").join("fallback.iso")).unwrap(), payload);
@@ -382,7 +382,7 @@ async fn conflict_policies_auto_rename_overwrite_skip_and_ask() {
     std::fs::write(&existing_path, b"OLD_CONTENT").unwrap();
 
     // 1. Default AutoRename -> "report (1).zip", then "report (2).zip"
-    let tid1 = submit_file(&mut ws, 1, &url, "report.zip", None).await;
+    let tid1 = submit_file(&mut ws, 1, &format!("{url}?case=1"), "report.zip", None).await;
     let (st1, fname1, out1) = wait_terminal(&mut ws, &tid1).await;
     assert_eq!(st1, "completed");
     assert_eq!(fname1, "report (1).zip");
@@ -398,21 +398,21 @@ async fn conflict_policies_auto_rename_overwrite_skip_and_ask() {
     assert_eq!(t1.filename, "report (1).zip");
     assert_eq!(PathBuf::from(&t1.output_path), comp_dir.join("report (1).zip"));
 
-    let tid2 = submit_file(&mut ws, 3, &url, "report.zip", Some(ConflictPolicy::AutoRename)).await;
+    let tid2 = submit_file(&mut ws, 3, &format!("{url}?case=2"), "report.zip", Some(ConflictPolicy::AutoRename)).await;
     let (st2, fname2, _) = wait_terminal(&mut ws, &tid2).await;
     assert_eq!(st2, "completed");
     assert_eq!(fname2, "report (2).zip");
     assert_eq!(std::fs::read(comp_dir.join("report (2).zip")).unwrap(), payload);
 
     // 2. Overwrite replaces existing file in place
-    let tid3 = submit_file(&mut ws, 4, &url, "report.zip", Some(ConflictPolicy::Overwrite)).await;
+    let tid3 = submit_file(&mut ws, 4, &format!("{url}?case=3"), "report.zip", Some(ConflictPolicy::Overwrite)).await;
     let (st3, fname3, _) = wait_terminal(&mut ws, &tid3).await;
     assert_eq!(st3, "completed");
     assert_eq!(fname3, "report.zip");
     assert_eq!(std::fs::read(&existing_path).unwrap(), payload);
     assert!(!comp_dir.join("report.zip.admpart").exists());
 
-    // 3. Skip via AppSettings keeps existing file untouched and removes .admpart
+    // 3. Skip via AppSettings keeps existing file untouched and avoids creating .admpart
     let snap = send_reply(&mut ws, 5, MessageBody::GetSettings).await;
     let MessageBody::SettingsSnapshot { mut settings, .. } = snap.body else {
         panic!("expected SettingsSnapshot");
@@ -422,21 +422,21 @@ async fn conflict_policies_auto_rename_overwrite_skip_and_ask() {
 
     let skip_path = comp_dir.join("skipme.zip");
     std::fs::write(&skip_path, b"KEEP_ME").unwrap();
-    let tid4 = submit_file(&mut ws, 7, &url, "skipme.zip", None).await;
+    let tid4 = submit_file(&mut ws, 7, &format!("{url}?case=4"), "skipme.zip", None).await;
     let (st4, _, _) = wait_terminal(&mut ws, &tid4).await;
     assert_eq!(st4, "skipped");
     assert_eq!(std::fs::read(&skip_path).unwrap(), b"KEEP_ME");
     assert!(!comp_dir.join("skipme.zip.admpart").exists());
 
-    // 4. Ask preserves both existing file and .admpart and marks status "conflict",
+    // 4. Ask halts BEFORE fetching body bytes (no .admpart created) and marks status "conflict",
     //    then ResolveConflict completes the task with AutoRename without touching the original.
     let ask_path = comp_dir.join("askme.zip");
     std::fs::write(&ask_path, b"KEEP_ASK").unwrap();
-    let tid5 = submit_file(&mut ws, 8, &url, "askme.zip", Some(ConflictPolicy::Ask)).await;
+    let tid5 = submit_file(&mut ws, 8, &format!("{url}?case=5"), "askme.zip", Some(ConflictPolicy::Ask)).await;
     let (st5, _, _) = wait_terminal(&mut ws, &tid5).await;
     assert_eq!(st5, "conflict");
     assert_eq!(std::fs::read(&ask_path).unwrap(), b"KEEP_ASK");
-    assert!(comp_dir.join("askme.zip.admpart").exists());
+    assert!(!comp_dir.join("askme.zip.admpart").exists());
 
     let res_ack = send_reply(
         &mut ws,

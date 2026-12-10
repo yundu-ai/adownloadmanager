@@ -84,6 +84,26 @@ impl DownloadManager {
 
     pub(crate) async fn handle_admin_message(&self, body: MessageBody) -> MessageBody {
         match body {
+            MessageBody::ClearCompletedTasks { delete_files } => {
+                let removed = self.clear_completed_tasks(delete_files).await;
+                MessageBody::Ack {
+                    ok: true,
+                    message: Some(format!("cleared {removed} completed tasks")),
+                }
+            }
+            MessageBody::BatchChangeSaveDir {
+                task_ids,
+                target_dir,
+            } => match self.batch_change_save_dir(task_ids, target_dir).await {
+                Ok(moved) => MessageBody::Ack {
+                    ok: true,
+                    message: Some(format!("moved {moved} tasks")),
+                },
+                Err(message) => MessageBody::Error {
+                    code: "batch_change_save_dir_failed".into(),
+                    message,
+                },
+            },
             MessageBody::ExportTasks {
                 format,
                 task_ids,

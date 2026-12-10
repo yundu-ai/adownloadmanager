@@ -150,6 +150,7 @@ async fn update_task_properties_and_redownload_task_over_websocket() {
             task_id: task_id.clone(),
             url: None,
             filename: Some("report-v2.zip".into()),
+            save_dir: None,
             referer: Some("https://portal.example.com/files".into()),
             description: Some("Quarterly financial bundle".into()),
             headers: None,
@@ -238,7 +239,7 @@ async fn move_task_across_category_and_queue_and_delete_with_local_file() {
             &mut ws,
             seq,
             MessageBody::DownloadFile {
-                url: url.clone(),
+                url: format!("{url}?name={name}"),
                 filename: Some(name.into()),
                 headers: HashMap::new(),
                 max_connections: Some(2),

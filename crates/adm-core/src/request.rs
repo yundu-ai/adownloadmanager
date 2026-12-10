@@ -38,6 +38,10 @@ pub struct DownloadRequest {
     pub resume: bool,
     #[serde(default)]
     pub conflict_policy: ConflictPolicy,
+    /// When true, allow probe's `Content-Disposition`/URL filename to override `output_path`'s
+    /// file name before pre-download conflict checks and transfer begin.
+    #[serde(default)]
+    pub allow_probe_filename_override: bool,
 }
 
 fn default_method() -> String {
@@ -76,6 +80,7 @@ impl DownloadRequest {
             headers: HashMap::new(),
             resume: true,
             conflict_policy: ConflictPolicy::default(),
+            allow_probe_filename_override: false,
         }
     }
 

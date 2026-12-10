@@ -7,15 +7,17 @@ use tokio::time::{timeout, Duration, Instant};
 use tracing::{info, warn};
 use url::Url;
 
-use crate::conflict::{finalize_part_file, part_path_for};
+use crate::conflict::{
+    finalize_part_file, part_path_for, precheck_disk_conflict, PrecheckDecision,
+};
 use crate::error::{AdmError, Result};
 use crate::probe::ProbeInfo;
 use crate::rate_limiter::DownloadControl;
 use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
 use crate::scheduler::DynamicSegmentScheduler;
 use crate::storage::{
-    load_checkpoint, remove_checkpoint, save_checkpoint_atomic, DownloadCheckpoint,
-    RandomAccessFile,
+    has_valid_resume_checkpoint, load_checkpoint, remove_checkpoint, save_checkpoint_atomic,
+    DownloadCheckpoint, RandomAccessFile,
 };
 use crate::worker::spawn_reporter;
 use protocol::{percent_decode_path, FtpControl};
@@ -50,7 +52,7 @@ pub async fn download_ftp(
 
 /// Download `ftp://` or `ftps://` with an optional custom `rustls::ClientConfig`.
 pub async fn download_ftp_with_tls(
-    req: DownloadRequest,
+    mut req: DownloadRequest,
     control: DownloadControl,
     progress_tx: Option<broadcast::Sender<ProgressEvent>>,
     tls_config: Option<Arc<rustls::ClientConfig>>,
@@ -105,41 +107,35 @@ pub async fn download_ftp_with_tls(
         "FTP probe completed"
     );
 
+    let has_valid_cp = req.resume
+        && supports_rest
+        && total_size.is_some_and(|t| has_valid_resume_checkpoint(&req.output_path, t, None, None));
+    match precheck_disk_conflict(&req.output_path, req.conflict_policy, has_valid_cp)? {
+        PrecheckDecision::Skip { target_path } => {
+            return Ok(DownloadSummary {
+                final_url: req.url, output_path: target_path, total_bytes: 0,
+                elapsed_ms: started.elapsed().as_millis() as u64, total_splits: 0,
+                used_dynamic_segmentation: false, resumed_from_checkpoint: false, skipped: true,
+            });
+        }
+        PrecheckDecision::AskConflict { target_path, part_path } => {
+            return Err(AdmError::FileConflict { target: target_path, part_path });
+        }
+        PrecheckDecision::Proceed { target_path } => req.output_path = target_path,
+    }
     let part_path = part_path_for(&req.output_path);
     let probe_info = ProbeInfo {
-        final_url: req.url.clone(),
-        total_size,
-        supports_range: supports_rest,
-        etag: None,
-        last_modified: None,
-        content_type: None,
-        suggested_filename: req
-            .output_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("download.bin")
-            .to_string(),
+        final_url: req.url.clone(), total_size, supports_range: supports_rest,
+        etag: None, last_modified: None, content_type: None,
+        suggested_filename: req.output_path.file_name().and_then(|n| n.to_str()).unwrap_or("download.bin").to_string(),
     };
 
     match (supports_rest, total_size) {
         (true, Some(total)) if total > 0 => {
-            download_ftp_segmented(
-                req,
-                endpoint,
-                probe_info,
-                total,
-                part_path,
-                control,
-                progress_tx,
-                started,
-            )
-            .await
+            download_ftp_segmented(req, endpoint, probe_info, total, part_path, control, progress_tx, started).await
         }
         (_, Some(0)) => {
-            {
-                let file = RandomAccessFile::open_or_create(&part_path, Some(0), true)?;
-                file.sync_all()?;
-            }
+            RandomAccessFile::open_or_create(&part_path, Some(0), true)?.sync_all()?;
             remove_checkpoint(&req.output_path);
             let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
             Ok(DownloadSummary {
@@ -153,18 +149,7 @@ pub async fn download_ftp_with_tls(
                 skipped: finalized.skipped,
             })
         }
-        _ => {
-            download_ftp_single(
-                req,
-                endpoint,
-                total_size,
-                part_path,
-                control,
-                progress_tx,
-                started,
-            )
-            .await
-        }
+        _ => download_ftp_single(req, endpoint, total_size, part_path, control, progress_tx, started).await,
     }
 }
 

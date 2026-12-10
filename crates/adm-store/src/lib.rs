@@ -173,6 +173,16 @@ impl TaskStore {
         Ok(n > 0)
     }
 
+    /// Delete all completed (including `completed (...)`) and skipped tasks without touching unfinished rows.
+    pub fn delete_completed_tasks(&self) -> Result<usize> {
+        let conn = self.conn.lock().unwrap();
+        let n = conn.execute(
+            "DELETE FROM tasks WHERE status LIKE 'completed%' OR status = 'skipped'",
+            [],
+        )?;
+        Ok(n)
+    }
+
     /// On daemon startup, mark any previously interrupted active tasks as `"paused"`
     /// while preserving `"queued"` tasks intact.
     pub fn recover_interrupted_tasks(&self) -> Result<usize> {
@@ -420,5 +430,28 @@ mod tests {
 
         assert!(store.delete_task("t-1").unwrap());
         assert!(store.list_tasks().unwrap().is_empty());
+
+        // Verify delete_completed_tasks removes only completed/skipped rows.
+        for (id, st) in [
+            ("c1", "completed"),
+            ("c2", "completed (hls/native)"),
+            ("s1", "skipped"),
+            ("p1", "paused"),
+            ("f1", "failed: 404"),
+        ] {
+            let mut row = task.clone();
+            row.task_id = id.into();
+            row.status = st.into();
+            store.upsert_task(&row).unwrap();
+        }
+        assert_eq!(store.delete_completed_tasks().unwrap(), 3);
+        let left: Vec<String> = store
+            .list_tasks()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.task_id)
+            .collect();
+        assert_eq!(left.len(), 2);
+        assert!(left.contains(&"p1".to_string()) && left.contains(&"f1".to_string()));
     }
 }

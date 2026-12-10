@@ -102,31 +102,42 @@ impl DownloadManager {
             .map(str::to_ascii_uppercase)
             .unwrap_or_else(|| "GET".to_string());
 
+        let explicit_offer_name = input
+            .filename
+            .clone()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let dup_params = FileDownloadParams {
+            url: target_url.clone(),
+            filename: explicit_offer_name
+                .clone()
+                .unwrap_or_else(|| infer_name_from_url(&target_url)),
+            has_explicit_filename: explicit_offer_name.is_some(),
+            headers: input.headers.clone(),
+            explicit_max_connections: None,
+            speed_limit_bps: None,
+            conflict_policy: None,
+            method: Some(normalized_method.clone()),
+            post_body_b64: input.post_body_b64.clone(),
+            category_override: None,
+            save_dir_override: None,
+            queue_id: None,
+            start_paused: false,
+            known_total_bytes: input.file_size,
+            expected_checksum: None,
+            description: None,
+        };
+        let dup_params = match self
+            .check_duplicate_and_handle(dup_params, true, input.browser_download_id)
+            .await
+        {
+            Ok(decision) => return decision,
+            Err(p) => p,
+        };
+
         let settings = self.settings().await;
         if settings.silent_download_mode {
-            let fname = input
-                .filename
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| infer_name_from_url(&target_url));
-            let task_id = self
-                .spawn_file_download_params(FileDownloadParams {
-                    url: target_url,
-                    filename: fname,
-                    headers: input.headers,
-                    explicit_max_connections: None,
-                    speed_limit_bps: None,
-                    conflict_policy: None,
-                    method: Some(normalized_method),
-                    post_body_b64: input.post_body_b64,
-                    category_override: None,
-                    save_dir_override: None,
-                    queue_id: None,
-                    start_paused: false,
-                    known_total_bytes: input.file_size,
-                    expected_checksum: None,
-                    description: None,
-                })
-                .await;
+            let task_id = self.spawn_file_download_params(dup_params).await;
             return MessageBody::DownloadDecision {
                 accepted: true,
                 task_id: Some(task_id),
@@ -286,6 +297,7 @@ impl DownloadManager {
                     .spawn_file_download_params(FileDownloadParams {
                         url: pending.dto.url,
                         filename,
+                        has_explicit_filename: true,
                         headers: pending.headers,
                         explicit_max_connections: None,
                         speed_limit_bps: None,

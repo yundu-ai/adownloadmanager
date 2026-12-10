@@ -2,8 +2,9 @@
 //! and `.txt` / IDM `.ef2` batch list import/export.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use url::Url;
 
 pub const DEFAULT_MAX_BATCH_ITEMS: usize = 10_000;
 
@@ -378,6 +379,65 @@ pub fn parse_import_file(
     } else {
         Ok(parse_txt_urls(content))
     }
+}
+
+/// Normalize an HTTP(S)/FTP(S) URL for duplicate detection (lowercases scheme/host, removes
+/// default ports, strips client-side `#fragment`, preserves path and query parameters).
+pub fn normalize_url_for_dedup(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(mut parsed) = Url::parse(trimmed) {
+        parsed.set_fragment(None);
+        return parsed.to_string();
+    }
+    trimmed.to_string()
+}
+
+/// Extract deduplicated downloadable HTTP(S)/FTP(S) entries from arbitrary clipboard text
+/// (supports IDM `.ef2` blocks, line-separated URL lists, Markdown/HTML/prose with embedded URLs).
+pub fn extract_clipboard_entries(text: &str) -> Vec<BatchTransferEntry> {
+    if text.lines().any(|l| l.trim() == "<") {
+        if let Ok(ef2_entries) = parse_ef2(text) {
+            if !ef2_entries.is_empty() {
+                let mut seen = HashSet::new();
+                let mut out = Vec::new();
+                for entry in ef2_entries {
+                    let key = normalize_url_for_dedup(&entry.url);
+                    if !key.is_empty() && seen.insert(key) {
+                        out.push(entry);
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for token in text.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'')) {
+        let lower = token.to_ascii_lowercase();
+        let scheme_pos = ["https://", "http://", "ftps://", "ftp://"]
+            .iter()
+            .filter_map(|s| lower.find(s))
+            .min();
+        let Some(pos) = scheme_pos else {
+            continue;
+        };
+        let candidate = token[pos..].trim_end_matches([')', ']', '}', ',', '.', ';', '!', '?']);
+        if let Ok(parsed) = Url::parse(candidate) {
+            if matches!(parsed.scheme(), "http" | "https" | "ftp" | "ftps")
+                && parsed.host_str().is_some()
+            {
+                let normalized = normalize_url_for_dedup(parsed.as_str());
+                if seen.insert(normalized) {
+                    out.push(BatchTransferEntry {
+                        url: parsed.to_string(),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

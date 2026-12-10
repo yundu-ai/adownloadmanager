@@ -126,3 +126,24 @@ pub fn remove_checkpoint(output_path: &Path) {
     let cp_path = checkpoint_path_for(output_path);
     let _ = std::fs::remove_file(cp_path);
 }
+
+/// Returns true when `output_path` has both an existing `.admpart` file and a persisted checkpoint
+/// matching `total_size` and optional HTTP validators.
+pub fn has_valid_resume_checkpoint(
+    output_path: &Path,
+    total_size: u64,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> bool {
+    if total_size == 0 || !crate::conflict::part_path_for(output_path).exists() {
+        return false;
+    }
+    load_checkpoint(output_path)
+        .ok()
+        .flatten()
+        .is_some_and(|cp| {
+            cp.total_size == total_size
+                && (cp.etag.is_none() || cp.etag.as_deref() == etag)
+                && (cp.last_modified.is_none() || cp.last_modified.as_deref() == last_modified)
+        })
+}
