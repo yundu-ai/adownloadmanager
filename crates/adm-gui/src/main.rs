@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod categories_tab;
+mod clipboard_drop;
 mod dialogs;
 mod fonts;
 mod i18n;
@@ -26,6 +27,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
+use clipboard_drop::{ClipboardMonitorState, DropTargetState};
 use dialogs::AddDialogsState;
 use i18n::{tr, translate_status, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
@@ -55,6 +57,8 @@ struct AdmGuiApp {
     add_dialogs: AddDialogsState,
     offer_dialogs: OfferDialogsState,
     progress_windows: TaskProgressWindowsState,
+    clipboard_monitor: ClipboardMonitorState,
+    drop_target: DropTargetState,
     props_dialog: TaskPropertiesDialogState,
     table: TaskTableState,
     speed_limiter_ui: SpeedLimiterUiState,
@@ -87,6 +91,8 @@ impl AdmGuiApp {
             add_dialogs: AddDialogsState::new(default_conns),
             offer_dialogs: OfferDialogsState::default(),
             progress_windows: TaskProgressWindowsState::default(),
+            clipboard_monitor: ClipboardMonitorState::default(),
+            drop_target: DropTargetState::default(),
             props_dialog: TaskPropertiesDialogState::default(),
             table: TaskTableState::default(),
             speed_limiter_ui: SpeedLimiterUiState::new(initial_limit_kbps),
@@ -144,6 +150,16 @@ impl AdmGuiApp {
                         enabled: next_enabled,
                         limit_kbps: self.settings.global_speed_limit_kbps,
                     });
+                }
+                TrayAction::ToggleClipboardMonitor => {
+                    let mut next = self.settings.clone();
+                    next.clipboard_monitor_enabled = !next.clipboard_monitor_enabled;
+                    self.apply_new_settings(next);
+                }
+                TrayAction::ToggleDropTarget => {
+                    let mut next = self.settings.clone();
+                    next.drop_target_enabled = !next.drop_target_enabled;
+                    self.apply_new_settings(next);
                 }
                 TrayAction::PauseAll => {
                     self.client.send(MessageBody::PauseAllTasks);
@@ -400,6 +416,16 @@ impl eframe::App for AdmGuiApp {
                 }
             }
         });
+
+        self.clipboard_monitor.poll(&self.settings, &self.client);
+        if self
+            .drop_target
+            .show(ctx, self.lang, self.settings.drop_target_enabled, &self.client)
+        {
+            let mut next = self.settings.clone();
+            next.drop_target_enabled = false;
+            self.apply_new_settings(next);
+        }
 
         self.progress_windows
             .sync_auto_open(&tasks_all, self.settings.auto_open_progress_window);

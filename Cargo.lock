@@ -161,6 +161,7 @@ version = "0.1.0"
 dependencies = [
  "adm-ipc",
  "adm-platform",
+ "arboard",
  "eframe",
  "futures-util",
  "rfd",
@@ -170,6 +171,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
+ "url",
 ]
 
 [[package]]

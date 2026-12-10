@@ -123,6 +123,13 @@ impl OptionsDialogState {
                         });
                         ui.add_space(8.0);
                         ui.checkbox(&mut self.draft.close_to_tray, s.opt_close_to_tray);
+                        ui.add_space(4.0);
+                        ui.checkbox(
+                            &mut self.draft.clipboard_monitor_enabled,
+                            s.opt_clipboard_monitor,
+                        );
+                        ui.add_space(4.0);
+                        ui.checkbox(&mut self.draft.drop_target_enabled, s.opt_drop_target);
                     }
                     OptionsTab::Categories => {
                         self.categories_editor.show(ui, lang, categories, client);

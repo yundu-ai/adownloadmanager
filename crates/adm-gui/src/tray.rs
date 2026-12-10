@@ -10,6 +10,8 @@ pub enum TrayAction {
     ToggleMainWindow,
     NewTask,
     ToggleSpeedLimiter,
+    ToggleClipboardMonitor,
+    ToggleDropTarget,
     PauseAll,
     ExitApp,
 }
@@ -21,6 +23,8 @@ pub struct TrayHandle {
     id_toggle_window: MenuId,
     id_new_task: MenuId,
     id_toggle_limiter: MenuId,
+    id_toggle_clipboard: MenuId,
+    id_toggle_drop_target: MenuId,
     id_pause_all: MenuId,
     id_exit: MenuId,
     last_speed_label: String,
@@ -35,12 +39,16 @@ impl TrayHandle {
         let toggle_window = MenuItem::new(s.tray_toggle_window, true, None);
         let new_task = MenuItem::new(s.btn_new_task, true, None);
         let limiter_item = MenuItem::new(s.tray_toggle_limiter, true, None);
+        let clipboard_item = MenuItem::new(s.tray_toggle_clipboard, true, None);
+        let drop_target_item = MenuItem::new(s.tray_toggle_drop_target, true, None);
         let pause_all = MenuItem::new(s.btn_stop_all, true, None);
         let exit_item = MenuItem::new(s.tray_exit, true, None);
 
         let id_toggle_window = toggle_window.id().clone();
         let id_new_task = new_task.id().clone();
         let id_toggle_limiter = limiter_item.id().clone();
+        let id_toggle_clipboard = clipboard_item.id().clone();
+        let id_toggle_drop_target = drop_target_item.id().clone();
         let id_pause_all = pause_all.id().clone();
         let id_exit = exit_item.id().clone();
 
@@ -49,6 +57,8 @@ impl TrayHandle {
         let _ = menu.append(&toggle_window);
         let _ = menu.append(&new_task);
         let _ = menu.append(&limiter_item);
+        let _ = menu.append(&clipboard_item);
+        let _ = menu.append(&drop_target_item);
         let _ = menu.append(&pause_all);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&exit_item);
@@ -74,6 +84,8 @@ impl TrayHandle {
             id_toggle_window,
             id_new_task,
             id_toggle_limiter,
+            id_toggle_clipboard,
+            id_toggle_drop_target,
             id_pause_all,
             id_exit,
             last_speed_label: String::new(),
@@ -109,6 +121,10 @@ impl TrayHandle {
                 out.push(TrayAction::NewTask);
             } else if ev.id == self.id_toggle_limiter {
                 out.push(TrayAction::ToggleSpeedLimiter);
+            } else if ev.id == self.id_toggle_clipboard {
+                out.push(TrayAction::ToggleClipboardMonitor);
+            } else if ev.id == self.id_toggle_drop_target {
+                out.push(TrayAction::ToggleDropTarget);
             } else if ev.id == self.id_pause_all {
                 out.push(TrayAction::PauseAll);
             } else if ev.id == self.id_exit {

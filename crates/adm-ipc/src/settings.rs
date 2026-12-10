@@ -87,6 +87,12 @@ pub struct AppSettings {
     /// When true, automatically open an independent task progress window when a download starts.
     #[serde(default)]
     pub auto_open_progress_window: bool,
+    /// When true, monitor the OS clipboard for matching download URLs and show Download Offer.
+    #[serde(default)]
+    pub clipboard_monitor_enabled: bool,
+    /// When true, display a compact always-on-top desktop drop target window (default false).
+    #[serde(default)]
+    pub drop_target_enabled: bool,
 }
 
 fn default_close_to_tray() -> bool {
@@ -116,6 +122,8 @@ impl Default for AppSettings {
             silent_download_mode: false,
             close_to_tray: true,
             auto_open_progress_window: false,
+            clipboard_monitor_enabled: false,
+            drop_target_enabled: false,
         }
     }
 }
@@ -150,6 +158,8 @@ impl fmt::Debug for AppSettings {
             .field("silent_download_mode", &self.silent_download_mode)
             .field("close_to_tray", &self.close_to_tray)
             .field("auto_open_progress_window", &self.auto_open_progress_window)
+            .field("clipboard_monitor_enabled", &self.clipboard_monitor_enabled)
+            .field("drop_target_enabled", &self.drop_target_enabled)
             .finish()
     }
 }

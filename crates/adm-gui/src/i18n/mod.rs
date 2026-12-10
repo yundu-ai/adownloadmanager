@@ -101,12 +101,19 @@ pub struct Strings {
     pub props_title: &'static str,
     pub props_description: &'static str,
     pub btn_browse: &'static str,
-    // Tray
+    // Tray & Clipboard / Drop Target
     pub tray_toggle_window: &'static str,
     pub tray_toggle_limiter: &'static str,
+    pub tray_toggle_clipboard: &'static str,
+    pub tray_toggle_drop_target: &'static str,
     pub tray_exit: &'static str,
     pub opt_close_to_tray: &'static str,
     pub opt_auto_open_progress: &'static str,
+    pub opt_clipboard_monitor: &'static str,
+    pub opt_drop_target: &'static str,
+    pub drop_target_title: &'static str,
+    pub drop_target_hint: &'static str,
+    pub drop_target_add: &'static str,
     // Progress window
     pub prog_enable_limit: &'static str,
     pub prog_on_complete_label: &'static str,
