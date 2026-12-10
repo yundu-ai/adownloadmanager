@@ -250,4 +250,5 @@ pub(super) static EN: Strings = Strings {
     opt_proxy_user: "User:",
     opt_proxy_pass: "Password:",
     opt_saved_msg: "Options saved and applied",
+    btn_grabber: "Site Grabber",
 };

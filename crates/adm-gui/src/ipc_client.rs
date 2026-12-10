@@ -1,7 +1,8 @@
 use adm_ipc::{
     load_or_create_token, AppSettings, CategoryRule, DownloadOfferDto, Envelope,
-    HealthDiagnosticsDto, MediaProbeResultDto, MessageBody, QueueCompletionAction, QueueDto,
-    QueueScheduleDto, SiteRule, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    GrabberProjectStatusDto, HealthDiagnosticsDto, MediaProbeResultDto, MessageBody,
+    QueueCompletionAction, QueueDto, QueueScheduleDto, SiteRule, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
@@ -36,6 +37,8 @@ pub struct ClientSnapshot {
     pub power_countdown: Option<PowerCountdownSnapshot>,
     pub exported_tasks: Option<(String, String, usize)>,
     pub exported_version: u64,
+    pub grabber_projects: Vec<GrabberProjectStatusDto>,
+    pub grabber_version: u64,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -67,6 +70,8 @@ impl Default for ClientSnapshot {
             power_countdown: None,
             exported_tasks: None,
             exported_version: 0,
+            grabber_projects: Vec::new(),
+            grabber_version: 0,
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -207,6 +212,7 @@ async fn run_ws_loop(
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListPendingOffers).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::GetDiagnostics).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListSiteRules).await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::ListGrabberProjects).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await;
 
                 if init_ok {
@@ -357,6 +363,26 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         } => {
             g.exported_tasks = Some((format, content, count));
             g.exported_version += 1;
+            false
+        }
+        MessageBody::GrabberProjectsList { projects } => {
+            g.grabber_projects = projects;
+            g.grabber_version += 1;
+            false
+        }
+        MessageBody::GrabberProjectUpdate { project } => {
+            if let Some(existing) = g
+                .grabber_projects
+                .iter_mut()
+                .find(|p| p.config.project_id == project.config.project_id)
+            {
+                *existing = project;
+            } else {
+                g.grabber_projects.push(project);
+                g.grabber_projects
+                    .sort_by(|a, b| a.config.name.cmp(&b.config.name));
+            }
+            g.grabber_version += 1;
             false
         }
         MessageBody::MediaProbeResult { result } => {

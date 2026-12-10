@@ -2,6 +2,7 @@ mod categories;
 mod diagnostics;
 mod dispatch;
 mod dispatch_admin;
+pub mod grabber;
 mod lifecycle;
 mod offers;
 pub mod post_process;
@@ -65,6 +66,7 @@ pub struct DownloadManager {
     pub(crate) queues: Arc<RwLock<HashMap<String, QueueDto>>>,
     pub(crate) tasks: Arc<RwLock<HashMap<String, TaskEntry>>>,
     pub(crate) pending_offers: Arc<RwLock<HashMap<String, offers::PendingOffer>>>,
+    pub(crate) grabber_projects: Arc<RwLock<HashMap<String, grabber::GrabberEntry>>>,
     pub(crate) active_refresh: Arc<RwLock<Option<refresh::AddressRefreshSession>>>,
     pub(crate) clock: Arc<std::sync::RwLock<Arc<dyn scheduler::Clock>>>,
     pub(crate) schedule_last_fired: Arc<std::sync::Mutex<HashMap<String, i64>>>,
@@ -216,6 +218,22 @@ impl DownloadManager {
             }
         }
 
+        let mut initial_grabbers = HashMap::new();
+        if let Ok(projs) = store.list_grabber_projects() {
+            for mut p in projs {
+                if p.state == "crawling" {
+                    p.state = "stopped".into();
+                }
+                initial_grabbers.insert(
+                    p.config.project_id.clone(),
+                    grabber::GrabberEntry {
+                        status: p,
+                        cancel: None,
+                    },
+                );
+            }
+        }
+
         Ok(Self {
             engine: Arc::new(RwLock::new(engine)),
             media: Arc::new(RwLock::new(media)),
@@ -228,6 +246,7 @@ impl DownloadManager {
             queues: Arc::new(RwLock::new(initial_queues)),
             tasks: Arc::new(RwLock::new(initial)),
             pending_offers: Arc::new(RwLock::new(HashMap::new())),
+            grabber_projects: Arc::new(RwLock::new(initial_grabbers)),
             active_refresh: Arc::new(RwLock::new(None)),
             clock: Arc::new(std::sync::RwLock::new(Arc::new(scheduler::SystemClock))),
             schedule_last_fired: Arc::new(std::sync::Mutex::new(HashMap::new())),

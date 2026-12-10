@@ -247,4 +247,5 @@ pub(super) static ZH_CN: Strings = Strings {
     opt_proxy_user: "用户名:",
     opt_proxy_pass: "密码:",
     opt_saved_msg: "配置已保存并即时生效",
+    btn_grabber: "站点抓取器",
 };

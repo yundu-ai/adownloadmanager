@@ -291,6 +291,7 @@ pub struct Strings {
     pub opt_proxy_user: &'static str,
     pub opt_proxy_pass: &'static str,
     pub opt_saved_msg: &'static str,
+    pub btn_grabber: &'static str,
 }
 
 pub fn tr(lang: Language) -> &'static Strings {

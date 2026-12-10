@@ -7,6 +7,7 @@ mod clipboard_drop;
 mod diagnostics_tab;
 mod dialogs;
 mod fonts;
+mod grabber;
 mod i18n;
 mod ipc_client;
 mod offer_dialog;
@@ -21,6 +22,7 @@ mod site_rules_ui;
 mod speed_limiter_ui;
 mod task_properties;
 mod task_table;
+mod toolbar;
 mod tray;
 mod widgets;
 
@@ -37,6 +39,7 @@ use batch_dialog::BatchDialogState;
 use bottom_panel::show_bottom_panel;
 use clipboard_drop::{ClipboardMonitorState, DropTargetState};
 use dialogs::AddDialogsState;
+use grabber::GrabberWizardState;
 use i18n::{tr, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
 use offer_dialog::OfferDialogsState;
@@ -47,8 +50,8 @@ use sidebar::{show_sidebar, SidebarFilter};
 use speed_limiter_ui::SpeedLimiterUiState;
 use task_properties::TaskPropertiesDialogState;
 use task_table::{TableAction, TaskTableState};
+use toolbar::show_toolbar;
 use tray::{TrayAction, TrayHandle};
-use widgets::format_bytes;
 
 struct AdmGuiApp {
     _rt: Arc<Runtime>,
@@ -65,6 +68,7 @@ struct AdmGuiApp {
     options_dlg: OptionsDialogState,
     add_dialogs: AddDialogsState,
     batch_dialog: BatchDialogState,
+    grabber_wizard: GrabberWizardState,
     offer_dialogs: OfferDialogsState,
     progress_windows: TaskProgressWindowsState,
     queue_scheduler_ui: QueueSchedulerUiState,
@@ -101,6 +105,7 @@ impl AdmGuiApp {
             options_dlg,
             add_dialogs: AddDialogsState::new(default_conns),
             batch_dialog: BatchDialogState::default(),
+            grabber_wizard: GrabberWizardState::default(),
             offer_dialogs: OfferDialogsState::default(),
             progress_windows: TaskProgressWindowsState::default(),
             queue_scheduler_ui: QueueSchedulerUiState::default(),
@@ -224,12 +229,12 @@ impl eframe::App for AdmGuiApp {
             self.transient_status = None;
         }
 
-        let s = tr(self.lang);
         let tasks_all = snap.tasks;
         let categories_all = snap.categories;
         let queues_all = snap.queues;
         let pending_offers = snap.pending_offers;
         let diagnostics_report = snap.diagnostics;
+        let grabber_projects = snap.grabber_projects;
         let is_connected = snap.connected;
         let total_speed: u64 = tasks_all.iter().map(|t| t.speed_bps).sum();
 
@@ -250,88 +255,46 @@ impl eframe::App for AdmGuiApp {
             .unwrap_or_else(|| snap.status_msg.clone());
 
         // Top toolbar
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                if ui.button(format!("+ {}", s.btn_new_task)).clicked() {
-                    self.add_dialogs.new_connections = self.settings.default_max_connections;
-                    self.add_dialogs.show_add_url = true;
-                }
-                if ui.button(s.btn_media_stream).clicked() {
-                    self.add_dialogs.show_add_media = true;
-                }
-                if ui.button(s.btn_batch_io).clicked() {
-                    self.batch_dialog.open = true;
-                }
-                ui.separator();
-
-                let sel_ids = self.table.selected_list();
-                let has_sel = !sel_ids.is_empty();
-
-                if ui.add_enabled(has_sel, egui::Button::new(s.btn_resume)).clicked() {
-                    for id in &sel_ids {
-                        self.client
-                            .send(MessageBody::ResumeTask { task_id: id.clone() });
-                    }
-                }
-                if ui.add_enabled(has_sel, egui::Button::new(s.btn_stop)).clicked() {
-                    for id in &sel_ids {
-                        self.client
-                            .send(MessageBody::CancelTask { task_id: id.clone() });
-                    }
-                }
-                if ui.button(s.btn_stop_all).clicked() {
-                    self.client.send(MessageBody::PauseAllTasks);
-                }
-                ui.separator();
-
-                if ui.add_enabled(has_sel, egui::Button::new(s.btn_delete)).clicked() {
-                    self.table.open_delete_confirm(sel_ids);
-                }
-                if ui.button(s.btn_delete_all).clicked() {
-                    self.client
-                        .send(MessageBody::DeleteAllTasks { delete_files: false });
-                    self.table.clear_selection();
-                }
-                ui.separator();
-
-                if ui.button(s.btn_options).clicked() {
-                    self.options_dlg.open_with(self.settings.clone(), main_queue_max);
-                    self.client.send(MessageBody::GetDiagnostics);
-                }
-                ui.separator();
-
-                self.speed_limiter_ui.draw_toolbar_controls(
-                    ui,
-                    self.lang,
-                    &mut self.settings,
-                    &self.client,
-                );
-                ui.separator();
-
-                let mut picked_lang = self.lang;
-                egui::ComboBox::from_id_salt("toolbar_lang")
-                    .width(92.0)
-                    .selected_text(picked_lang.display_name())
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut picked_lang, Language::ZhCn, "简体中文");
-                        ui.selectable_value(&mut picked_lang, Language::En, "English");
-                    });
-                if picked_lang != self.lang {
-                    let mut next = self.settings.clone();
-                    next.language = picked_lang.code().to_string();
-                    self.apply_new_settings(next);
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(74, 222, 128),
-                        format!("{}: {}/s", s.total_speed, format_bytes(total_speed)),
-                    );
-                });
-            });
-            ui.add_space(4.0);
-        });
+        let sel_ids = self.table.selected_list();
+        let tb = show_toolbar(
+            ctx,
+            self.lang,
+            &sel_ids,
+            total_speed,
+            &mut self.settings,
+            &mut self.speed_limiter_ui,
+            &self.client,
+        );
+        if tb.open_add_url {
+            self.add_dialogs.new_connections = self.settings.default_max_connections;
+            self.add_dialogs.show_add_url = true;
+        }
+        if tb.open_add_media {
+            self.add_dialogs.show_add_media = true;
+        }
+        if tb.open_batch_io {
+            self.batch_dialog.open = true;
+        }
+        if tb.open_grabber {
+            self.grabber_wizard.open_wizard(&self.settings.download_dir);
+            self.client.send(MessageBody::ListGrabberProjects);
+        }
+        if tb.open_options {
+            self.options_dlg
+                .open_with(self.settings.clone(), main_queue_max);
+            self.client.send(MessageBody::GetDiagnostics);
+        }
+        if let Some(del_ids) = tb.open_delete_confirm {
+            self.table.open_delete_confirm(del_ids);
+        }
+        if tb.clear_selection {
+            self.table.clear_selection();
+        }
+        if let Some(next_lang) = tb.switched_language {
+            let mut next = self.settings.clone();
+            next.language = next_lang.code().to_string();
+            self.apply_new_settings(next);
+        }
 
         // Bottom live segment visualizer + status bar
         let selected = self
@@ -405,6 +368,16 @@ impl eframe::App for AdmGuiApp {
             &categories_all,
             &queues_all,
             &selected_for_export,
+            &self.client,
+        );
+        self.grabber_wizard
+            .sync_updates(snap.grabber_version, &grabber_projects);
+        self.grabber_wizard.show(
+            ctx,
+            self.lang,
+            &grabber_projects,
+            &queues_all,
+            &self.settings.download_dir,
             &self.client,
         );
         self.queue_scheduler_ui

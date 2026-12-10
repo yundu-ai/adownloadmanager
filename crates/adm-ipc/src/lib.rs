@@ -17,11 +17,12 @@ pub use framing::{
 };
 pub use protocol::{
     default_queue_id, is_active_task_status, BatchDownloadItem, CategoryRule, DownloadOfferDto,
-    Envelope, HealthDiagnosticsDto, MediaProbeResultDto, MediaSelectionDto, MediaVariantDto,
-    MessageBody, NativeHostStatusDto, OfferAction, QueueCompletionAction, QueueDto,
-    QueueScheduleDto, RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction,
-    TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT, MAIN_QUEUE_ID,
-    NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
+    Envelope, GrabberDomainScope, GrabberLayoutMode, GrabberProjectConfigDto,
+    GrabberProjectStatusDto, GrabberResourceDto, HealthDiagnosticsDto, MediaProbeResultDto,
+    MediaSelectionDto, MediaVariantDto, MessageBody, NativeHostStatusDto, OfferAction,
+    QueueCompletionAction, QueueDto, QueueScheduleDto, RemuxBackendPreference, SegmentDto,
+    SiteRule, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    DEFAULT_WS_PORT, MAIN_QUEUE_ID, NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,

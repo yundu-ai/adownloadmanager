@@ -1,11 +1,12 @@
 pub mod categories;
+pub mod grabber;
 mod migrations;
 pub mod queues;
 pub mod settings;
 pub mod site_rules;
 pub mod tasks;
 
-use adm_ipc::{CategoryRule, SiteRule};
+use adm_ipc::{CategoryRule, GrabberProjectStatusDto, SiteRule};
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -253,6 +254,21 @@ impl TaskStore {
     pub fn save_site_rules(&self, rules: &[SiteRule]) -> Result<u64> {
         let conn = self.conn.lock().unwrap();
         site_rules::save_site_rules_to_conn(&conn, rules)
+    }
+
+    pub fn list_grabber_projects(&self) -> Result<Vec<GrabberProjectStatusDto>> {
+        let conn = self.conn.lock().unwrap();
+        grabber::list_grabber_projects_from_conn(&conn)
+    }
+
+    pub fn upsert_grabber_project(&self, project: &GrabberProjectStatusDto) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        grabber::upsert_grabber_project_in_conn(&conn, project)
+    }
+
+    pub fn delete_grabber_project(&self, project_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        grabber::delete_grabber_project_from_conn(&conn, project_id)
     }
 }
 
