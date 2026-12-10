@@ -33,7 +33,7 @@ impl DownloadManager {
         HealthDiagnosticsDto {
             daemon_ok: true,
             daemon_version: env!("CARGO_PKG_VERSION").to_string(),
-            ws_ok: true,
+            ws_ok: self.is_ws_listening(),
             ws_url: format!("ws://127.0.0.1:{}", self.ws_port),
             autostart_enabled: self.platform.is_autostart_enabled(),
             native_hosts,

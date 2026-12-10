@@ -12,7 +12,7 @@ pub use dto::{
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_WS_PORT: u16 = 17890;
-pub const NATIVE_HOST_NAME: &str = "com.adm.downloader";
+pub const NATIVE_HOST_NAME: &str = adm_platform::setup::NATIVE_HOST_NAME;
 pub const WINDOWS_PIPE_NAME: &str = adm_platform::paths::WINDOWS_PIPE_NAME;
 
 /// Canonical message envelope shared across BOTH channels:

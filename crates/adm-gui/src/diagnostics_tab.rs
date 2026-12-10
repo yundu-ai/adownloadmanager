@@ -17,6 +17,9 @@ pub fn show_diagnostics_tab(
     ui.horizontal(|ui| {
         ui.strong(s.diag_health_heading);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !connected && ui.small_button(s.diag_btn_start_daemon).clicked() {
+                let _ = adm_platform::spawn_sibling_daemon(Some(adm_ipc::DEFAULT_WS_PORT));
+            }
             if ui.small_button(s.diag_btn_refresh).clicked() {
                 client.send(MessageBody::GetDiagnostics);
             }

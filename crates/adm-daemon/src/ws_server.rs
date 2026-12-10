@@ -23,6 +23,7 @@ pub async fn run_ws_server_on_listener(
     manager: DownloadManager,
 ) -> std::io::Result<()> {
     let addr = listener.local_addr()?;
+    manager.set_ws_listening(true);
     info!(%addr, "ADM WebSocket IPC server listening");
 
     loop {

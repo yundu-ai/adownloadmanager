@@ -134,11 +134,12 @@ impl DownloadManager {
             }
         }
 
-        let filename = input
+        let raw_filename = input
             .filename
             .filter(|s| !s.trim().is_empty())
             .or(probed_filename)
             .unwrap_or_else(|| infer_name_from_url(&target_url));
+        let filename = sanitize_task_filename(&raw_filename);
 
         let task_kind = if is_media_manifest_url(&target_url) {
             "media"
@@ -221,11 +222,12 @@ impl DownloadManager {
                 true
             }
             OfferAction::StartNow | OfferAction::DownloadLater => {
-                let filename = req
+                let raw_filename = req
                     .filename
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .unwrap_or(pending.dto.filename);
+                let filename = sanitize_task_filename(&raw_filename);
                 let category_override = req
                     .category
                     .map(|s| s.trim().to_string())
@@ -293,4 +295,13 @@ fn to_header_map(headers: &HashMap<String, String>) -> HeaderMap {
         }
     }
     map
+}
+
+pub(crate) fn sanitize_task_filename(raw: &str) -> String {
+    let clean = adm_core::probe::sanitize_filename(raw);
+    if clean.is_empty() || clean == "." || clean == ".." {
+        "download.bin".to_string()
+    } else {
+        clean
+    }
 }

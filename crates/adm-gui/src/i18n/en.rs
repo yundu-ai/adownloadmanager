@@ -158,6 +158,7 @@ pub(super) static EN: Strings = Strings {
     diag_ffmpeg_path_label: "Custom FFmpeg executable path (leave empty to auto-detect):",
     diag_chrome_ext_id: "Chromium Extension ID (optional):",
     diag_btn_refresh: "Refresh",
+    diag_btn_start_daemon: "Start Daemon",
     diag_btn_redetect: "Re-detect",
     diag_btn_install: "Install",
     diag_btn_uninstall: "Uninstall",

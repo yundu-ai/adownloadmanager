@@ -1,10 +1,9 @@
-use adm_daemon::{run_ws_server_on_listener, DownloadManager};
+mod common;
+
 use adm_ipc::{CategoryRule, ConflictPolicy, Envelope, MessageBody, OfferAction};
-use adm_platform::FakeOsPlatform;
-use adm_store::TaskStore;
-use futures_util::{SinkExt, StreamExt};
+use common::{connect_ws, send_req as send_reply, temp_test_dir, WsClient};
+use futures_util::StreamExt;
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -13,65 +12,12 @@ use tokio::net::TcpListener;
 use tokio::time::{sleep, timeout, Duration};
 use tokio_tungstenite::tungstenite::Message;
 
-type WsClient = tokio_tungstenite::WebSocketStream<
-    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
->;
-
-fn temp_test_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "adm_t02_{tag}_{}_{}",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-async fn spawn_test_daemon(download_dir: PathBuf, token: &str) -> (SocketAddr, DownloadManager) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let store = TaskStore::open_in_memory().unwrap();
-    let mgr = DownloadManager::with_platform(
-        download_dir,
-        token.to_string(),
-        addr.port(),
-        store,
-        Arc::new(FakeOsPlatform::new()),
-    )
-    .unwrap();
-    let server_mgr = mgr.clone();
-    tokio::spawn(async move {
-        let _ = run_ws_server_on_listener(listener, server_mgr).await;
-    });
+async fn spawn_test_daemon(
+    download_dir: PathBuf,
+    token: &str,
+) -> (std::net::SocketAddr, adm_daemon::DownloadManager) {
+    let (addr, mgr, _store) = common::spawn_test_daemon(download_dir, token).await;
     (addr, mgr)
-}
-
-async fn connect_ws(addr: SocketAddr, token: &str) -> WsClient {
-    let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/?token={token}"))
-        .await
-        .expect("connect WS client");
-    ws
-}
-
-async fn send_reply(ws: &mut WsClient, seq: u64, body: MessageBody) -> Envelope {
-    ws.send(Message::Text(
-        serde_json::to_string(&Envelope::request(seq, body))
-            .unwrap()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    timeout(Duration::from_secs(5), async {
-        while let Some(Ok(Message::Text(txt))) = ws.next().await {
-            let env: Envelope = serde_json::from_str(&txt).unwrap();
-            if env.reply_to == Some(seq) {
-                return env;
-            }
-        }
-        panic!("WS closed before reply to seq {seq}");
-    })
-    .await
-    .expect("timed out waiting for WS reply")
 }
 
 async fn submit_file(

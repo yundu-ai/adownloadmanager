@@ -62,6 +62,7 @@ pub struct DownloadManager {
     pub(crate) tasks: Arc<RwLock<HashMap<String, TaskEntry>>>,
     pub(crate) pending_offers: Arc<RwLock<HashMap<String, offers::PendingOffer>>>,
     gui_clients: Arc<AtomicUsize>,
+    ws_listening: Arc<AtomicBool>,
     pub(crate) events_tx: broadcast::Sender<Envelope>,
     seq_gen: Arc<AtomicU64>,
 }
@@ -209,9 +210,18 @@ impl DownloadManager {
             tasks: Arc::new(RwLock::new(initial)),
             pending_offers: Arc::new(RwLock::new(HashMap::new())),
             gui_clients: Arc::new(AtomicUsize::new(0)),
+            ws_listening: Arc::new(AtomicBool::new(false)),
             events_tx,
             seq_gen: Arc::new(AtomicU64::new(1000)),
         })
+    }
+
+    pub fn set_ws_listening(&self, active: bool) {
+        self.ws_listening.store(active, Ordering::SeqCst);
+    }
+
+    pub fn is_ws_listening(&self) -> bool {
+        self.ws_listening.load(Ordering::SeqCst)
     }
 
     pub fn register_gui_client(&self) {

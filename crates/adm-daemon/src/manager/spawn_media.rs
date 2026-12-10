@@ -3,8 +3,9 @@ use adm_ipc::{
     TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
-use adm_store::{unix_now, StoredTask};
+use adm_store::{resolve_category_dir, unix_now, StoredTask};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -12,6 +13,19 @@ use uuid::Uuid;
 use super::queue::active_count_in_queue;
 use super::title::{self, media_mp4_name};
 use super::{DownloadManager, TaskEntry};
+
+pub struct MediaDownloadParams {
+    pub manifest_url: String,
+    pub filename: String,
+    pub headers: HashMap<String, String>,
+    pub backend: RemuxBackend,
+    pub speed_limit_bps: Option<u64>,
+    pub category_override: Option<String>,
+    pub save_dir_override: Option<PathBuf>,
+    pub queue_id: Option<String>,
+    pub start_paused: bool,
+    pub expected_checksum: Option<String>,
+}
 
 impl DownloadManager {
     pub async fn resolve_media_filename(
@@ -75,18 +89,77 @@ impl DownloadManager {
         backend: RemuxBackend,
         speed_limit_bps: Option<u64>,
     ) -> String {
+        self.spawn_media_download_params(MediaDownloadParams {
+            manifest_url,
+            filename,
+            headers,
+            backend,
+            speed_limit_bps,
+            category_override: None,
+            save_dir_override: None,
+            queue_id: None,
+            start_paused: false,
+            expected_checksum: None,
+        })
+        .await
+    }
+
+    pub async fn spawn_media_download_params(&self, params: MediaDownloadParams) -> String {
+        let MediaDownloadParams {
+            manifest_url,
+            filename,
+            headers,
+            backend,
+            speed_limit_bps,
+            category_override,
+            save_dir_override,
+            queue_id,
+            start_paused,
+            expected_checksum,
+        } = params;
+
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
-        let filename = self
-            .resolve_media_filename(&manifest_url, &filename, &headers)
-            .await;
-        let (category, dir) = self.resolve_category_and_dir(&filename, "media").await;
+        let filename = super::offers::sanitize_task_filename(
+            &self
+                .resolve_media_filename(&manifest_url, &filename, &headers)
+                .await,
+        );
+        let (category, dir) = match (category_override, save_dir_override) {
+            (Some(cat), Some(dir)) => {
+                let _ = std::fs::create_dir_all(&dir);
+                (cat, dir)
+            }
+            (None, Some(dir)) => {
+                let (cat, _) = self.resolve_category_and_dir(&filename, "media").await;
+                let _ = std::fs::create_dir_all(&dir);
+                (cat, dir)
+            }
+            (Some(cat), None) => {
+                let base_dir = PathBuf::from(self.settings().await.download_dir);
+                let categories = self.list_categories();
+                let rule = categories
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&cat) || c.id.eq_ignore_ascii_case(&cat));
+                let dir = resolve_category_dir(&base_dir, rule, &cat);
+                let _ = std::fs::create_dir_all(&dir);
+                (rule.map(|r| r.name.clone()).unwrap_or(cat), dir)
+            }
+            (None, None) => self.resolve_category_and_dir(&filename, "media").await,
+        };
         let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);
-        let queue_id = MAIN_QUEUE_ID.to_string();
+        let requested_queue = queue_id
+            .filter(|q| !q.trim().is_empty())
+            .unwrap_or_else(|| MAIN_QUEUE_ID.to_string());
         let now = unix_now();
 
         let (launch_media, dto) = {
             let queues_guard = self.queues.read().await;
+            let queue_id = if queues_guard.contains_key(&requested_queue) {
+                requested_queue
+            } else {
+                MAIN_QUEUE_ID.to_string()
+            };
             let mut tasks_guard = self.tasks.write().await;
             let queue_order = self.store.next_queue_order(&queue_id).unwrap_or(1);
             let (q_running, q_limit) = queues_guard
@@ -94,9 +167,17 @@ impl DownloadManager {
                 .map(|q| (q.running, q.max_concurrent.max(1)))
                 .unwrap_or((true, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT));
             let active = active_count_in_queue(&tasks_guard, &queue_id);
-            let start_now = q_running && active < q_limit;
-            let stored_status = if start_now { "downloading" } else { "queued" };
-            let dto_status = if start_now {
+            let start_now = !start_paused && q_running && active < q_limit;
+            let stored_status = if start_paused {
+                "paused"
+            } else if start_now {
+                "downloading"
+            } else {
+                "queued"
+            };
+            let dto_status = if start_paused {
+                "paused"
+            } else if start_now {
                 "fetching manifest"
             } else {
                 "queued"
@@ -134,7 +215,7 @@ impl DownloadManager {
                 post_body_b64: None,
                 referer: referer_val.clone(),
                 description: None,
-                expected_checksum: None,
+                expected_checksum: expected_checksum.clone(),
                 actual_checksum: None,
                 checksum_status: None,
                 post_process_result: None,
@@ -163,7 +244,7 @@ impl DownloadManager {
                 created_at: now,
                 referer: referer_val,
                 description: None,
-                expected_checksum: None,
+                expected_checksum,
                 actual_checksum: None,
                 checksum_status: None,
                 post_process_result: None,

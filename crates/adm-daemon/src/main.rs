@@ -90,9 +90,9 @@ enum Commands {
     },
     /// Enable or disable OS login autostart for `adm-daemon`.
     Autostart {
-        #[arg(long)]
+        #[arg(long, conflicts_with = "disable", required_unless_present = "disable")]
         enable: bool,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "enable", required_unless_present = "enable")]
         disable: bool,
     },
     /// Print daemon, WebSocket, Native Messaging Host, and FFmpeg health diagnostics.

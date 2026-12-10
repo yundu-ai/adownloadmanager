@@ -17,7 +17,6 @@ pub use query::{
 pub enum TableAction {
     OpenProperties(TaskStatusDto),
     OpenProgressWindow(String),
-    RequestDelete(Vec<String>),
 }
 
 pub struct TaskTableState {
@@ -219,9 +218,6 @@ impl TaskTableState {
                 });
         });
 
-        if let Some(TableAction::RequestDelete(ids)) = action.as_ref() {
-            self.open_delete_confirm(ids.clone());
-        }
         self.show_delete_confirm_modal(ctx, lang, client);
         action
     }
@@ -350,7 +346,7 @@ impl TaskTableState {
         });
         ui.separator();
         if ui.button(s.ctx_delete).clicked() {
-            action = Some(TableAction::RequestDelete(batch_ids));
+            self.open_delete_confirm(batch_ids);
             ui.close_menu();
         }
         action

@@ -362,7 +362,6 @@ impl eframe::App for AdmGuiApp {
                 match action {
                     TableAction::OpenProperties(task) => self.props_dialog.open_for(&task),
                     TableAction::OpenProgressWindow(tid) => self.progress_windows.open_task(tid),
-                    TableAction::RequestDelete(_) => {}
                 }
             }
         });
@@ -449,6 +448,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             fonts::install_cjk_fonts(&cc.egui_ctx);
+            client.attach_egui_ctx(cc.egui_ctx.clone());
             Ok(Box::new(AdmGuiApp::new(rt, gui_lock, client)))
         }),
     )

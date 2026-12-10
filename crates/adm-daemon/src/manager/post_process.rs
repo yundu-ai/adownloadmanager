@@ -79,6 +79,15 @@ fn split_command_tokens(input: &str) -> Result<Vec<String>, String> {
     Ok(tokens)
 }
 
+pub(crate) struct CompletedTaskHook {
+    pub task_id: String,
+    pub filename: String,
+    pub category: String,
+    pub output_path: PathBuf,
+    pub completion_action: TaskCompletionAction,
+    pub expected_checksum: Option<String>,
+}
+
 impl DownloadManager {
     pub async fn verify_task_checksum(
         &self,
@@ -194,15 +203,15 @@ impl DownloadManager {
     /// 2. Trigger OS completion notification (if enabled in settings).
     /// 3. Run per-task OpenFile / RevealInFolder action (if selected).
     /// 4. Asynchronously execute custom post-processing command template (if enabled).
-    pub(crate) async fn handle_task_completed_hooks(
-        &self,
-        task_id: String,
-        filename: String,
-        category: String,
-        output_path: PathBuf,
-        completion_action: TaskCompletionAction,
-        expected_checksum: Option<String>,
-    ) {
+    pub(crate) async fn handle_task_completed_hooks(&self, hook: CompletedTaskHook) {
+        let CompletedTaskHook {
+            task_id,
+            filename,
+            category,
+            output_path,
+            completion_action,
+            expected_checksum,
+        } = hook;
         if let Some(spec) = expected_checksum.filter(|s| !s.trim().is_empty()) {
             let _ = self.verify_task_checksum(&task_id, Some(spec), None).await;
         }
@@ -261,7 +270,8 @@ impl DownloadManager {
                             if err_snip.is_empty() {
                                 format!("failed (exit {code})")
                             } else {
-                                format!("failed (exit {code}): {}", &err_snip[..err_snip.len().min(160)])
+                                let preview: String = err_snip.chars().take(160).collect();
+                                format!("failed (exit {code}): {preview}")
                             }
                         }
                     }

@@ -114,15 +114,22 @@ impl DownloadManager {
             let resolved_name = self.resolve_media_filename(&url, &filename, &headers).await;
             info!(%url, output = %resolved_name, "auto-routing manifest URL to HLS/DASH media pipeline");
             return self
-                .spawn_media_download_with_limit(
-                    url,
-                    resolved_name,
+                .spawn_media_download_params(super::spawn_media::MediaDownloadParams {
+                    manifest_url: url,
+                    filename: resolved_name,
                     headers,
-                    RemuxBackend::Auto,
-                    speed_limit_bps.filter(|&r| r > 0),
-                )
+                    backend: RemuxBackend::Auto,
+                    speed_limit_bps: speed_limit_bps.filter(|&r| r > 0),
+                    category_override,
+                    save_dir_override,
+                    queue_id,
+                    start_paused,
+                    expected_checksum,
+                })
                 .await;
         }
+
+        let filename = super::offers::sanitize_task_filename(&filename);
 
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
         let effective_conns = self

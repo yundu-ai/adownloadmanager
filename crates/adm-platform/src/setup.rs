@@ -271,11 +271,7 @@ pub fn resolve_native_host_executable() -> PathBuf {
     let bin = crate::paths::exe_name("adm-native-host");
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let candidate = dir.join(&bin);
-            if candidate.exists() {
-                return candidate;
-            }
-            return candidate;
+            return dir.join(&bin);
         }
     }
     PathBuf::from(bin)

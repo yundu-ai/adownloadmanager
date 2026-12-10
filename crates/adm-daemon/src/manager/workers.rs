@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use tracing::{error, info};
 
+use super::post_process::CompletedTaskHook;
 use super::queue::is_active_status;
 use super::DownloadManager;
 
@@ -161,13 +162,7 @@ impl DownloadManager {
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
-            let mut completed_hook: Option<(
-                String,
-                String,
-                PathBuf,
-                TaskCompletionAction,
-                Option<String>,
-            )> = None;
+            let mut completed_hook: Option<CompletedTaskHook> = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
                     if entry.launch_id == launch_id {
@@ -187,13 +182,14 @@ impl DownloadManager {
                             }
                         }
                         if final_status == "completed" {
-                            completed_hook = Some((
-                                entry.status.filename.clone(),
-                                entry.status.category.clone(),
-                                PathBuf::from(&entry.status.output_path),
-                                entry.status.completion_action,
-                                entry.status.expected_checksum.clone(),
-                            ));
+                            completed_hook = Some(CompletedTaskHook {
+                                task_id: tid.clone(),
+                                filename: entry.status.filename.clone(),
+                                category: entry.status.category.clone(),
+                                output_path: PathBuf::from(&entry.status.output_path),
+                                completion_action: entry.status.completion_action,
+                                expected_checksum: entry.status.expected_checksum.clone(),
+                            });
                         }
                         let _ = mgr.store.update_completion(
                             &tid,
@@ -212,12 +208,14 @@ impl DownloadManager {
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
             }
-            if let Some((fname, cat, path, action, expected)) = completed_hook {
-                mgr.handle_task_completed_hooks(tid.clone(), fname, cat, path, action, expected)
-                    .await;
-            }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;
+            }
+            if let Some(hook) = completed_hook {
+                let hook_mgr = mgr.clone();
+                tokio::spawn(async move {
+                    hook_mgr.handle_task_completed_hooks(hook).await;
+                });
             }
         });
     }
@@ -347,13 +345,7 @@ impl DownloadManager {
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
-            let mut completed_hook: Option<(
-                String,
-                String,
-                PathBuf,
-                TaskCompletionAction,
-                Option<String>,
-            )> = None;
+            let mut completed_hook: Option<CompletedTaskHook> = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid_main) {
                     if entry.launch_id == launch_id {
@@ -369,13 +361,14 @@ impl DownloadManager {
                             entry.status.total_bytes = Some(b);
                         }
                         if status.starts_with("completed") {
-                            completed_hook = Some((
-                                entry.status.filename.clone(),
-                                entry.status.category.clone(),
-                                PathBuf::from(&entry.status.output_path),
-                                entry.status.completion_action,
-                                entry.status.expected_checksum.clone(),
-                            ));
+                            completed_hook = Some(CompletedTaskHook {
+                                task_id: tid_main.clone(),
+                                filename: entry.status.filename.clone(),
+                                category: entry.status.category.clone(),
+                                output_path: PathBuf::from(&entry.status.output_path),
+                                completion_action: entry.status.completion_action,
+                                expected_checksum: entry.status.expected_checksum.clone(),
+                            });
                         }
                         let _ = mgr.store.update_progress(
                             &tid_main,
@@ -392,12 +385,14 @@ impl DownloadManager {
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
             }
-            if let Some((fname, cat, path, action, expected)) = completed_hook {
-                mgr.handle_task_completed_hooks(tid_main.clone(), fname, cat, path, action, expected)
-                    .await;
-            }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;
+            }
+            if let Some(hook) = completed_hook {
+                let hook_mgr = mgr.clone();
+                tokio::spawn(async move {
+                    hook_mgr.handle_task_completed_hooks(hook).await;
+                });
             }
         });
 

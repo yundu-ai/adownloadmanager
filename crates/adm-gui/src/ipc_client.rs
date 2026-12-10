@@ -56,17 +56,43 @@ impl Default for ClientSnapshot {
 pub struct DaemonClient {
     cmd_tx: mpsc::UnboundedSender<MessageBody>,
     state: Arc<Mutex<ClientSnapshot>>,
+    repaint_ctx: Arc<Mutex<Option<eframe::egui::Context>>>,
 }
 
 impl DaemonClient {
     pub fn connect(rt: &Arc<Runtime>, port: u16) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(ClientSnapshot::default()));
+        let repaint_ctx: Arc<Mutex<Option<eframe::egui::Context>>> = Arc::new(Mutex::new(None));
         let bg_state = state.clone();
+        let bg_ctx = repaint_ctx.clone();
         rt.spawn(async move {
-            run_ws_loop(port, cmd_rx, bg_state).await;
+            run_ws_loop(port, cmd_rx, bg_state, bg_ctx).await;
         });
-        Self { cmd_tx, state }
+        // Keep GUI responsive for tray/clipboard/offer events even when the main window is hidden in tray.
+        let wake_ctx = repaint_ctx.clone();
+        rt.spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_millis(300));
+            loop {
+                ticker.tick().await;
+                if let Ok(g) = wake_ctx.lock() {
+                    if let Some(ctx) = g.as_ref() {
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        });
+        Self {
+            cmd_tx,
+            state,
+            repaint_ctx,
+        }
+    }
+
+    pub fn attach_egui_ctx(&self, ctx: eframe::egui::Context) {
+        if let Ok(mut g) = self.repaint_ctx.lock() {
+            *g = Some(ctx);
+        }
     }
 
     pub fn snapshot(&self) -> ClientSnapshot {
@@ -111,6 +137,7 @@ async fn run_ws_loop(
     port: u16,
     mut cmd_rx: mpsc::UnboundedReceiver<MessageBody>,
     state: Arc<Mutex<ClientSnapshot>>,
+    repaint_ctx: Arc<Mutex<Option<eframe::egui::Context>>>,
 ) {
     let mut seq: u64 = 1;
     let mut consecutive_failures: u32 = 0;
@@ -175,7 +202,13 @@ async fn run_ws_loop(
                                 match incoming {
                                     Some(Ok(Message::Text(txt))) => {
                                         if let Ok(env) = serde_json::from_str::<Envelope>(&txt) {
-                                            if apply_incoming(&state, env)
+                                            let refresh = apply_incoming(&state, env);
+                                            if let Ok(g) = repaint_ctx.lock() {
+                                                if let Some(ctx) = g.as_ref() {
+                                                    ctx.request_repaint();
+                                                }
+                                            }
+                                            if refresh
                                                 && !send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await
                                             {
                                                 break;

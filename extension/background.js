@@ -3,7 +3,7 @@
 //   1. Primary: Local WebSocket (ws://127.0.0.1:17890, subprotocol "adm.v1")
 //   2. Fallback / Auto-Launch: Native Messaging ("com.adm.downloader") -> adm-native-host -> Named Pipe -> adm-daemon
 
-importScripts("post_cache.js");
+importScripts("post_cache.js", "offer_manager.js");
 
 const DEFAULT_WS_URL = "ws://127.0.0.1:17890";
 const NATIVE_HOST = "com.adm.downloader";
@@ -30,7 +30,13 @@ class AdmBridge {
     this.excludedDomains = new Set();
     this.altSuppressed = false;
     this.pausedDownloads = new Map(); // downloadId -> { suggest, item }
-    this.pendingOffers = new Map(); // offerId -> { item, suggest, timer }
+    this.offerManager = new PendingOfferManager((offerId) => {
+      this.request({
+        type: "respond_download_offer",
+        offer_id: offerId,
+        action: "reject",
+      }).catch(() => {});
+    });
     this.postCache = new PostRequestCache();
     this.tabMedia = new Map(); // tabId -> Map<mediaUrl, entry>
     this.tasks = new Map(); // taskId -> TaskStatusDto
@@ -321,21 +327,7 @@ class AdmBridge {
       return;
     }
     if (env.type === "download_offer_resolved") {
-      this.resolvePendingOffer(env.offer_id, !!env.accepted);
-    }
-  }
-
-  resolvePendingOffer(offerId, accepted) {
-    const entry = this.pendingOffers.get(offerId);
-    if (!entry) return;
-    this.pendingOffers.delete(offerId);
-    clearTimeout(entry.timer);
-    if (accepted) {
-      chrome.downloads.cancel(entry.item.id, () => void chrome.runtime.lastError);
-      chrome.downloads.erase({ id: entry.item.id }, () => void chrome.runtime.lastError);
-    } else {
-      entry.suggest();
-      chrome.downloads.resume(entry.item.id, () => void chrome.runtime.lastError);
+      this.offerManager.resolve(env.offer_id, !!env.accepted);
     }
   }
 
@@ -345,9 +337,7 @@ class AdmBridge {
       p.reject(new Error(reason));
     }
     this.pending.clear();
-    for (const [offerId] of Array.from(this.pendingOffers.entries())) {
-      this.resolvePendingOffer(offerId, false);
-    }
+    this.offerManager.releaseAllToBrowser();
   }
 
   // ---- MV3 Download Interception (Pause -> Offer -> Cancel / Resume) ----
@@ -419,11 +409,7 @@ class AdmBridge {
           decision.pending_confirmation &&
           decision.offer_id
         ) {
-          const offerId = decision.offer_id;
-          const timer = setTimeout(() => {
-            this.resolvePendingOffer(offerId, false);
-          }, 5 * 60 * 1000);
-          this.pendingOffers.set(offerId, { item, suggest, timer });
+          this.offerManager.track(decision.offer_id, item, suggest, 5 * 60 * 1000);
           return;
         }
       } catch {}
@@ -501,24 +487,6 @@ class AdmBridge {
       return null;
     }
   }
-}
-
-function sanitizeTitleFilename(title) {
-  const cleaned = String(title || "")
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\.+|\.+$/g, "")
-    .slice(0, 160);
-  if (!cleaned) return "";
-  return /\.(mp4|mkv)$/i.test(cleaned) ? cleaned : `${cleaned}.mp4`;
-}
-
-function extractExtension(nameOrUrl) {
-  const clean = String(nameOrUrl || "").split("?")[0].split("#")[0];
-  const last = clean.split(/[\\/]/).pop() || "";
-  const dot = last.lastIndexOf(".");
-  return dot > 0 ? last.slice(dot + 1).toLowerCase() : "";
 }
 
 new AdmBridge();

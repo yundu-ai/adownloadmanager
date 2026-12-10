@@ -74,23 +74,33 @@ impl DownloadManager {
             if let Some(url) = req.url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
                 entry.status.url = url;
             }
-            if let Some(new_name) = req
+            if let Some(raw_name) = req
                 .filename
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
             {
-                let old_path = PathBuf::from(&entry.status.output_path);
-                let new_path = old_path
-                    .parent()
-                    .map(|p| p.join(&new_name))
-                    .unwrap_or_else(|| PathBuf::from(&new_name));
-                if old_path != new_path && !is_active_status(&entry.status.status) {
-                    if old_path.exists() && !new_path.exists() {
+                let new_name = super::offers::sanitize_task_filename(&raw_name);
+                if new_name != entry.status.filename {
+                    if is_active_status(&entry.status.status) {
+                        return Err("cannot rename an actively downloading task".into());
+                    }
+                    let old_path = PathBuf::from(&entry.status.output_path);
+                    let new_path = old_path
+                        .parent()
+                        .map(|p| p.join(&new_name))
+                        .unwrap_or_else(|| PathBuf::from(&new_name));
+                    if old_path != new_path && old_path.exists() {
+                        if new_path.exists() {
+                            return Err(format!(
+                                "target file already exists: {}",
+                                new_path.display()
+                            ));
+                        }
                         move_file_best_effort(&old_path, &new_path)?;
                     }
                     entry.status.output_path = new_path.display().to_string();
+                    entry.status.filename = new_name;
                 }
-                entry.status.filename = new_name;
             }
             if let Some(headers) = req.headers {
                 entry.headers = headers;
@@ -178,10 +188,17 @@ impl DownloadManager {
 
                 if old_path != new_path && !is_active_status(&entry.status.status) {
                     if entry.status.status.starts_with("completed") && old_path.exists() {
-                        if !new_path.exists() {
-                            move_file_best_effort(&old_path, &new_path)?;
+                        let mut dest = new_path;
+                        let mut idx = 1u32;
+                        while dest.exists() {
+                            dest = adm_core::numbered_candidate(&target_dir.join(&entry.status.filename), idx);
+                            idx += 1;
                         }
-                        entry.status.output_path = new_path.display().to_string();
+                        move_file_best_effort(&old_path, &dest)?;
+                        if let Some(final_name) = dest.file_name().and_then(|n| n.to_str()) {
+                            entry.status.filename = final_name.to_string();
+                        }
+                        entry.status.output_path = dest.display().to_string();
                     } else if entry.status.downloaded_bytes == 0 {
                         entry.status.output_path = new_path.display().to_string();
                     }

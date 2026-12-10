@@ -201,6 +201,7 @@ pub struct Strings {
     pub diag_ffmpeg_path_label: &'static str,
     pub diag_chrome_ext_id: &'static str,
     pub diag_btn_refresh: &'static str,
+    pub diag_btn_start_daemon: &'static str,
     pub diag_btn_redetect: &'static str,
     pub diag_btn_install: &'static str,
     pub diag_btn_uninstall: &'static str,
