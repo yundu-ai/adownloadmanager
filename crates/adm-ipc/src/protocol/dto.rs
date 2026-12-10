@@ -161,3 +161,60 @@ pub struct HealthDiagnosticsDto {
     pub ffmpeg_version: Option<String>,
     pub ffmpeg_capability_note: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MediaVariantDto {
+    pub id: String,
+    /// `"video"` | `"audio"` | `"subtitle"`
+    pub kind: String,
+    pub label: String,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub frame_rate: Option<String>,
+    #[serde(default)]
+    pub bandwidth_bps: u64,
+    #[serde(default)]
+    pub codecs: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub estimated_bytes: Option<u64>,
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MediaProbeResultDto {
+    pub protocol: String,
+    pub manifest_url: String,
+    pub suggested_title: String,
+    #[serde(default)]
+    pub duration_secs: Option<f64>,
+    #[serde(default)]
+    pub video_variants: Vec<MediaVariantDto>,
+    #[serde(default)]
+    pub audio_tracks: Vec<MediaVariantDto>,
+    #[serde(default)]
+    pub subtitle_tracks: Vec<MediaVariantDto>,
+    #[serde(default)]
+    pub is_drm_protected: bool,
+    #[serde(default)]
+    pub drm_systems: Vec<String>,
+    #[serde(default)]
+    pub drm_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MediaSelectionDto {
+    #[serde(default)]
+    pub video_id: Option<String>,
+    #[serde(default)]
+    pub audio_id: Option<String>,
+    #[serde(default)]
+    pub subtitle_id: Option<String>,
+    #[serde(default)]
+    pub audio_only: bool,
+}

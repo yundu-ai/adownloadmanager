@@ -191,16 +191,43 @@ impl DownloadManager {
                     message: Some("media recorded".into()),
                 }
             }
+            MessageBody::ProbeMedia {
+                manifest_url,
+                headers,
+                page_title,
+            } => match self
+                .probe_media_manifest(&manifest_url, &headers, page_title.as_deref())
+                .await
+            {
+                Ok(result) => MessageBody::MediaProbeResult { result },
+                Err(message) => MessageBody::Error {
+                    code: "probe_media_failed".into(),
+                    message,
+                },
+            },
             MessageBody::DownloadMedia {
                 manifest_url,
                 filename,
                 headers,
                 remux_backend,
+                selection,
             } => {
                 let raw_name = filename.unwrap_or_default();
                 let backend = to_remux_backend(remux_backend);
                 let task_id = self
-                    .spawn_media_download(manifest_url, raw_name, headers, backend)
+                    .spawn_media_download_params(super::spawn_media::MediaDownloadParams {
+                        manifest_url,
+                        filename: raw_name,
+                        headers,
+                        backend,
+                        speed_limit_bps: None,
+                        category_override: None,
+                        save_dir_override: None,
+                        queue_id: None,
+                        start_paused: false,
+                        expected_checksum: None,
+                        selection,
+                    })
                     .await;
                 MessageBody::DownloadDecision {
                     accepted: true,

@@ -380,7 +380,17 @@ impl eframe::App for AdmGuiApp {
             .sync_auto_open(&tasks_all, self.settings.auto_open_progress_window);
         self.progress_windows
             .show(ctx, self.lang, &tasks_all, &self.client);
-        self.add_dialogs.show(ctx, self.lang, &self.client);
+        self.add_dialogs.sync_probe(
+            snap.media_probe_version,
+            snap.media_probe.as_ref(),
+            snap.media_probe_error.as_deref(),
+        );
+        self.add_dialogs.show(
+            ctx,
+            self.lang,
+            self.settings.media_auto_best_quality,
+            &self.client,
+        );
         self.props_dialog
             .show(ctx, self.lang, &tasks_all, &self.client);
         self.offer_dialogs.show(

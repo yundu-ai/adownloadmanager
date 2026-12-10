@@ -2,6 +2,7 @@ pub mod dash;
 pub mod hls;
 pub mod mp4_mux;
 pub mod pipeline;
+pub mod probe;
 pub mod remux;
 pub mod ts_demux;
 pub mod ts_to_mp4;
@@ -16,6 +17,7 @@ pub use pipeline::{
     default_media_work_dir, FragmentIndex, FragmentStore, MediaDownloadOptions,
     MediaDownloadSummary, MediaDownloader, MediaProgressEvent,
 };
+pub use probe::{MediaProbeReport, MediaVariantInfo};
 pub use remux::{
     remux_single_stream, remux_single_stream_with_options, remux_video_audio,
     remux_video_audio_with_options, RemuxBackend, RemuxResult,

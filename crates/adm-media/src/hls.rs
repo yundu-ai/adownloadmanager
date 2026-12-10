@@ -25,6 +25,10 @@ pub enum HlsPlaylist {
 pub struct HlsMasterPlaylist {
     pub variants: Vec<HlsVariant>,
     pub audio_renditions: Vec<HlsMediaRendition>,
+    #[serde(default)]
+    pub subtitle_renditions: Vec<HlsMediaRendition>,
+    #[serde(default)]
+    pub session_drm_systems: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,8 +36,12 @@ pub struct HlsVariant {
     pub url: String,
     pub bandwidth: u64,
     pub resolution: Option<(u32, u32)>,
+    #[serde(default)]
+    pub frame_rate: Option<String>,
     pub codecs: Option<String>,
     pub audio_group: Option<String>,
+    #[serde(default)]
+    pub subtitle_group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,18 +102,29 @@ pub fn parse_m3u8(content: &str, base_url: &str) -> Result<HlsPlaylist, HlsError
 fn parse_master(lines: &[&str], base: &Url) -> Result<HlsMasterPlaylist, HlsError> {
     let mut variants = Vec::new();
     let mut audio_renditions = Vec::new();
+    let mut subtitle_renditions = Vec::new();
+    let mut session_drm_systems = Vec::new();
     let mut pending_stream_attrs: Option<Vec<(String, String)>> = None;
 
     for &line in lines {
-        if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA:") {
+        if let Some(rest) = line.strip_prefix("#EXT-X-SESSION-KEY:") {
+            let attrs = parse_attr_list(rest);
+            if let Some(drm) = classify_hls_drm_attrs(&attrs) {
+                if !session_drm_systems.contains(&drm) {
+                    session_drm_systems.push(drm);
+                }
+            }
+        } else if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA:") {
             let attrs = parse_attr_list(rest);
             let media_type = attr(&attrs, "TYPE").unwrap_or_default();
-            if media_type.eq_ignore_ascii_case("AUDIO") {
+            if media_type.eq_ignore_ascii_case("AUDIO")
+                || media_type.eq_ignore_ascii_case("SUBTITLES")
+            {
                 let url = match attr(&attrs, "URI") {
                     Some(u) => Some(base.join(&u)?.to_string()),
                     None => None,
                 };
-                audio_renditions.push(HlsMediaRendition {
+                let rendition = HlsMediaRendition {
                     group_id: attr(&attrs, "GROUP-ID").unwrap_or_default(),
                     name: attr(&attrs, "NAME").unwrap_or_default(),
                     language: attr(&attrs, "LANGUAGE"),
@@ -113,7 +132,12 @@ fn parse_master(lines: &[&str], base: &Url) -> Result<HlsMasterPlaylist, HlsErro
                     default: attr(&attrs, "DEFAULT")
                         .map(|v| v.eq_ignore_ascii_case("YES"))
                         .unwrap_or(false),
-                });
+                };
+                if media_type.eq_ignore_ascii_case("AUDIO") {
+                    audio_renditions.push(rendition);
+                } else {
+                    subtitle_renditions.push(rendition);
+                }
             }
         } else if let Some(rest) = line.strip_prefix("#EXT-X-STREAM-INF:") {
             pending_stream_attrs = Some(parse_attr_list(rest));
@@ -130,8 +154,10 @@ fn parse_master(lines: &[&str], base: &Url) -> Result<HlsMasterPlaylist, HlsErro
                     url: base.join(line)?.to_string(),
                     bandwidth,
                     resolution,
+                    frame_rate: attr(&attrs, "FRAME-RATE"),
                     codecs: attr(&attrs, "CODECS"),
                     audio_group: attr(&attrs, "AUDIO"),
+                    subtitle_group: attr(&attrs, "SUBTITLES"),
                 });
             }
         }
@@ -142,7 +168,27 @@ fn parse_master(lines: &[&str], base: &Url) -> Result<HlsMasterPlaylist, HlsErro
     Ok(HlsMasterPlaylist {
         variants,
         audio_renditions,
+        subtitle_renditions,
+        session_drm_systems,
     })
+}
+
+pub(crate) fn classify_hls_drm_attrs(attrs: &[(String, String)]) -> Option<String> {
+    let method = attr(attrs, "METHOD").unwrap_or_default().to_ascii_uppercase();
+    let keyformat = attr(attrs, "KEYFORMAT")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if keyformat.contains("com.apple.streamingkeydelivery") {
+        Some("FairPlay".into())
+    } else if keyformat.contains("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed") {
+        Some("Widevine".into())
+    } else if keyformat.contains("9a04f079-9840-4286-ab92-e65be0885f95") {
+        Some("PlayReady".into())
+    } else if method.starts_with("SAMPLE-AES") {
+        Some(method)
+    } else {
+        None
+    }
 }
 
 fn parse_media(lines: &[&str], base: &Url) -> Result<HlsMediaPlaylist, HlsError> {

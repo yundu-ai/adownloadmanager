@@ -190,6 +190,11 @@ impl OptionsDialogState {
                             &mut self.draft.auto_open_progress_window,
                             s.opt_auto_open_progress,
                         );
+                        ui.add_space(4.0);
+                        ui.checkbox(
+                            &mut self.draft.media_auto_best_quality,
+                            s.opt_media_auto_best,
+                        );
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             ui.label(s.opt_conflict_policy);

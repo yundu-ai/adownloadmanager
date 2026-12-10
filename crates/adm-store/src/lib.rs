@@ -304,6 +304,7 @@ mod tests {
             actual_checksum: None,
             checksum_status: None,
             post_process_result: None,
+            media_selection_json: None,
             created_at: now,
             updated_at: now,
         };

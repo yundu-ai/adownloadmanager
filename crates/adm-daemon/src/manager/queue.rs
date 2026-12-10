@@ -1,7 +1,7 @@
 use adm_core::DownloadControl;
 use adm_ipc::{
-    is_active_task_status, ConflictPolicy, Envelope, MessageBody, QueueDto, TaskStatusDto,
-    MAIN_QUEUE_ID,
+    is_active_task_status, ConflictPolicy, Envelope, MediaSelectionDto, MessageBody, QueueDto,
+    TaskStatusDto, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
 use std::collections::HashMap;
@@ -46,6 +46,7 @@ pub(crate) enum LaunchSpec {
         output_path: PathBuf,
         headers: HashMap<String, String>,
         backend: RemuxBackend,
+        selection: Option<MediaSelectionDto>,
         cancel_flag: Arc<AtomicBool>,
         control: DownloadControl,
         launch_id: u64,
@@ -119,6 +120,7 @@ impl DownloadManager {
                 output_path,
                 headers,
                 backend,
+                selection,
                 cancel_flag,
                 control,
                 launch_id,
@@ -128,6 +130,7 @@ impl DownloadManager {
                 output_path,
                 headers,
                 backend,
+                selection,
                 cancel_flag,
                 control,
                 launch_id,
@@ -167,6 +170,7 @@ impl DownloadManager {
                 output_path: PathBuf::from(&entry.status.output_path),
                 headers: entry.headers.clone(),
                 backend: entry.remux_backend,
+                selection: entry.media_selection.clone(),
                 cancel_flag,
                 control,
                 launch_id,

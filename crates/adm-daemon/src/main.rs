@@ -178,6 +178,7 @@ async fn main() {
                     filename,
                     headers: HashMap::new(),
                     remux_backend: backend.into(),
+                    selection: None,
                 },
                 detach,
             )

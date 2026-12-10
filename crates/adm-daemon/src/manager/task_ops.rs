@@ -311,6 +311,10 @@ pub(crate) fn entry_to_stored_task(entry: &TaskEntry) -> StoredTask {
         actual_checksum: entry.status.actual_checksum.clone(),
         checksum_status: entry.status.checksum_status.clone(),
         post_process_result: entry.status.post_process_result.clone(),
+        media_selection_json: entry
+            .media_selection
+            .as_ref()
+            .and_then(|s| serde_json::to_string(s).ok()),
         created_at: entry.created_at,
         updated_at: unix_now(),
     }

@@ -2,7 +2,9 @@ use adm_core::{
     ConflictPolicy as CoreConflictPolicy, DownloadControl, DownloadRequest, ProgressEvent,
     SegmentState,
 };
-use adm_ipc::{ConflictPolicy, Envelope, MessageBody, SegmentDto, TaskCompletionAction};
+use adm_ipc::{
+    ConflictPolicy, Envelope, MediaSelectionDto, MessageBody, SegmentDto, TaskCompletionAction,
+};
 use adm_media::{MediaDownloadOptions, MediaProgressEvent, RemuxBackend};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -228,6 +230,7 @@ impl DownloadManager {
         output_path: PathBuf,
         headers: HashMap<String, String>,
         backend: RemuxBackend,
+        selection: Option<MediaSelectionDto>,
         cancel_flag: Arc<AtomicBool>,
         control: DownloadControl,
         launch_id: u64,
@@ -325,6 +328,12 @@ impl DownloadManager {
             opts.headers = headers;
             opts.conflict_policy = conflict_policy;
             opts.ffmpeg_path = ffmpeg_path;
+            if let Some(sel) = selection {
+                opts.selected_video_id = sel.video_id;
+                opts.selected_audio_id = sel.audio_id;
+                opts.selected_subtitle_id = sel.subtitle_id;
+                opts.audio_only = sel.audio_only;
+            }
             opts.global_limiter = control.global_limiter().cloned();
             opts.task_limiter = Some(control.task_limiter().clone());
             let res = media

@@ -14,7 +14,7 @@ mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{
-    ConflictPolicy, Envelope, QueueDto, TaskCompletionAction, TaskStatusDto,
+    ConflictPolicy, Envelope, MediaSelectionDto, QueueDto, TaskCompletionAction, TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID, REDACTED_SECRET,
 };
 use adm_media::{MediaDownloader, RemuxBackend};
@@ -41,6 +41,7 @@ pub struct TaskEntry {
     pub speed_limit_bps: Option<u64>,
     pub conflict_policy: Option<ConflictPolicy>,
     pub remux_backend: RemuxBackend,
+    pub media_selection: Option<MediaSelectionDto>,
     pub created_at: i64,
     pub launch_id: u64,
     pub control: Option<DownloadControl>,
@@ -187,6 +188,10 @@ impl DownloadManager {
                         speed_limit_bps: r.speed_limit_bps,
                         conflict_policy: None,
                         remux_backend: RemuxBackend::Auto,
+                        media_selection: r
+                            .media_selection_json
+                            .as_deref()
+                            .and_then(|s| serde_json::from_str::<MediaSelectionDto>(s).ok()),
                         created_at: r.created_at,
                         launch_id: 0,
                         control: None,

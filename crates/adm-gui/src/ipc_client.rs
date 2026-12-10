@@ -1,7 +1,7 @@
 use adm_ipc::{
     load_or_create_token, AppSettings, CategoryRule, DownloadOfferDto, Envelope,
-    HealthDiagnosticsDto, MessageBody, QueueDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    MAIN_QUEUE_ID,
+    HealthDiagnosticsDto, MediaProbeResultDto, MessageBody, QueueDto, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
@@ -20,6 +20,9 @@ pub struct ClientSnapshot {
     pub queues: Vec<QueueDto>,
     pub pending_offers: Vec<DownloadOfferDto>,
     pub diagnostics: Option<HealthDiagnosticsDto>,
+    pub media_probe: Option<MediaProbeResultDto>,
+    pub media_probe_error: Option<String>,
+    pub media_probe_version: u64,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -41,6 +44,9 @@ impl Default for ClientSnapshot {
             }],
             pending_offers: Vec::new(),
             diagnostics: None,
+            media_probe: None,
+            media_probe_error: None,
+            media_probe_version: 0,
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -289,6 +295,18 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         }
         MessageBody::DiagnosticsReport { report } => {
             g.diagnostics = Some(report);
+            false
+        }
+        MessageBody::MediaProbeResult { result } => {
+            g.media_probe = Some(result);
+            g.media_probe_error = None;
+            g.media_probe_version += 1;
+            false
+        }
+        MessageBody::Error { code, message } if code == "probe_media_failed" => {
+            g.media_probe = None;
+            g.media_probe_error = Some(message);
+            g.media_probe_version += 1;
             false
         }
         MessageBody::SettingsSnapshot {

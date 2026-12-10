@@ -1,7 +1,7 @@
 mod dash_fetch;
-mod fetch;
+pub(crate) mod fetch;
 pub mod fragment_store;
-mod hls_fetch;
+pub(crate) mod hls_fetch;
 mod tracker;
 
 use adm_core::{format_error_chain, ConflictPolicy, TokenBucketLimiter, TwoTierLimiter};

@@ -90,9 +90,9 @@ pub struct DashTrack {
 }
 
 #[derive(Debug, Clone, Default)]
-struct SegmentListRaw {
-    init_url: Option<String>,
-    segments: Vec<String>,
+pub(super) struct SegmentListRaw {
+    pub init_url: Option<String>,
+    pub segments: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]

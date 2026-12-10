@@ -1,6 +1,7 @@
 use adm_core::DownloadControl;
 use adm_ipc::{
-    TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    MediaProbeResultDto, MediaSelectionDto, MediaVariantDto, TaskCompletionAction, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
 use adm_store::{resolve_category_dir, unix_now, StoredTask};
@@ -25,9 +26,52 @@ pub struct MediaDownloadParams {
     pub queue_id: Option<String>,
     pub start_paused: bool,
     pub expected_checksum: Option<String>,
+    pub selection: Option<MediaSelectionDto>,
 }
 
 impl DownloadManager {
+    pub async fn probe_media_manifest(
+        &self,
+        manifest_url: &str,
+        headers: &HashMap<String, String>,
+        page_title: Option<&str>,
+    ) -> Result<MediaProbeResultDto, String> {
+        let media = self.current_media().await;
+        let report = media
+            .probe_manifest(manifest_url, headers)
+            .await
+            .map_err(|e| e.to_string())?;
+        let suggested_title = self
+            .resolve_media_filename(manifest_url, page_title.unwrap_or(""), headers)
+            .await;
+
+        let map_var = |v: adm_media::MediaVariantInfo| MediaVariantDto {
+            id: v.id,
+            kind: v.kind,
+            label: v.label,
+            width: v.width,
+            height: v.height,
+            frame_rate: v.frame_rate,
+            bandwidth_bps: v.bandwidth_bps,
+            codecs: v.codecs,
+            language: v.language,
+            estimated_bytes: v.estimated_bytes,
+            is_default: v.is_default,
+        };
+
+        Ok(MediaProbeResultDto {
+            protocol: report.protocol,
+            manifest_url: report.manifest_url,
+            suggested_title,
+            duration_secs: report.duration_secs,
+            video_variants: report.video_variants.into_iter().map(map_var).collect(),
+            audio_tracks: report.audio_tracks.into_iter().map(map_var).collect(),
+            subtitle_tracks: report.subtitle_tracks.into_iter().map(map_var).collect(),
+            is_drm_protected: report.is_drm_protected,
+            drm_systems: report.drm_systems,
+            drm_message: report.drm_message,
+        })
+    }
     pub async fn resolve_media_filename(
         &self,
         manifest_url: &str,
@@ -100,6 +144,7 @@ impl DownloadManager {
             queue_id: None,
             start_paused: false,
             expected_checksum: None,
+            selection: None,
         })
         .await
     }
@@ -116,6 +161,7 @@ impl DownloadManager {
             queue_id,
             start_paused,
             expected_checksum,
+            selection,
         } = params;
 
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
@@ -219,6 +265,9 @@ impl DownloadManager {
                 actual_checksum: None,
                 checksum_status: None,
                 post_process_result: None,
+                media_selection_json: selection
+                    .as_ref()
+                    .and_then(|s| serde_json::to_string(s).ok()),
                 created_at: now,
                 updated_at: now,
             };
@@ -262,6 +311,7 @@ impl DownloadManager {
                     speed_limit_bps,
                     conflict_policy: None,
                     remux_backend: backend,
+                    media_selection: selection.clone(),
                     created_at: now,
                     launch_id,
                     control: control.clone(),
@@ -280,6 +330,7 @@ impl DownloadManager {
                 output_path,
                 headers,
                 backend,
+                selection,
                 cancel_flag,
                 control,
                 launch_id,

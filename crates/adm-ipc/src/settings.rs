@@ -114,6 +114,9 @@ pub struct AppSettings {
     /// Optional unpacked Chromium extension ID for Native Messaging Host registration.
     #[serde(default)]
     pub chrome_extension_id: String,
+    /// When true, media streams skip variant selection and automatically pick the highest quality.
+    #[serde(default)]
+    pub media_auto_best_quality: bool,
 }
 
 fn default_close_to_tray() -> bool {
@@ -156,6 +159,7 @@ impl Default for AppSettings {
             autostart_enabled: false,
             ffmpeg_path: String::new(),
             chrome_extension_id: String::new(),
+            media_auto_best_quality: false,
         }
     }
 }
@@ -199,6 +203,7 @@ impl fmt::Debug for AppSettings {
             .field("autostart_enabled", &self.autostart_enabled)
             .field("ffmpeg_path", &self.ffmpeg_path)
             .field("chrome_extension_id", &self.chrome_extension_id)
+            .field("media_auto_best_quality", &self.media_auto_best_quality)
             .finish()
     }
 }

@@ -43,6 +43,8 @@ pub struct StoredTask {
     pub checksum_status: Option<String>,
     #[serde(default)]
     pub post_process_result: Option<String>,
+    #[serde(default)]
+    pub media_selection_json: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -52,7 +54,7 @@ const SELECT_TASK_COLS: &str =
      task_kind, status, downloaded_bytes, total_bytes, total_splits,
      max_connections, speed_limit_bps, headers_json, method, post_body_b64,
      referer, description, expected_checksum, actual_checksum, checksum_status,
-     post_process_result, created_at, updated_at";
+     post_process_result, media_selection_json, created_at, updated_at";
 
 pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Result<()> {
     let headers_json = serde_json::to_string(&task.headers)?;
@@ -72,8 +74,8 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             task_kind, status, downloaded_bytes, total_bytes, total_splits,
             max_connections, speed_limit_bps, headers_json, method, post_body_b64,
             referer, description, expected_checksum, actual_checksum, checksum_status,
-            post_process_result, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
+            post_process_result, media_selection_json, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)
          ON CONFLICT(task_id) DO UPDATE SET
             url=excluded.url,
             filename=excluded.filename,
@@ -97,6 +99,7 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             actual_checksum=excluded.actual_checksum,
             checksum_status=excluded.checksum_status,
             post_process_result=excluded.post_process_result,
+            media_selection_json=excluded.media_selection_json,
             updated_at=excluded.updated_at",
         params![
             task.task_id,
@@ -122,6 +125,7 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             task.actual_checksum,
             task.checksum_status,
             task.post_process_result,
+            task.media_selection_json,
             task.created_at,
             task.updated_at,
         ],
@@ -245,7 +249,8 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {
         actual_checksum: row.get(20)?,
         checksum_status: row.get(21)?,
         post_process_result: row.get(22)?,
-        created_at: row.get(23)?,
-        updated_at: row.get(24)?,
+        media_selection_json: row.get(23)?,
+        created_at: row.get(24)?,
+        updated_at: row.get(25)?,
     })
 }

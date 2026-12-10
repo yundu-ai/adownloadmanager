@@ -171,6 +171,7 @@ fn recover_interrupted_tasks_preserves_queued_state_and_queue_settings() {
         actual_checksum: None,
         checksum_status: None,
         post_process_result: None,
+        media_selection_json: None,
         created_at: now,
         updated_at: now,
     };

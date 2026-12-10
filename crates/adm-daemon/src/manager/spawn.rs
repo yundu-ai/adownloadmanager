@@ -125,6 +125,7 @@ impl DownloadManager {
                     queue_id,
                     start_paused,
                     expected_checksum,
+                    selection: None,
                 })
                 .await;
         }
@@ -246,6 +247,7 @@ impl DownloadManager {
                 actual_checksum: None,
                 checksum_status: None,
                 post_process_result: None,
+                media_selection_json: None,
                 created_at: now,
                 updated_at: now,
             };
@@ -291,6 +293,7 @@ impl DownloadManager {
                     speed_limit_bps,
                     conflict_policy,
                     remux_backend: RemuxBackend::Auto,
+                    media_selection: None,
                     created_at: now,
                     launch_id,
                     control: control.clone(),

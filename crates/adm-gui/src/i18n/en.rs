@@ -167,6 +167,15 @@ pub(super) static EN: Strings = Strings {
     opt_save_dir: "Default Save Directory:",
     opt_silent_download_mode:
         "Silent Download Mode (skip Download Offer confirmation and start immediately)",
+    opt_media_auto_best:
+        "Automatically select highest media quality (skip Media Variant picker)",
+    btn_probe_media: "Probe Variants & Tracks",
+    media_video_track: "Video Quality:",
+    media_audio_track: "Audio Track:",
+    media_subtitle_track: "Subtitle Track:",
+    media_audio_only: "Audio Only",
+    media_none: "None",
+    media_drm_blocked: "This media stream is DRM protected and cannot be downloaded.",
     opt_conflict_policy: "Duplicate File Policy:",
     conflict_auto_rename: "Auto-rename (e.g. file (1).zip)",
     conflict_overwrite: "Overwrite existing file",

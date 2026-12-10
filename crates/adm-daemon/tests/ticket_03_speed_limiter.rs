@@ -439,6 +439,7 @@ async fn media_dash_download_respects_shared_global_speed_limiter() {
             filename: Some("throttled_media.mp4".into()),
             headers: HashMap::new(),
             remux_backend: RemuxBackendPreference::Native,
+            selection: None,
         },
     )
     .await;

@@ -5,9 +5,10 @@ use std::collections::HashMap;
 
 use crate::settings::{AppSettings, ConflictPolicy};
 pub use dto::{
-    default_queue_id, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto, NativeHostStatusDto,
-    OfferAction, QueueDto, RemuxBackendPreference, SegmentDto, TaskCompletionAction,
-    TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    default_queue_id, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto, MediaProbeResultDto,
+    MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction, QueueDto,
+    RemuxBackendPreference, SegmentDto, TaskCompletionAction, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -159,6 +160,17 @@ pub enum MessageBody {
         #[serde(default)]
         manifest_preview: Option<String>,
     },
+    /// Two-phase media manifest probe returning selectable Media Variants and DRM status.
+    ProbeMedia {
+        manifest_url: String,
+        #[serde(default)]
+        headers: HashMap<String, String>,
+        #[serde(default)]
+        page_title: Option<String>,
+    },
+    MediaProbeResult {
+        result: MediaProbeResultDto,
+    },
     /// Trigger an HLS or DASH download + lossless remux from the extension popup or UI.
     DownloadMedia {
         manifest_url: String,
@@ -168,6 +180,8 @@ pub enum MessageBody {
         headers: HashMap<String, String>,
         #[serde(default)]
         remux_backend: RemuxBackendPreference,
+        #[serde(default)]
+        selection: Option<MediaSelectionDto>,
     },
     ListTasks,
     TaskList {
