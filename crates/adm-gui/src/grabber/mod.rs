@@ -8,7 +8,7 @@ use eframe::egui;
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::i18n::Language;
+use crate::i18n::{tr, Strings};
 use crate::ipc_client::DaemonClient;
 use crate::picker::pick_folder;
 
@@ -172,7 +172,7 @@ impl GrabberWizardState {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         projects: &[GrabberProjectStatusDto],
         queues: &[QueueDto],
         default_dir: &str,
@@ -181,36 +181,28 @@ impl GrabberWizardState {
         if !self.open {
             return;
         }
-        let zh = lang == Language::ZhCn;
-        let title = if zh {
-            "站点抓取器 (Grabber Project)"
-        } else {
-            "Site Grabber Project Wizard"
-        };
+        let s = tr(lang);
+        let g = &s.grabber;
         let mut open = self.open;
-        egui::Window::new(title)
+        egui::Window::new(g.window_title.as_str())
             .open(&mut open)
             .resizable(true)
             .default_size([860.0, 560.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    self.draw_project_sidebar(ui, zh, projects, default_dir, client);
+                    self.draw_project_sidebar(ui, &s, projects, default_dir, client);
                     ui.separator();
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
                             ui.selectable_value(
                                 &mut self.step,
                                 GrabberStep::Configure,
-                                if zh { "1. 抓取向导配置" } else { "1. Configure Crawl" },
+                                g.step_configure.as_str(),
                             );
                             ui.selectable_value(
                                 &mut self.step,
                                 GrabberStep::Preview,
-                                if zh {
-                                    "2. 资源树预览与下载"
-                                } else {
-                                    "2. Resource Tree & Enqueue"
-                                },
+                                g.step_preview.as_str(),
                             );
                         });
                         ui.separator();
@@ -222,7 +214,7 @@ impl GrabberWizardState {
                             GrabberStep::Configure => {
                                 self.draw_config_step(
                                     ui,
-                                    zh,
+                                    &s,
                                     active_proj,
                                     queues,
                                     default_dir,
@@ -232,7 +224,7 @@ impl GrabberWizardState {
                             GrabberStep::Preview => {
                                 self.draw_preview_step(
                                     ui,
-                                    zh,
+                                    &s,
                                     active_proj,
                                     queues,
                                     default_dir,
@@ -256,18 +248,16 @@ impl GrabberWizardState {
     fn draw_project_sidebar(
         &mut self,
         ui: &mut egui::Ui,
-        zh: bool,
+        s: &Strings,
         projects: &[GrabberProjectStatusDto],
         default_dir: &str,
         client: &DaemonClient,
     ) {
+        let g = &s.grabber;
         ui.vertical(|ui| {
             ui.set_width(185.0);
-            ui.strong(if zh { "已保存抓取项目" } else { "Saved Projects" });
-            if ui
-                .button(if zh { "+ 新建抓取项目" } else { "+ New Project" })
-                .clicked()
-            {
+            ui.strong(g.saved_projects.as_str());
+            if ui.button(g.btn_new_project.as_str()).clicked() {
                 self.reset_new(default_dir);
                 self.step = GrabberStep::Configure;
             }
@@ -284,11 +274,7 @@ impl GrabberWizardState {
                         }
                     }
                 });
-            if !self.project_id.is_empty()
-                && ui
-                    .button(if zh { "删除当前抓取项目" } else { "Delete Project" })
-                    .clicked()
-            {
+            if !self.project_id.is_empty() && ui.button(g.btn_delete_project.as_str()).clicked() {
                 client.send(MessageBody::DeleteGrabberProject {
                     project_id: self.project_id.clone(),
                 });
@@ -300,21 +286,22 @@ impl GrabberWizardState {
     fn draw_config_step(
         &mut self,
         ui: &mut egui::Ui,
-        zh: bool,
+        s: &Strings,
         active_proj: Option<&GrabberProjectStatusDto>,
         queues: &[QueueDto],
         default_dir: &str,
         client: &DaemonClient,
     ) {
+        let g = &s.grabber;
         egui::Grid::new("grabber_cfg_grid")
             .num_columns(2)
             .spacing([10.0, 6.0])
             .show(ui, |ui| {
-                ui.label(if zh { "项目名称:" } else { "Project Name:" });
+                ui.label(g.field_project_name.as_str());
                 ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(420.0));
                 ui.end_row();
 
-                ui.label(if zh { "起始 URL:" } else { "Start URL:" });
+                ui.label(g.field_start_url.as_str());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.start_url)
                         .hint_text("https://example.com/docs/")
@@ -322,37 +309,37 @@ impl GrabberWizardState {
                 );
                 ui.end_row();
 
-                ui.label(if zh { "爬取深度 (1-5):" } else { "Crawl Depth (1-5):" });
+                ui.label(g.field_crawl_depth.as_str());
                 ui.horizontal(|ui| {
                     ui.add(egui::Slider::new(&mut self.max_depth, 1..=5));
-                    ui.label(if zh { "并发:" } else { "Concurrency:" });
+                    ui.label(g.field_concurrency.as_str());
                     ui.add(egui::DragValue::new(&mut self.max_concurrency).range(1..=8));
-                    ui.label(if zh { "延迟(ms):" } else { "Delay(ms):" });
+                    ui.label(g.field_delay_ms.as_str());
                     ui.add(egui::DragValue::new(&mut self.polite_delay_ms).range(0..=5000));
                 });
                 ui.end_row();
 
-                ui.label(if zh { "域名边界:" } else { "Domain Scope:" });
+                ui.label(g.field_domain_scope.as_str());
                 ui.horizontal(|ui| {
                     ui.radio_value(
                         &mut self.domain_scope,
                         GrabberDomainScope::SameHost,
-                        if zh { "仅同域" } else { "Same Host" },
+                        g.scope_same_host.as_str(),
                     );
                     ui.radio_value(
                         &mut self.domain_scope,
                         GrabberDomainScope::IncludeSubdomains,
-                        if zh { "含子域名" } else { "Include Subdomains" },
+                        g.scope_subdomains.as_str(),
                     );
                     ui.radio_value(
                         &mut self.domain_scope,
                         GrabberDomainScope::AllowExternalResources,
-                        if zh { "允许外链资源" } else { "Allow External Resources" },
+                        g.scope_external.as_str(),
                     );
                 });
                 ui.end_row();
 
-                ui.label(if zh { "扩展名过滤:" } else { "Extensions:" });
+                ui.label(g.field_extensions.as_str());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.extensions_text)
                         .hint_text("png, jpg, pdf, zip")
@@ -360,7 +347,7 @@ impl GrabberWizardState {
                 );
                 ui.end_row();
 
-                ui.label(if zh { "MIME 前缀:" } else { "MIME Prefixes:" });
+                ui.label(g.field_mime_prefixes.as_str());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.mime_text)
                         .hint_text("image/, application/pdf")
@@ -368,11 +355,11 @@ impl GrabberWizardState {
                 );
                 ui.end_row();
 
-                ui.label(if zh { "文件大小(KB):" } else { "Size Range (KB):" });
+                ui.label(g.field_size_range.as_str());
                 ui.horizontal(|ui| {
-                    ui.label(if zh { "最小" } else { "Min" });
+                    ui.label(g.size_min.as_str());
                     ui.add(egui::TextEdit::singleline(&mut self.min_size_kb).desired_width(80.0));
-                    ui.label(if zh { "最大" } else { "Max" });
+                    ui.label(g.size_max.as_str());
                     ui.add(egui::TextEdit::singleline(&mut self.max_size_kb).desired_width(80.0));
                 });
                 ui.end_row();
@@ -386,21 +373,14 @@ impl GrabberWizardState {
                 );
                 ui.end_row();
 
-                ui.label(if zh { "站点凭据:" } else { "Site Logins:" });
-                ui.checkbox(
-                    &mut self.use_site_logins,
-                    if zh {
-                        "自动复用已保存的 Site Login 凭据"
-                    } else {
-                        "Reuse saved Site Login credentials"
-                    },
-                );
+                ui.label(g.field_site_logins.as_str());
+                ui.checkbox(&mut self.use_site_logins, g.reuse_site_logins.as_str());
                 ui.end_row();
 
-                ui.label(if zh { "目标目录:" } else { "Target Dir:" });
+                ui.label(g.field_target_dir.as_str());
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.target_dir).desired_width(340.0));
-                    if ui.button(if zh { "浏览..." } else { "Browse..." }).clicked() {
+                    if ui.button(s.common.btn_browse.as_str()).clicked() {
                         if let Some(dir) = pick_folder(&self.target_dir) {
                             self.target_dir = dir;
                         }
@@ -408,42 +388,44 @@ impl GrabberWizardState {
                 });
                 ui.end_row();
 
-                ui.label(if zh { "目录结构:" } else { "Layout:" });
+                ui.label(g.field_layout.as_str());
                 ui.horizontal(|ui| {
                     ui.radio_value(
                         &mut self.layout_mode,
                         GrabberLayoutMode::MirrorDirectory,
-                        if zh { "保持原站相对目录" } else { "Mirror Site Directories" },
+                        g.layout_mirror.as_str(),
                     );
                     ui.radio_value(
                         &mut self.layout_mode,
                         GrabberLayoutMode::FlatDirectory,
-                        if zh { "平铺到目标目录" } else { "Flat Directory" },
+                        g.layout_flat.as_str(),
                     );
                 });
                 ui.end_row();
 
-                ui.label(if zh { "目标队列:" } else { "Target Queue:" });
-                preview::draw_queue_combo(ui, "grabber_cfg_queue", &mut self.queue_id, queues);
+                ui.label(g.field_target_queue.as_str());
+                preview::draw_queue_combo(
+                    ui,
+                    "grabber_cfg_queue",
+                    &mut self.queue_id,
+                    queues,
+                    s.sidebar.main_queue_name.as_str(),
+                );
                 ui.end_row();
             });
 
         ui.add_space(10.0);
         let crawling = active_proj.is_some_and(|p| p.state == "crawling");
         ui.horizontal(|ui| {
-            if ui.button(if zh { "保存配置" } else { "Save Project" }).clicked() {
+            if ui.button(g.btn_save_project.as_str()).clicked() {
                 let cfg = self.build_config(default_dir);
                 client.send(MessageBody::SaveGrabberProject { config: cfg });
-                self.status_hint = if zh { "已保存抓取项目" } else { "Project saved" }.into();
+                self.status_hint = g.hint_project_saved.clone();
             }
             if ui
                 .add_enabled(
                     !self.start_url.trim().is_empty(),
-                    egui::Button::new(if zh {
-                        "保存并开始抓取"
-                    } else {
-                        "Save & Start Crawl"
-                    }),
+                    egui::Button::new(g.btn_save_and_start.as_str()),
                 )
                 .clicked()
             {
@@ -454,18 +436,10 @@ impl GrabberWizardState {
                 client.send(MessageBody::SaveGrabberProject { config: cfg });
                 client.send(MessageBody::StartGrabberProject { project_id: pid });
                 self.step = GrabberStep::Preview;
-                self.status_hint = if zh {
-                    "抓取项目已启动..."
-                } else {
-                    "Crawl started..."
-                }
-                .into();
+                self.status_hint = g.hint_crawl_started.clone();
             }
             if ui
-                .add_enabled(
-                    crawling,
-                    egui::Button::new(if zh { "中止抓取" } else { "Stop Crawl" }),
-                )
+                .add_enabled(crawling, egui::Button::new(g.btn_stop_crawl.as_str()))
                 .clicked()
             {
                 client.send(MessageBody::StopGrabberProject {

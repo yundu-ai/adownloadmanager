@@ -5,6 +5,7 @@ use eframe::egui;
 use std::collections::{BTreeMap, HashSet};
 
 use super::GrabberWizardState;
+use crate::i18n::Strings;
 use crate::ipc_client::DaemonClient;
 use crate::widgets::format_bytes;
 
@@ -12,18 +13,15 @@ impl GrabberWizardState {
     pub(super) fn draw_preview_step(
         &mut self,
         ui: &mut egui::Ui,
-        zh: bool,
+        s: &Strings,
         active_proj: Option<&GrabberProjectStatusDto>,
         queues: &[QueueDto],
         default_dir: &str,
         client: &DaemonClient,
     ) {
+        let g = &s.grabber;
         let Some(proj) = active_proj else {
-            ui.label(if zh {
-                "请先在步骤 1 创建并启动一个抓取项目。"
-            } else {
-                "Create and start a Grabber Project in Step 1 first."
-            });
+            ui.label(g.preview_empty_hint.as_str());
             return;
         };
 
@@ -31,18 +29,16 @@ impl GrabberWizardState {
         ui.horizontal(|ui| {
             ui.strong(format!(
                 "{}: {} | {}: {} | {}: {} ({}: {})",
-                if zh { "状态" } else { "State" },
+                g.label_state,
                 proj.state,
-                if zh { "已爬页面" } else { "Pages" },
+                g.label_pages,
                 proj.pages_crawled,
-                if zh { "资源数" } else { "Resources" },
+                g.label_resources,
                 resources.len(),
-                if zh { "已选" } else { "Selected" },
+                g.label_selected,
                 self.selected_urls.len()
             ));
-            if proj.state == "crawling"
-                && ui.button(if zh { "中止" } else { "Stop" }).clicked()
-            {
+            if proj.state == "crawling" && ui.button(g.btn_stop.as_str()).clicked() {
                 client.send(MessageBody::StopGrabberProject {
                     project_id: proj.config.project_id.clone(),
                 });
@@ -50,28 +46,27 @@ impl GrabberWizardState {
         });
 
         ui.horizontal_wrapped(|ui| {
-            if ui.small_button(if zh { "全选" } else { "All" }).clicked() {
+            if ui.small_button(g.btn_select_all.as_str()).clicked() {
                 self.selected_urls = resources.iter().map(|r| r.url.clone()).collect();
             }
-            if ui.small_button(if zh { "清空" } else { "None" }).clicked() {
+            if ui.small_button(g.btn_select_none.as_str()).clicked() {
                 self.selected_urls.clear();
             }
-            if ui.small_button(if zh { "反选" } else { "Invert" }).clicked() {
+            if ui.small_button(g.btn_select_invert.as_str()).clicked() {
                 self.selected_urls = resources
                     .iter()
                     .filter(|r| !self.selected_urls.contains(&r.url))
                     .map(|r| r.url.clone())
                     .collect();
             }
-            for kind in ["image", "media", "document", "archive", "page", "style", "script"] {
+            for kind in [
+                "image", "media", "document", "archive", "page", "style", "script",
+            ] {
                 if ui.small_button(format!("+{kind}")).clicked() {
                     toggle_kind(&mut self.selected_urls, resources, kind);
                 }
             }
-            ui.checkbox(
-                &mut self.tree_view,
-                if zh { "目录树视图" } else { "Directory Tree" },
-            );
+            ui.checkbox(&mut self.tree_view, g.directory_tree.as_str());
         });
         ui.separator();
 
@@ -93,24 +88,25 @@ impl GrabberWizardState {
             ui.radio_value(
                 &mut self.layout_mode,
                 GrabberLayoutMode::MirrorDirectory,
-                if zh { "保持原站目录结构" } else { "Mirror Directories" },
+                g.layout_mirror.as_str(),
             );
             ui.radio_value(
                 &mut self.layout_mode,
                 GrabberLayoutMode::FlatDirectory,
-                if zh { "平铺到目标目录" } else { "Flat Directory" },
+                g.layout_flat.as_str(),
             );
-            draw_queue_combo(ui, "grabber_enq_queue", &mut self.queue_id, queues);
+            draw_queue_combo(
+                ui,
+                "grabber_enq_queue",
+                &mut self.queue_id,
+                queues,
+                s.sidebar.main_queue_name.as_str(),
+            );
             let sel_count = self.selected_urls.len();
+            let count_str = sel_count.to_string();
+            let btn_label = g.btn_enqueue_selected.replace("{count}", &count_str);
             if ui
-                .add_enabled(
-                    sel_count > 0,
-                    egui::Button::new(if zh {
-                        format!("批量转入队列下载 ({sel_count})")
-                    } else {
-                        format!("Enqueue Selected ({sel_count})")
-                    }),
-                )
+                .add_enabled(sel_count > 0, egui::Button::new(btn_label))
                 .clicked()
             {
                 let target = if self.target_dir.trim().is_empty() {
@@ -125,11 +121,7 @@ impl GrabberWizardState {
                     layout_mode: Some(self.layout_mode),
                     queue_id: Some(self.queue_id.clone()),
                 });
-                self.status_hint = if zh {
-                    format!("已提交 {sel_count} 个资源进入下载队列")
-                } else {
-                    format!("Enqueued {sel_count} resources into queue")
-                };
+                self.status_hint = g.hint_enqueued.replace("{count}", &count_str);
             }
         });
     }
@@ -222,12 +214,13 @@ pub(super) fn draw_queue_combo(
     id: &str,
     queue_id: &mut String,
     queues: &[QueueDto],
+    fallback_main_label: &str,
 ) {
     let cur_label = queues
         .iter()
         .find(|q| q.queue_id == *queue_id)
         .map(|q| q.name.as_str())
-        .unwrap_or("Main Queue");
+        .unwrap_or(fallback_main_label);
     egui::ComboBox::from_id_salt(id)
         .selected_text(cur_label)
         .show_ui(ui, |ui| {

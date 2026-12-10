@@ -6,7 +6,7 @@ use eframe::egui;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::i18n::{tr, translate_category, Language};
+use crate::i18n::{tr, translate_category};
 use crate::ipc_client::DaemonClient;
 use crate::picker::{pick_open_batch_file, pick_save_batch_file};
 
@@ -27,16 +27,13 @@ enum ExportScope {
 pub struct BatchDialogState {
     pub open: bool,
     tab: BatchTab,
-    // Batch Pattern state
     pattern_url: String,
     pattern_referer: String,
     target_category: String,
     target_queue_id: String,
-    // Import state
     import_raw: String,
     import_entries: Vec<(bool, BatchTransferEntry)>,
     import_error: Option<String>,
-    // Export state
     export_scope: ExportScope,
     export_format: String,
     export_queue_id: String,
@@ -68,11 +65,7 @@ impl Default for BatchDialogState {
 }
 
 impl BatchDialogState {
-    pub fn sync_export(
-        &mut self,
-        version: u64,
-        exported: Option<&(String, String, usize)>,
-    ) {
+    pub fn sync_export(&mut self, version: u64, exported: Option<&(String, String, usize)>) {
         if version == self.seen_export_version {
             return;
         }
@@ -98,7 +91,7 @@ impl BatchDialogState {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         categories: &[CategoryRule],
         queues: &[QueueDto],
         selected_task_ids: &[String],
@@ -108,18 +101,19 @@ impl BatchDialogState {
             return;
         }
         let s = tr(lang);
+        let b = &s.batch;
         let mut keep_open = true;
 
-        egui::Window::new(s.batch_title)
+        egui::Window::new(b.title.as_str())
             .open(&mut keep_open)
             .collapsible(false)
             .resizable(true)
             .default_width(600.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.tab, BatchTab::Pattern, s.batch_tab_pattern);
-                    ui.selectable_value(&mut self.tab, BatchTab::Import, s.batch_tab_import);
-                    ui.selectable_value(&mut self.tab, BatchTab::Export, s.batch_tab_export);
+                    ui.selectable_value(&mut self.tab, BatchTab::Pattern, b.tab_pattern.as_str());
+                    ui.selectable_value(&mut self.tab, BatchTab::Import, b.tab_import.as_str());
+                    ui.selectable_value(&mut self.tab, BatchTab::Export, b.tab_export.as_str());
                 });
                 ui.separator();
                 ui.add_space(6.0);
@@ -150,15 +144,16 @@ impl BatchDialogState {
     fn show_pattern_tab(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         categories: &[CategoryRule],
         queues: &[QueueDto],
         client: &DaemonClient,
     ) {
         let s = tr(lang);
-        ui.label(s.batch_pattern_hint);
+        let b = &s.batch;
+        ui.label(b.pattern_hint.as_str());
         ui.add(egui::TextEdit::singleline(&mut self.pattern_url).desired_width(540.0));
-        ui.label(s.field_referer_opt);
+        ui.label(s.dialogs.field_referer_opt.as_str());
         ui.add(egui::TextEdit::singleline(&mut self.pattern_referer).desired_width(540.0));
         ui.add_space(4.0);
         self.draw_target_pickers(ui, lang, categories, queues, "pat");
@@ -166,7 +161,7 @@ impl BatchDialogState {
 
         match expand_batch_pattern(&self.pattern_url, DEFAULT_MAX_BATCH_ITEMS) {
             Ok(urls) => {
-                ui.strong(format!("{} ({})", s.batch_preview_heading, urls.len()));
+                ui.strong(format!("{} ({})", b.preview_heading, urls.len()));
                 egui::ScrollArea::vertical()
                     .id_salt("batch_pat_preview")
                     .max_height(150.0)
@@ -179,7 +174,7 @@ impl BatchDialogState {
                         }
                     });
                 ui.add_space(8.0);
-                if ui.button(s.batch_btn_enqueue).clicked() && !urls.is_empty() {
+                if ui.button(b.btn_enqueue.as_str()).clicked() && !urls.is_empty() {
                     let ref_opt = {
                         let t = self.pattern_referer.trim();
                         (!t.is_empty()).then(|| t.to_string())
@@ -217,14 +212,15 @@ impl BatchDialogState {
     fn show_import_tab(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         categories: &[CategoryRule],
         queues: &[QueueDto],
         client: &DaemonClient,
     ) {
         let s = tr(lang);
+        let b = &s.batch;
         ui.horizontal(|ui| {
-            if ui.button(s.batch_btn_pick_file).clicked() {
+            if ui.button(b.btn_pick_file.as_str()).clicked() {
                 if let Some(path) = pick_open_batch_file() {
                     match std::fs::read_to_string(&path) {
                         Ok(content) => {
@@ -236,7 +232,7 @@ impl BatchDialogState {
                     }
                 }
             }
-            if ui.button(s.batch_btn_parse).clicked() {
+            if ui.button(b.btn_parse.as_str()).clicked() {
                 self.parse_import_buffer(None);
             }
         });
@@ -264,7 +260,7 @@ impl BatchDialogState {
             if ui
                 .add_enabled(
                     chosen_count > 0,
-                    egui::Button::new(format!("{} ({chosen_count})", s.batch_btn_import_selected)),
+                    egui::Button::new(format!("{} ({chosen_count})", b.btn_import_selected)),
                 )
                 .clicked()
             {
@@ -298,23 +294,24 @@ impl BatchDialogState {
     fn show_export_tab(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         queues: &[QueueDto],
         selected_task_ids: &[String],
         client: &DaemonClient,
     ) {
         let s = tr(lang);
+        let b = &s.batch;
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.export_scope, ExportScope::All, s.batch_scope_all);
+            ui.radio_value(&mut self.export_scope, ExportScope::All, b.scope_all.as_str());
             ui.radio_value(
                 &mut self.export_scope,
                 ExportScope::Selected,
-                format!("{} ({})", s.batch_scope_selected, selected_task_ids.len()),
+                format!("{} ({})", b.scope_selected, selected_task_ids.len()),
             );
             ui.radio_value(
                 &mut self.export_scope,
                 ExportScope::Queue,
-                s.batch_scope_queue,
+                b.scope_queue.as_str(),
             );
         });
         if self.export_scope == ExportScope::Queue {
@@ -336,15 +333,11 @@ impl BatchDialogState {
         if !can_export {
             ui.colored_label(
                 egui::Color32::from_rgb(250, 204, 21),
-                if lang == Language::ZhCn {
-                    "请先在主任务列表中选中至少 1 个任务再导出。"
-                } else {
-                    "Select at least one task in the main list before exporting selected tasks."
-                },
+                b.export_select_hint.as_str(),
             );
         }
         if ui
-            .add_enabled(can_export, egui::Button::new(s.batch_btn_export))
+            .add_enabled(can_export, egui::Button::new(b.btn_export.as_str()))
             .clicked()
         {
             let ext = self.export_format.as_str();
@@ -380,23 +373,27 @@ impl BatchDialogState {
     fn draw_target_pickers(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         categories: &[CategoryRule],
         queues: &[QueueDto],
         salt: &str,
     ) {
         let s = tr(lang);
         ui.horizontal(|ui| {
-            ui.label(s.col_category);
+            ui.label(s.table.col_category.as_str());
             let cat_label = if self.target_category.is_empty() {
-                s.backend_auto.to_string()
+                s.dialogs.backend_auto.clone()
             } else {
                 translate_category(lang, &self.target_category)
             };
             egui::ComboBox::from_id_salt((salt, "cat"))
                 .selected_text(cat_label)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.target_category, String::new(), s.backend_auto);
+                    ui.selectable_value(
+                        &mut self.target_category,
+                        String::new(),
+                        s.dialogs.backend_auto.as_str(),
+                    );
                     for c in categories {
                         ui.selectable_value(
                             &mut self.target_category,
@@ -405,12 +402,12 @@ impl BatchDialogState {
                         );
                     }
                 });
-            ui.label(s.queues_heading);
+            ui.label(s.sidebar.queues_heading.as_str());
             let q_label = queues
                 .iter()
                 .find(|q| q.queue_id == self.target_queue_id)
                 .map(|q| q.name.as_str())
-                .unwrap_or(s.main_queue_name);
+                .unwrap_or(s.sidebar.main_queue_name.as_str());
             egui::ComboBox::from_id_salt((salt, "queue"))
                 .selected_text(q_label)
                 .show_ui(ui, |ui| {

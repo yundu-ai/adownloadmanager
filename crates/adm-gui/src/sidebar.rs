@@ -3,7 +3,7 @@ use adm_ipc::{
 };
 use eframe::egui;
 
-use crate::i18n::{tr, translate_category, Language};
+use crate::i18n::{tr, translate_category};
 use crate::ipc_client::DaemonClient;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub fn matches_filter(filter: &SidebarFilter, t: &TaskStatusDto) -> bool {
 
 pub fn show_sidebar(
     ctx: &egui::Context,
-    lang: Language,
+    lang: &str,
     tasks_all: &[TaskStatusDto],
     categories_all: &[CategoryRule],
     queues: &[QueueDto],
@@ -45,21 +45,22 @@ pub fn show_sidebar(
     client: &DaemonClient,
 ) -> bool {
     let s = tr(lang);
+    let sb = &s.sidebar;
     let mut open_scheduler = false;
     egui::SidePanel::left("sidebar")
         .default_width(210.0)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.add_space(6.0);
-                ui.heading(s.categories);
+                ui.heading(sb.categories.as_str());
                 ui.separator();
 
                 let mut filters: Vec<(String, SidebarFilter)> = vec![
-                    (s.cat_all.to_string(), SidebarFilter::All),
-                    (s.cat_active.to_string(), SidebarFilter::Active),
-                    (s.cat_queued.to_string(), SidebarFilter::Queued),
-                    (s.cat_completed.to_string(), SidebarFilter::Completed),
-                    (s.cat_paused.to_string(), SidebarFilter::Paused),
+                    (sb.cat_all.clone(), SidebarFilter::All),
+                    (sb.cat_active.clone(), SidebarFilter::Active),
+                    (sb.cat_queued.clone(), SidebarFilter::Queued),
+                    (sb.cat_completed.clone(), SidebarFilter::Completed),
+                    (sb.cat_paused.clone(), SidebarFilter::Paused),
                 ];
                 if categories_all.is_empty() {
                     for name in [
@@ -96,8 +97,8 @@ pub fn show_sidebar(
 
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.heading(s.queues_heading);
-                    if ui.small_button(s.btn_scheduler).clicked() {
+                    ui.heading(sb.queues_heading.as_str());
+                    if ui.small_button(sb.btn_scheduler.as_str()).clicked() {
                         open_scheduler = true;
                     }
                 });
@@ -118,15 +119,15 @@ pub fn show_sidebar(
                         .count();
 
                     let display_name = if q.queue_id == MAIN_QUEUE_ID {
-                        s.main_queue_name
+                        sb.main_queue_name.as_str()
                     } else {
                         q.name.as_str()
                     };
                     let q_filter = SidebarFilter::Queue(q.queue_id.clone());
                     let state_badge = if q.running {
-                        s.queue_running
+                        sb.queue_running.as_str()
                     } else {
-                        s.queue_stopped
+                        sb.queue_stopped.as_str()
                     };
                     if ui
                         .selectable_label(
@@ -140,19 +141,19 @@ pub fn show_sidebar(
                     ui.indent(format!("q_meta_{}", q.queue_id), |ui| {
                         ui.small(format!(
                             "{}: {}/{} | {}: {}",
-                            s.queue_active_short,
+                            sb.queue_active_short,
                             active,
                             q.max_concurrent,
-                            s.queue_queued_short,
+                            sb.queue_queued_short,
                             queued
                         ));
                         ui.horizontal(|ui| {
-                            if ui.small_button(s.btn_start_queue).clicked() {
+                            if ui.small_button(sb.btn_start_queue.as_str()).clicked() {
                                 client.send(MessageBody::StartQueue {
                                     queue_id: q.queue_id.clone(),
                                 });
                             }
-                            if ui.small_button(s.btn_stop_queue).clicked() {
+                            if ui.small_button(sb.btn_stop_queue.as_str()).clicked() {
                                 client.send(MessageBody::StopQueue {
                                     queue_id: q.queue_id.clone(),
                                 });

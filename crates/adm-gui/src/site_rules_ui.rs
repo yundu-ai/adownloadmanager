@@ -1,7 +1,7 @@
 use adm_ipc::{MessageBody, SiteRule};
 use eframe::egui;
 
-use crate::i18n::{tr, Language};
+use crate::i18n::tr;
 use crate::ipc_client::DaemonClient;
 
 #[derive(Default)]
@@ -14,7 +14,7 @@ impl SiteRulesEditorState {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         version: u64,
         rules: &[SiteRule],
         client: &DaemonClient,
@@ -24,13 +24,14 @@ impl SiteRulesEditorState {
             self.json_buf = serde_json::to_string_pretty(rules).unwrap_or_default();
         }
         let s = tr(lang);
+        let opt = &s.options;
         ui.add_space(6.0);
         ui.separator();
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.strong(format!("{} (v{version})", s.opt_site_rules_title));
+            ui.strong(format!("{} (v{version})", opt.site_rules_title));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button(s.btn_import_site_rules).clicked() {
+                if ui.small_button(opt.btn_import_site_rules.as_str()).clicked() {
                     client.send(MessageBody::ImportSiteRulesJson {
                         json: self.json_buf.clone(),
                     });

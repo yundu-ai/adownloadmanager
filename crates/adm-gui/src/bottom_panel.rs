@@ -1,7 +1,7 @@
 use adm_ipc::{ConflictPolicy, MessageBody, TaskStatusDto};
 use eframe::egui;
 
-use crate::i18n::{tr, translate_status, Language};
+use crate::i18n::{tr, translate_status};
 use crate::ipc_client::DaemonClient;
 use crate::speed_limiter_ui::SpeedLimiterUiState;
 use crate::widgets::draw_segment_visualizer;
@@ -9,7 +9,7 @@ use crate::widgets::draw_segment_visualizer;
 #[allow(clippy::too_many_arguments)]
 pub fn show_bottom_panel(
     ctx: &egui::Context,
-    lang: Language,
+    lang: &str,
     selected: Option<&TaskStatusDto>,
     status_line: &str,
     proxy_text: &str,
@@ -18,6 +18,8 @@ pub fn show_bottom_panel(
     client: &DaemonClient,
 ) {
     let s = tr(lang);
+    let prog = &s.progress;
+    let com = &s.common;
     egui::TopBottomPanel::bottom("segment_panel")
         .min_height(130.0)
         .show(ctx, |ui| {
@@ -27,11 +29,11 @@ pub fn show_bottom_panel(
                     ui.strong(&task.filename);
                     ui.label(format!(
                         "| {}: {} | {}: {} | {}: {}",
-                        s.workers_label,
+                        prog.workers_label,
                         task.active_workers,
-                        s.splits_label,
+                        prog.splits_label,
                         task.total_splits,
-                        s.save_path_label,
+                        com.save_path_label,
                         task.output_path
                     ));
                     speed_limiter_ui.draw_task_limit_control(ui, lang, task, client);
@@ -43,9 +45,9 @@ pub fn show_bottom_panel(
                             translate_status(lang, &task.status),
                         );
                         for (label, policy) in [
-                            (s.conflict_auto_rename, ConflictPolicy::AutoRename),
-                            (s.conflict_overwrite, ConflictPolicy::Overwrite),
-                            (s.conflict_skip, ConflictPolicy::Skip),
+                            (com.conflict_auto_rename.as_str(), ConflictPolicy::AutoRename),
+                            (com.conflict_overwrite.as_str(), ConflictPolicy::Overwrite),
+                            (com.conflict_skip.as_str(), ConflictPolicy::Skip),
                         ] {
                             if ui.small_button(label).clicked() {
                                 client.send(MessageBody::ResolveConflict {
@@ -60,9 +62,9 @@ pub fn show_bottom_panel(
                     ui.horizontal(|ui| {
                         ui.colored_label(
                             egui::Color32::from_rgb(56, 189, 248),
-                            s.ctx_refresh_address,
+                            s.table.ctx_refresh_address.as_str(),
                         );
-                        if ui.small_button(s.ctx_cancel_refresh).clicked() {
+                        if ui.small_button(s.table.ctx_cancel_refresh.as_str()).clicked() {
                             client.send(MessageBody::CancelAddressRefresh {
                                 task_id: task.task_id.clone(),
                             });
@@ -78,12 +80,12 @@ pub fn show_bottom_panel(
                 ui.add_space(4.0);
                 draw_segment_visualizer(ui, lang, task.total_bytes, &task.segments);
             } else {
-                ui.label(s.select_task_hint);
+                ui.label(prog.select_task_hint.as_str());
             }
             ui.separator();
             ui.small(format!(
                 "{} | {}: {} | {}: {}",
-                status_line, s.proxy_label, proxy_text, s.save_path_label, download_dir
+                status_line, prog.proxy_label, proxy_text, com.save_path_label, download_dir
             ));
         });
 }

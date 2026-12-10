@@ -1,0 +1,12 @@
+{
+  "popup_title": "ADM Downloader",
+  "btn_reconnect": "Reconnect",
+  "sec_media": "Detected Media (HLS / DASH / MP4)",
+  "sec_tasks": "Active Tasks",
+  "empty_media": "No HLS/DASH/MP4 streams detected on this tab yet.",
+  "empty_tasks": "No downloads yet.",
+  "btn_download_remux": "Download & Remux",
+  "status_ws": "WebSocket",
+  "status_native": "Native Host",
+  "status_disconnected": "Disconnected"
+}

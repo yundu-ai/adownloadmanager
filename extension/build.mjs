@@ -3,9 +3,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { compileLocaleBundles, writeCompiledLocales } from "./locales_builder.mjs";
 
 const extDir = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(extDir, "dist");
+const localesSrcDir = path.join(extDir, "locales");
 
 const SHARED_FILES = [
   "background.js",
@@ -23,15 +25,9 @@ const SHARED_FILES = [
   "shadow_panel.js",
 ];
 
-function copyDirRecursive(src, dst) {
-  fs.mkdirSync(dst, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, entry.name);
-    const d = path.join(dst, entry.name);
-    if (entry.isDirectory()) copyDirRecursive(s, d);
-    else fs.copyFileSync(s, d);
-  }
-}
+const localeBundles = compileLocaleBundles(localesSrcDir);
+// Keep unpacked extension/_locales/ in sync for direct developer loading.
+writeCompiledLocales(localeBundles, path.join(extDir, "_locales"));
 
 function buildTarget(name, manifestFile) {
   const outDir = path.join(distDir, name);
@@ -40,7 +36,7 @@ function buildTarget(name, manifestFile) {
   for (const file of SHARED_FILES) {
     fs.copyFileSync(path.join(extDir, file), path.join(outDir, file));
   }
-  copyDirRecursive(path.join(extDir, "_locales"), path.join(outDir, "_locales"));
+  writeCompiledLocales(localeBundles, path.join(outDir, "_locales"));
   fs.copyFileSync(path.join(extDir, manifestFile), path.join(outDir, "manifest.json"));
   console.log(`Built ${name} MV3 extension -> ${outDir}`);
 }

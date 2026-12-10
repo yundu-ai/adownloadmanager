@@ -4,7 +4,7 @@ use adm_ipc::{CategoryRule, MessageBody, QueueDto, TaskStatusDto, MAIN_QUEUE_ID}
 use eframe::egui;
 use std::collections::HashSet;
 
-use crate::i18n::{tr, translate_category, translate_status, Language};
+use crate::i18n::{tr, translate_category, translate_status};
 use crate::ipc_client::DaemonClient;
 use crate::sidebar::SidebarFilter;
 use crate::widgets::format_bytes;
@@ -67,7 +67,7 @@ impl TaskTableState {
         &mut self,
         ui: &mut egui::Ui,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         tasks_all: &[TaskStatusDto],
         categories_all: &[CategoryRule],
         queues_all: &[QueueDto],
@@ -75,9 +75,9 @@ impl TaskTableState {
         client: &DaemonClient,
     ) -> Option<TableAction> {
         let s = tr(lang);
+        let tbl = &s.table;
         let mut action: Option<TableAction> = None;
 
-        // Prune stale selections
         let existing_ids: HashSet<&str> = tasks_all.iter().map(|t| t.task_id.as_str()).collect();
         self.selected_ids
             .retain(|id| existing_ids.contains(id.as_str()));
@@ -89,12 +89,11 @@ impl TaskTableState {
             self.primary_selected = self.selected_ids.iter().next().cloned();
         }
 
-        // Top search bar
         ui.horizontal(|ui| {
-            ui.label(s.search_label);
+            ui.label(tbl.search_label.as_str());
             ui.add(
                 egui::TextEdit::singleline(&mut self.search_query)
-                    .hint_text(s.search_hint)
+                    .hint_text(tbl.search_hint.as_str())
                     .desired_width(260.0),
             );
             if !self.search_query.is_empty() && ui.small_button("×").clicked() {
@@ -104,7 +103,7 @@ impl TaskTableState {
                 ui.separator();
                 ui.small(format!(
                     "{}: {}",
-                    s.selected_count_label,
+                    tbl.selected_count_label,
                     self.selected_ids.len()
                 ));
             }
@@ -121,7 +120,7 @@ impl TaskTableState {
 
         if visible.is_empty() {
             ui.centered_and_justified(|ui| {
-                ui.label(s.empty_list_hint);
+                ui.label(tbl.empty_list_hint.as_str());
             });
             self.show_delete_confirm_modal(ctx, lang, client);
             return None;
@@ -135,14 +134,14 @@ impl TaskTableState {
                 .num_columns(8)
                 .spacing([12.0, 6.0])
                 .show(ui, |ui| {
-                    self.sort_header(ui, s.col_file, SortColumn::Filename);
-                    self.sort_header(ui, s.col_category, SortColumn::Category);
-                    self.sort_header(ui, s.col_size, SortColumn::Size);
-                    self.sort_header(ui, s.col_progress, SortColumn::Progress);
-                    self.sort_header(ui, s.col_speed_splits, SortColumn::Speed);
-                    self.sort_header(ui, s.col_eta, SortColumn::Eta);
-                    self.sort_header(ui, s.col_added_at, SortColumn::AddedAt);
-                    self.sort_header(ui, s.col_status, SortColumn::Status);
+                    self.sort_header(ui, tbl.col_file.as_str(), SortColumn::Filename);
+                    self.sort_header(ui, tbl.col_category.as_str(), SortColumn::Category);
+                    self.sort_header(ui, tbl.col_size.as_str(), SortColumn::Size);
+                    self.sort_header(ui, tbl.col_progress.as_str(), SortColumn::Progress);
+                    self.sort_header(ui, tbl.col_speed_splits.as_str(), SortColumn::Speed);
+                    self.sort_header(ui, tbl.col_eta.as_str(), SortColumn::Eta);
+                    self.sort_header(ui, tbl.col_added_at.as_str(), SortColumn::AddedAt);
+                    self.sort_header(ui, tbl.col_status.as_str(), SortColumn::Status);
                     ui.end_row();
 
                     for (row_idx, t) in visible.iter().enumerate() {
@@ -263,13 +262,14 @@ impl TaskTableState {
         &mut self,
         ui: &mut egui::Ui,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         t: &TaskStatusDto,
         categories_all: &[CategoryRule],
         queues_all: &[QueueDto],
         client: &DaemonClient,
     ) -> Option<TableAction> {
         let s = tr(lang);
+        let tbl = &s.table;
         if !self.selected_ids.contains(&t.task_id) {
             self.selected_ids.clear();
             self.selected_ids.insert(t.task_id.clone());
@@ -278,47 +278,47 @@ impl TaskTableState {
         let batch_ids = self.selected_list();
         let mut action = None;
 
-        if ui.button(s.ctx_progress_window).clicked() {
+        if ui.button(tbl.ctx_progress_window.as_str()).clicked() {
             action = Some(TableAction::OpenProgressWindow(t.task_id.clone()));
             ui.close_menu();
         }
-        if ui.button(s.ctx_open_file).clicked() {
+        if ui.button(tbl.ctx_open_file.as_str()).clicked() {
             client.send(MessageBody::OpenTaskFile {
                 task_id: t.task_id.clone(),
             });
             ui.close_menu();
         }
-        if ui.button(s.ctx_open_folder).clicked() {
+        if ui.button(tbl.ctx_open_folder.as_str()).clicked() {
             client.send(MessageBody::RevealTaskInFolder {
                 task_id: t.task_id.clone(),
             });
             ui.close_menu();
         }
-        if ui.button(s.ctx_copy_url).clicked() {
+        if ui.button(tbl.ctx_copy_url.as_str()).clicked() {
             ctx.copy_text(t.url.clone());
             ui.close_menu();
         }
         ui.separator();
-        if ui.button(s.ctx_properties).clicked() {
+        if ui.button(tbl.ctx_properties.as_str()).clicked() {
             action = Some(TableAction::OpenProperties(t.clone()));
             ui.close_menu();
         }
         if !t.status.starts_with("completed") {
             if t.awaiting_address_refresh {
-                if ui.button(s.ctx_cancel_refresh).clicked() {
+                if ui.button(tbl.ctx_cancel_refresh.as_str()).clicked() {
                     client.send(MessageBody::CancelAddressRefresh {
                         task_id: t.task_id.clone(),
                     });
                     ui.close_menu();
                 }
-            } else if ui.button(s.ctx_refresh_address).clicked() {
+            } else if ui.button(tbl.ctx_refresh_address.as_str()).clicked() {
                 client.send(MessageBody::BeginAddressRefresh {
                     task_id: t.task_id.clone(),
                 });
                 ui.close_menu();
             }
         }
-        if ui.button(s.ctx_redownload).clicked() {
+        if ui.button(tbl.ctx_redownload.as_str()).clicked() {
             for id in &batch_ids {
                 client.send(MessageBody::RedownloadTask {
                     task_id: id.clone(),
@@ -326,7 +326,7 @@ impl TaskTableState {
             }
             ui.close_menu();
         }
-        ui.menu_button(s.ctx_move_category, |ui| {
+        ui.menu_button(tbl.ctx_move_category.as_str(), |ui| {
             for cat in categories_all {
                 if ui.button(translate_category(lang, &cat.name)).clicked() {
                     for id in &batch_ids {
@@ -340,10 +340,10 @@ impl TaskTableState {
                 }
             }
         });
-        ui.menu_button(s.ctx_move_queue, |ui| {
+        ui.menu_button(tbl.ctx_move_queue.as_str(), |ui| {
             for q in queues_all {
                 let q_label = if q.queue_id == MAIN_QUEUE_ID {
-                    s.main_queue_name.to_string()
+                    s.sidebar.main_queue_name.clone()
                 } else {
                     q.name.clone()
                 };
@@ -360,7 +360,7 @@ impl TaskTableState {
             }
         });
         ui.separator();
-        if ui.button(s.ctx_delete).clicked() {
+        if ui.button(tbl.ctx_delete.as_str()).clicked() {
             self.open_delete_confirm(batch_ids);
             ui.close_menu();
         }
@@ -398,27 +398,29 @@ impl TaskTableState {
     fn show_delete_confirm_modal(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         client: &DaemonClient,
     ) {
         if self.pending_delete_ids.is_empty() {
             return;
         }
         let s = tr(lang);
+        let tbl = &s.table;
+        let com = &s.common;
         let mut keep_open = true;
         let count = self.pending_delete_ids.len();
 
-        egui::Window::new(s.dlg_delete_title)
+        egui::Window::new(tbl.dlg_delete_title.as_str())
             .open(&mut keep_open)
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.label(format!("{} ({count})", s.dlg_delete_prompt));
+                ui.label(format!("{} ({count})", tbl.dlg_delete_prompt));
                 ui.add_space(6.0);
-                ui.checkbox(&mut self.delete_local_files, s.dlg_delete_with_file);
+                ui.checkbox(&mut self.delete_local_files, tbl.dlg_delete_with_file.as_str());
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.button(s.btn_ok).clicked() {
+                    if ui.button(com.btn_ok.as_str()).clicked() {
                         let delete_file = self.delete_local_files;
                         for id in self.pending_delete_ids.drain(..) {
                             self.selected_ids.remove(&id);
@@ -431,7 +433,7 @@ impl TaskTableState {
                             });
                         }
                     }
-                    if ui.button(s.btn_cancel).clicked() {
+                    if ui.button(com.btn_cancel.as_str()).clicked() {
                         self.pending_delete_ids.clear();
                     }
                 });

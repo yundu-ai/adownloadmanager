@@ -1,17 +1,18 @@
 use adm_ipc::SegmentDto;
 use eframe::egui;
 
-use crate::i18n::{tr, Language};
+use crate::i18n::tr;
 
 /// IDM-style real-time dynamic segmentation visualizer showing every `[start, current, end)` slice
 /// for BOTH byte-range work-stealing downloads and parallel HLS/DASH multi-segment downloads.
 pub fn draw_segment_visualizer(
     ui: &mut egui::Ui,
-    lang: Language,
+    lang: &str,
     total_bytes: Option<u64>,
     segments: &[SegmentDto],
 ) {
     let s = tr(lang);
+    let prog = &s.progress;
     let desired = egui::vec2(ui.available_width().max(200.0), 32.0);
     let (rect, _resp) = ui.allocate_exact_size(desired, egui::Sense::hover());
     let painter = ui.painter();
@@ -35,7 +36,7 @@ pub fn draw_segment_visualizer(
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            s.seg_wait_hint,
+            prog.seg_wait_hint.as_str(),
             egui::FontId::proportional(12.0),
             egui::Color32::from_rgb(148, 163, 184),
         );
@@ -77,11 +78,20 @@ pub fn draw_segment_visualizer(
 
     let active_list: Vec<&SegmentDto> = segments.iter().filter(|sg| sg.state == "active").collect();
     ui.horizontal_wrapped(|ui| {
-        ui.small(s.legend);
-        ui.colored_label(egui::Color32::from_rgb(56, 189, 248), s.legend_active);
-        ui.colored_label(egui::Color32::from_rgb(34, 197, 94), s.legend_done);
-        ui.colored_label(egui::Color32::from_rgb(250, 204, 21), s.legend_pending);
-        ui.small(format!("({} {})", segments.len(), s.total_segments_suffix));
+        ui.small(prog.legend.as_str());
+        ui.colored_label(
+            egui::Color32::from_rgb(56, 189, 248),
+            prog.legend_active.as_str(),
+        );
+        ui.colored_label(
+            egui::Color32::from_rgb(34, 197, 94),
+            prog.legend_done.as_str(),
+        );
+        ui.colored_label(
+            egui::Color32::from_rgb(250, 204, 21),
+            prog.legend_pending.as_str(),
+        );
+        ui.small(format!("({} {})", segments.len(), prog.total_segments_suffix));
         if !active_list.is_empty() {
             let chips: Vec<String> = active_list
                 .iter()
@@ -106,7 +116,13 @@ pub fn draw_segment_visualizer(
             };
             ui.colored_label(
                 egui::Color32::from_rgb(125, 211, 252),
-                format!("| {} ({}): {}{}", s.workers_label, active_list.len(), chips.join(" "), extra),
+                format!(
+                    "| {} ({}): {}{}",
+                    prog.workers_label,
+                    active_list.len(),
+                    chips.join(" "),
+                    extra
+                ),
             );
         }
     });

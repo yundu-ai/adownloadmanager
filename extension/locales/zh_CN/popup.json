@@ -1,0 +1,12 @@
+{
+  "popup_title": "ADM 下载器",
+  "btn_reconnect": "重新连接",
+  "sec_media": "嗅探到的流媒体 (HLS / DASH / MP4)",
+  "sec_tasks": "下载任务",
+  "empty_media": "当前标签页暂未嗅探到 HLS/DASH/MP4 视频流。",
+  "empty_tasks": "暂无下载任务。",
+  "btn_download_remux": "下载并无损混流",
+  "status_ws": "WebSocket 已连接",
+  "status_native": "Native 通道已连接",
+  "status_disconnected": "未连接"
+}

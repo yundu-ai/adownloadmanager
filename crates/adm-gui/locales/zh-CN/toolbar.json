@@ -1,0 +1,15 @@
+{
+  "btn_new_task": "新建任务",
+  "btn_media_stream": "流媒体(M3U8/MPD)",
+  "btn_batch_io": "批量 / 导入导出",
+  "btn_grabber": "站点抓取器",
+  "btn_resume": "继续",
+  "btn_stop": "停止",
+  "btn_stop_all": "全部停止",
+  "btn_delete_all": "删除全部",
+  "btn_options": "选项",
+  "btn_limiter_on": "限速: 开",
+  "btn_limiter_off": "限速: 关",
+  "task_limit_label": "任务限速上限:",
+  "total_speed": "总速度"
+}

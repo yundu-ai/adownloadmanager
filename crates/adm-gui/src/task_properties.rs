@@ -1,7 +1,7 @@
 use adm_ipc::{MessageBody, TaskStatusDto};
 use eframe::egui;
 
-use crate::i18n::{tr, translate_category, translate_status, Language};
+use crate::i18n::{tr, translate_category, translate_status};
 use crate::ipc_client::DaemonClient;
 use crate::task_table::format_timestamp;
 use crate::widgets::format_bytes;
@@ -88,14 +88,13 @@ impl TaskPropertiesDialogState {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         tasks: &[TaskStatusDto],
         client: &DaemonClient,
     ) {
         if !self.open {
             return;
         }
-        // Keep read-only fields live-updated while open (e.g. after clicking Verify Hash).
         if let Some(live) = tasks.iter().find(|t| t.task_id == self.task_id) {
             self.output_path = live.output_path.clone();
             self.status = live.status.clone();
@@ -108,9 +107,12 @@ impl TaskPropertiesDialogState {
         }
 
         let s = tr(lang);
+        let dlg = &s.dialogs;
+        let tbl = &s.table;
+        let com = &s.common;
         let mut keep_open = true;
 
-        egui::Window::new(s.props_title)
+        egui::Window::new(dlg.props_title.as_str())
             .open(&mut keep_open)
             .collapsible(false)
             .resizable(false)
@@ -120,25 +122,25 @@ impl TaskPropertiesDialogState {
                     .num_columns(2)
                     .spacing([10.0, 6.0])
                     .show(ui, |ui| {
-                        ui.strong(s.field_url);
+                        ui.strong(dlg.field_url.as_str());
                         ui.add(egui::TextEdit::singleline(&mut self.url).desired_width(380.0));
                         ui.end_row();
 
-                        ui.strong(s.offer_filename_label);
+                        ui.strong(dlg.offer_filename_label.as_str());
                         ui.add(egui::TextEdit::singleline(&mut self.filename).desired_width(380.0));
                         ui.end_row();
 
-                        ui.strong(s.field_referer_opt);
+                        ui.strong(dlg.field_referer_opt.as_str());
                         ui.add(egui::TextEdit::singleline(&mut self.referer).desired_width(380.0));
                         ui.end_row();
 
-                        ui.strong(s.props_description);
+                        ui.strong(dlg.props_description.as_str());
                         ui.add(
                             egui::TextEdit::singleline(&mut self.description).desired_width(380.0),
                         );
                         ui.end_row();
 
-                        ui.strong(s.props_headers_label);
+                        ui.strong(dlg.props_headers_label.as_str());
                         ui.add(
                             egui::TextEdit::multiline(&mut self.headers_text)
                                 .hint_text("Cookie: ...\nAuthorization: ...")
@@ -147,21 +149,21 @@ impl TaskPropertiesDialogState {
                         );
                         ui.end_row();
 
-                        ui.strong(s.field_speed_limit);
+                        ui.strong(dlg.field_speed_limit.as_str());
                         ui.add(
                             egui::TextEdit::singleline(&mut self.speed_limit_kbps)
                                 .desired_width(100.0),
                         );
                         ui.end_row();
 
-                        ui.strong(s.props_expected_checksum);
+                        ui.strong(dlg.props_expected_checksum.as_str());
                         ui.add(
                             egui::TextEdit::singleline(&mut self.expected_checksum)
                                 .desired_width(380.0),
                         );
                         ui.end_row();
 
-                        ui.strong(s.props_actual_checksum);
+                        ui.strong(dlg.props_actual_checksum.as_str());
                         ui.horizontal(|ui| {
                             egui::ComboBox::from_id_salt("props_hash_algo")
                                 .width(78.0)
@@ -179,7 +181,7 @@ impl TaskPropertiesDialogState {
                                         "SHA-256",
                                     );
                                 });
-                            if ui.small_button(s.btn_verify_checksum).clicked() {
+                            if ui.small_button(dlg.btn_verify_checksum.as_str()).clicked() {
                                 let exp = {
                                     let t = self.expected_checksum.trim();
                                     (!t.is_empty()).then(|| t.to_string())
@@ -194,20 +196,20 @@ impl TaskPropertiesDialogState {
                         ui.end_row();
 
                         if let Some(actual) = &self.actual_checksum {
-                            ui.strong(s.props_checksum_status);
+                            ui.strong(dlg.props_checksum_status.as_str());
                             ui.vertical(|ui| {
                                 if let Some(st) = &self.checksum_status {
                                     let (label, color) = match st.as_str() {
                                         "verified" => (
-                                            s.checksum_verified,
+                                            dlg.checksum_verified.as_str(),
                                             egui::Color32::from_rgb(74, 222, 128),
                                         ),
                                         "mismatch" => (
-                                            s.checksum_mismatch,
+                                            dlg.checksum_mismatch.as_str(),
                                             egui::Color32::from_rgb(248, 113, 113),
                                         ),
                                         "computed" => (
-                                            s.checksum_computed,
+                                            dlg.checksum_computed.as_str(),
                                             egui::Color32::from_rgb(125, 211, 252),
                                         ),
                                         other => (other, egui::Color32::from_rgb(250, 204, 21)),
@@ -215,32 +217,34 @@ impl TaskPropertiesDialogState {
                                     ui.colored_label(color, label);
                                 }
                                 ui.add(
-                                    egui::Label::new(egui::RichText::new(actual).small().monospace())
-                                        .wrap(),
+                                    egui::Label::new(
+                                        egui::RichText::new(actual).small().monospace(),
+                                    )
+                                    .wrap(),
                                 );
                             });
                             ui.end_row();
                         }
 
                         if let Some(pp) = &self.post_process_result {
-                            ui.strong(s.props_post_process_result);
+                            ui.strong(dlg.props_post_process_result.as_str());
                             ui.label(pp);
                             ui.end_row();
                         }
 
-                        ui.strong(s.save_path_label);
+                        ui.strong(com.save_path_label.as_str());
                         ui.label(&self.output_path);
                         ui.end_row();
 
-                        ui.strong(s.col_category);
+                        ui.strong(tbl.col_category.as_str());
                         ui.label(translate_category(lang, &self.category));
                         ui.end_row();
 
-                        ui.strong(s.col_status);
+                        ui.strong(tbl.col_status.as_str());
                         ui.label(translate_status(lang, &self.status));
                         ui.end_row();
 
-                        ui.strong(s.col_size);
+                        ui.strong(tbl.col_size.as_str());
                         let size_text = match self.total_bytes {
                             Some(tot) => {
                                 format!(
@@ -254,7 +258,7 @@ impl TaskPropertiesDialogState {
                         ui.label(size_text);
                         ui.end_row();
 
-                        ui.strong(s.col_added_at);
+                        ui.strong(tbl.col_added_at.as_str());
                         ui.label(format_timestamp(self.created_at));
                         ui.end_row();
                     });
@@ -264,22 +268,22 @@ impl TaskPropertiesDialogState {
                 ui.horizontal(|ui| {
                     if !self.status.starts_with("completed") {
                         if self.awaiting_address_refresh {
-                            if ui.button(s.ctx_cancel_refresh).clicked() {
+                            if ui.button(tbl.ctx_cancel_refresh.as_str()).clicked() {
                                 client.send(MessageBody::CancelAddressRefresh {
                                     task_id: self.task_id.clone(),
                                 });
                             }
-                        } else if ui.button(s.ctx_refresh_address).clicked() {
+                        } else if ui.button(tbl.ctx_refresh_address.as_str()).clicked() {
                             client.send(MessageBody::BeginAddressRefresh {
                                 task_id: self.task_id.clone(),
                             });
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(s.btn_cancel).clicked() {
+                        if ui.button(com.btn_cancel.as_str()).clicked() {
                             self.open = false;
                         }
-                        if ui.button(s.btn_ok).clicked() {
+                        if ui.button(com.btn_ok.as_str()).clicked() {
                             let speed_limit = self
                                 .speed_limit_kbps
                                 .trim()

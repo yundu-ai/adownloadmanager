@@ -1,7 +1,7 @@
 use adm_ipc::{AppSettings, SiteLogin, REDACTED_SECRET};
 use eframe::egui;
 
-use crate::i18n::{tr, Language};
+use crate::i18n::tr;
 
 #[derive(Default)]
 pub struct SiteLoginsEditorState {
@@ -23,20 +23,20 @@ impl SiteLoginsEditorState {
         self.domain.clear();
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, lang: Language, draft: &mut AppSettings) {
+    pub fn show(&mut self, ui: &mut egui::Ui, lang: &str, draft: &mut AppSettings) {
         if self.protocol.is_empty() {
             self.protocol = "all".into();
         }
         let s = tr(lang);
-        let zh = lang == Language::ZhCn;
-        ui.label(s.site_logins_hint);
+        let opt = &s.options;
+        ui.label(opt.site_logins_hint.as_str());
         ui.add_space(4.0);
 
         egui::Grid::new("site_logins_add_grid")
             .num_columns(2)
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
-                ui.label(s.opt_host_pattern_hint);
+                ui.label(opt.host_pattern_hint.as_str());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.pattern)
                         .hint_text("*.example.com / ftp.mirror.org")
@@ -44,7 +44,7 @@ impl SiteLoginsEditorState {
                 );
                 ui.end_row();
 
-                ui.label(s.opt_proxy_scheme);
+                ui.label(opt.proxy_scheme.as_str());
                 egui::ComboBox::from_id_salt("site_login_proto")
                     .selected_text(self.protocol.to_ascii_uppercase())
                     .show_ui(ui, |ui| {
@@ -54,20 +54,16 @@ impl SiteLoginsEditorState {
                     });
                 ui.end_row();
 
-                ui.label(s.opt_proxy_user);
+                ui.label(opt.proxy_user.as_str());
                 ui.add(egui::TextEdit::singleline(&mut self.username).desired_width(220.0));
                 ui.end_row();
 
-                ui.label(s.opt_proxy_pass);
+                ui.label(opt.proxy_pass.as_str());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.password)
                         .password(true)
                         .hint_text(if self.editing_idx.is_some() {
-                            if zh {
-                                "(留空保持原密码)"
-                            } else {
-                                "(leave blank to keep)"
-                            }
+                            opt.site_login_keep_password_hint.as_str()
                         } else {
                             ""
                         })
@@ -75,7 +71,7 @@ impl SiteLoginsEditorState {
                 );
                 ui.end_row();
 
-                ui.label(s.site_login_ntlm_domain);
+                ui.label(opt.site_login_ntlm_domain.as_str());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.domain)
                         .hint_text("(optional)")
@@ -87,13 +83,9 @@ impl SiteLoginsEditorState {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let save_lbl = if self.editing_idx.is_some() {
-                if zh {
-                    "保存修改"
-                } else {
-                    "Update"
-                }
+                opt.site_login_btn_update.as_str()
             } else {
-                s.btn_add_rule
+                opt.btn_add_rule.as_str()
             };
             if ui.button(save_lbl).clicked()
                 && !self.pattern.trim().is_empty()
@@ -139,9 +131,7 @@ impl SiteLoginsEditorState {
                 }
                 self.clear_form();
             }
-            if self.editing_idx.is_some()
-                && ui.button(if zh { "取消" } else { "Cancel" }).clicked()
-            {
+            if self.editing_idx.is_some() && ui.button(s.common.btn_cancel.as_str()).clicked() {
                 self.clear_form();
             }
         });
@@ -165,13 +155,10 @@ impl SiteLoginsEditorState {
                             ui.label(login.protocol.to_ascii_uppercase());
                             ui.label(&login.username);
                             ui.label("••••••");
-                            if ui
-                                .small_button(if zh { "编辑" } else { "Edit" })
-                                .clicked()
-                            {
+                            if ui.small_button(opt.site_login_btn_edit.as_str()).clicked() {
                                 edit_pick = Some(idx);
                             }
-                            if ui.small_button(s.btn_remove_rule).clicked() {
+                            if ui.small_button(opt.btn_remove_rule.as_str()).clicked() {
                                 remove_idx = Some(idx);
                             }
                             ui.end_row();

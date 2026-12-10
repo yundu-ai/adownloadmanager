@@ -60,7 +60,7 @@ impl fmt::Debug for SiteLogin {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AppSettings {
-    /// UI language code: `"zh-CN"` or `"en"`.
+    /// UI language code (built-in `"zh-CN"`, `"en"`, or any external locale directory name).
     pub language: String,
     pub download_dir: String,
     pub default_max_connections: usize,

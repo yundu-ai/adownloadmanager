@@ -1,17 +1,47 @@
 {
-  "ext_name": { "message": "ADM Integration Module" },
-  "ext_desc": { "message": "High-performance download interception & HLS/DASH media capture for ADM" },
-  "ctx_download_with_adm": { "message": "Download with ADM" },
-  "ctx_download_selection": { "message": "Download selected links with ADM" },
-  "ctx_download_all_links": { "message": "Download all links on this page with ADM" },
-  "popup_title": { "message": "ADM Downloader" },
-  "btn_reconnect": { "message": "Reconnect" },
-  "sec_media": { "message": "Detected Media (HLS / DASH / MP4)" },
-  "sec_tasks": { "message": "Active Tasks" },
-  "empty_media": { "message": "No HLS/DASH/MP4 streams detected on this tab yet." },
-  "empty_tasks": { "message": "No downloads yet." },
-  "btn_download_remux": { "message": "Download & Remux" },
-  "status_ws": { "message": "WebSocket" },
-  "status_native": { "message": "Native Host" },
-  "status_disconnected": { "message": "Disconnected" }
+  "btn_download_remux": {
+    "message": "Download & Remux"
+  },
+  "btn_reconnect": {
+    "message": "Reconnect"
+  },
+  "ctx_download_all_links": {
+    "message": "Download all links on this page with ADM"
+  },
+  "ctx_download_selection": {
+    "message": "Download selected links with ADM"
+  },
+  "ctx_download_with_adm": {
+    "message": "Download with ADM"
+  },
+  "empty_media": {
+    "message": "No HLS/DASH/MP4 streams detected on this tab yet."
+  },
+  "empty_tasks": {
+    "message": "No downloads yet."
+  },
+  "ext_desc": {
+    "message": "High-performance download interception & HLS/DASH media capture for ADM"
+  },
+  "ext_name": {
+    "message": "ADM Integration Module"
+  },
+  "popup_title": {
+    "message": "ADM Downloader"
+  },
+  "sec_media": {
+    "message": "Detected Media (HLS / DASH / MP4)"
+  },
+  "sec_tasks": {
+    "message": "Active Tasks"
+  },
+  "status_disconnected": {
+    "message": "Disconnected"
+  },
+  "status_native": {
+    "message": "Native Host"
+  },
+  "status_ws": {
+    "message": "WebSocket"
+  }
 }

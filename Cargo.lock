@@ -170,6 +170,7 @@ dependencies = [
  "eframe",
  "futures-util",
  "rfd",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-tungstenite",

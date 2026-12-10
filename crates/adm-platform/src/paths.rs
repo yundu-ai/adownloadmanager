@@ -60,6 +60,11 @@ pub fn gui_lock_path() -> PathBuf {
     data_dir().join("adm-gui.lock")
 }
 
+/// Directory where user-supplied external JSON language packs reside (`<data_dir>/locales/<lang>/<module>.json`).
+pub fn locales_dir() -> PathBuf {
+    data_dir().join("locales")
+}
+
 /// Platform-appropriate executable filename (appends `.exe` on Windows).
 pub fn exe_name(stem: &str) -> String {
     if cfg!(windows) {

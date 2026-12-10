@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use url::Url;
 
-use crate::i18n::{tr, Language};
+use crate::i18n::tr;
 use crate::ipc_client::DaemonClient;
 
 const MAX_PROCESSED_HISTORY: usize = 512;
@@ -199,7 +199,7 @@ impl DropTargetState {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         enabled: bool,
         client: &DaemonClient,
     ) -> bool {
@@ -207,10 +207,11 @@ impl DropTargetState {
             return false;
         }
         let s = tr(lang);
+        let tray = &s.tray;
         let mut closed = false;
         let viewport_id = egui::ViewportId::from_hash_of("adm_drop_target_vp");
         let builder = egui::ViewportBuilder::default()
-            .with_title(s.drop_target_title)
+            .with_title(tray.drop_target_title.as_str())
             .with_inner_size([165.0, 130.0])
             .with_resizable(false)
             .with_always_on_top();
@@ -250,14 +251,14 @@ impl DropTargetState {
             egui::CentralPanel::default().show(vp_ctx, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.strong("⬇ ADM");
-                    ui.small(s.drop_target_hint);
+                    ui.small(tray.drop_target_hint.as_str());
                     ui.add_space(4.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.paste_buffer)
                             .hint_text("https://...")
                             .desired_width(140.0),
                     );
-                    if ui.small_button(s.drop_target_add).clicked() {
+                    if ui.small_button(tray.drop_target_add.as_str()).clicked() {
                         dropped_urls.extend(extract_urls_from_text(&self.paste_buffer));
                         self.paste_buffer.clear();
                     }

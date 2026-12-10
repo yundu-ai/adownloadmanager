@@ -7,6 +7,7 @@ mod clipboard_drop;
 mod diagnostics_tab;
 mod dialogs;
 mod fonts;
+mod general_tab;
 mod grabber;
 mod i18n;
 mod ipc_client;
@@ -40,7 +41,7 @@ use bottom_panel::show_bottom_panel;
 use clipboard_drop::{ClipboardMonitorState, DropTargetState};
 use dialogs::AddDialogsState;
 use grabber::GrabberWizardState;
-use i18n::{tr, Language};
+use i18n::{resolve_code, tr, DEFAULT_LOCALE_CODE};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
 use offer_dialog::OfferDialogsState;
 use options::OptionsDialogState;
@@ -61,7 +62,8 @@ struct AdmGuiApp {
     main_window_hidden: bool,
     allow_exit: bool,
     filter: SidebarFilter,
-    lang: Language,
+    lang: String,
+    applied_window_title_key: (String, u64),
     settings: AppSettings,
     seen_settings_version: u64,
     seen_focus_counter: u64,
@@ -83,12 +85,12 @@ struct AdmGuiApp {
 impl AdmGuiApp {
     fn new(rt: Arc<Runtime>, gui_lock: SingleInstanceLock, client: DaemonClient) -> Self {
         let initial = AppSettings::default();
-        let lang = Language::from_code(&initial.language);
+        let lang = resolve_code(&initial.language);
         let default_conns = initial.default_max_connections;
         let initial_limit_kbps = initial.global_speed_limit_kbps;
         let options_dlg =
             OptionsDialogState::from_settings(initial.clone(), DEFAULT_MAIN_QUEUE_MAX_CONCURRENT);
-        let tray = TrayHandle::try_create(lang);
+        let tray = TrayHandle::try_create(&lang);
 
         Self {
             _rt: rt,
@@ -98,6 +100,7 @@ impl AdmGuiApp {
             main_window_hidden: false,
             allow_exit: false,
             filter: SidebarFilter::All,
+            applied_window_title_key: (lang.clone(), i18n::revision()),
             lang,
             settings: initial,
             seen_settings_version: 0,
@@ -119,12 +122,12 @@ impl AdmGuiApp {
     }
 
     fn apply_new_settings(&mut self, next: AppSettings) {
-        self.lang = Language::from_code(&next.language);
+        self.lang = resolve_code(&next.language);
         self.add_dialogs.new_connections = next.default_max_connections;
         self.speed_limiter_ui.sync_from_settings(&next);
         self.settings = next.clone();
         self.transient_status = Some((
-            tr(self.lang).opt_saved_msg.to_string(),
+            tr(&self.lang).options.saved_msg.clone(),
             Instant::now() + Duration::from_secs(4),
         ));
         self.client.send(MessageBody::UpdateSettings { settings: next });
@@ -211,7 +214,7 @@ impl eframe::App for AdmGuiApp {
         if snap.settings_version != self.seen_settings_version {
             self.seen_settings_version = snap.settings_version;
             self.settings = snap.settings.clone();
-            self.lang = Language::from_code(&self.settings.language);
+            self.lang = resolve_code(&self.settings.language);
             self.add_dialogs.new_connections = self.settings.default_max_connections;
             self.speed_limiter_ui.sync_from_settings(&self.settings);
         }
@@ -243,8 +246,18 @@ impl eframe::App for AdmGuiApp {
         let is_connected = snap.connected;
         let total_speed: u64 = tasks_all.iter().map(|t| t.speed_bps).sum();
 
+        let i18n_rev = i18n::revision();
+        if self.applied_window_title_key.0 != self.lang || self.applied_window_title_key.1 != i18n_rev
+        {
+            self.lang = resolve_code(&self.lang);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                tr(&self.lang).common.app_title.clone(),
+            ));
+            self.applied_window_title_key = (self.lang.clone(), i18n_rev);
+        }
+
         if let Some(tray) = self.tray.as_mut() {
-            tray.update_status(self.lang, total_speed, self.settings.speed_limiter_enabled);
+            tray.update_status(&self.lang, total_speed, self.settings.speed_limiter_enabled);
         }
 
         let main_queue_max = queues_all
@@ -263,7 +276,7 @@ impl eframe::App for AdmGuiApp {
         let sel_ids = self.table.selected_list();
         let tb = show_toolbar(
             ctx,
-            self.lang,
+            &self.lang,
             &sel_ids,
             total_speed,
             &mut self.settings,
@@ -297,7 +310,7 @@ impl eframe::App for AdmGuiApp {
         }
         if let Some(next_lang) = tb.switched_language {
             let mut next = self.settings.clone();
-            next.language = next_lang.code().to_string();
+            next.language = next_lang;
             self.apply_new_settings(next);
         }
 
@@ -309,7 +322,7 @@ impl eframe::App for AdmGuiApp {
             .and_then(|id| tasks_all.iter().find(|t| t.task_id == id));
         show_bottom_panel(
             ctx,
-            self.lang,
+            &self.lang,
             selected,
             &status_line,
             &proxy_text,
@@ -321,7 +334,7 @@ impl eframe::App for AdmGuiApp {
         // Left category & queue sidebar
         if show_sidebar(
             ctx,
-            self.lang,
+            &self.lang,
             &tasks_all,
             &categories_all,
             &queues_all,
@@ -336,7 +349,7 @@ impl eframe::App for AdmGuiApp {
             if let Some(action) = self.table.show(
                 ui,
                 ctx,
-                self.lang,
+                &self.lang,
                 &tasks_all,
                 &categories_all,
                 &queues_all,
@@ -351,10 +364,12 @@ impl eframe::App for AdmGuiApp {
         });
 
         self.clipboard_monitor.poll(&self.settings, &self.client);
-        if self
-            .drop_target
-            .show(ctx, self.lang, self.settings.drop_target_enabled, &self.client)
-        {
+        if self.drop_target.show(
+            ctx,
+            &self.lang,
+            self.settings.drop_target_enabled,
+            &self.client,
+        ) {
             let mut next = self.settings.clone();
             next.drop_target_enabled = false;
             self.apply_new_settings(next);
@@ -363,13 +378,13 @@ impl eframe::App for AdmGuiApp {
         self.progress_windows
             .sync_auto_open(&tasks_all, self.settings.auto_open_progress_window);
         self.progress_windows
-            .show(ctx, self.lang, &tasks_all, &self.client);
+            .show(ctx, &self.lang, &tasks_all, &self.client);
         self.batch_dialog
             .sync_export(snap.exported_version, snap.exported_tasks.as_ref());
         let selected_for_export = self.table.selected_list();
         self.batch_dialog.show(
             ctx,
-            self.lang,
+            &self.lang,
             &categories_all,
             &queues_all,
             &selected_for_export,
@@ -379,15 +394,15 @@ impl eframe::App for AdmGuiApp {
             .sync_updates(snap.grabber_version, &grabber_projects);
         self.grabber_wizard.show(
             ctx,
-            self.lang,
+            &self.lang,
             &grabber_projects,
             &queues_all,
             &self.settings.download_dir,
             &self.client,
         );
         self.queue_scheduler_ui
-            .show(ctx, self.lang, &queues_all, &tasks_all, &self.client);
-        show_power_countdown_modal(ctx, self.lang, snap.power_countdown.as_ref(), &self.client);
+            .show(ctx, &self.lang, &queues_all, &tasks_all, &self.client);
+        show_power_countdown_modal(ctx, &self.lang, snap.power_countdown.as_ref(), &self.client);
         self.add_dialogs.sync_probe(
             snap.media_probe_version,
             snap.media_probe.as_ref(),
@@ -395,15 +410,15 @@ impl eframe::App for AdmGuiApp {
         );
         self.add_dialogs.show(
             ctx,
-            self.lang,
+            &self.lang,
             self.settings.media_auto_best_quality,
             &self.client,
         );
         self.props_dialog
-            .show(ctx, self.lang, &tasks_all, &self.client);
+            .show(ctx, &self.lang, &tasks_all, &self.client);
         self.offer_dialogs.show(
             ctx,
-            self.lang,
+            &self.lang,
             &pending_offers,
             &categories_all,
             &queues_all,
@@ -412,7 +427,7 @@ impl eframe::App for AdmGuiApp {
         );
         if let Some((updated, next_max_concurrent)) = self.options_dlg.show(
             ctx,
-            self.lang,
+            &self.lang,
             &categories_all,
             is_connected,
             diagnostics_report.as_ref(),
@@ -458,7 +473,7 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(tr(Language::ZhCn).app_title)
+            .with_title(tr(DEFAULT_LOCALE_CODE).common.app_title.clone())
             .with_inner_size([1180.0, 700.0]),
         ..Default::default()
     };

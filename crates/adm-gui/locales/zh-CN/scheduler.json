@@ -1,0 +1,12 @@
+{
+  "title": "多队列与定时计划调度器",
+  "new_queue_hint": "新队列名称...",
+  "btn_create": "新建队列",
+  "queue_name": "队列名称:",
+  "start_at": "定时开始:",
+  "stop_at": "定时停止:",
+  "weekly_repeat": "按周循环:",
+  "btn_save": "保存队列配置",
+  "order_heading": "队内任务执行顺序:",
+  "power_countdown_title": "电源动作倒计时"
+}

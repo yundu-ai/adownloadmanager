@@ -2,7 +2,7 @@ use adm_ipc::{MediaProbeResultDto, MediaSelectionDto, MessageBody, RemuxBackendP
 use eframe::egui;
 use std::collections::HashMap;
 
-use crate::i18n::{tr, Language};
+use crate::i18n::tr;
 use crate::ipc_client::DaemonClient;
 use crate::widgets::{format_bytes, infer_name};
 
@@ -87,44 +87,46 @@ impl AddDialogsState {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         media_auto_best: bool,
         client: &DaemonClient,
     ) {
         let s = tr(lang);
+        let dlg = &s.dialogs;
+        let com = &s.common;
 
         if self.show_add_url {
             let mut open = true;
-            egui::Window::new(s.dlg_add_url_title)
+            egui::Window::new(dlg.add_url_title.as_str())
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    ui.label(s.field_url);
+                    ui.label(dlg.field_url.as_str());
                     ui.add(egui::TextEdit::singleline(&mut self.new_url).desired_width(430.0));
-                    ui.label(s.field_filename_opt);
+                    ui.label(dlg.field_filename_opt.as_str());
                     ui.add(egui::TextEdit::singleline(&mut self.new_filename).desired_width(430.0));
-                    ui.label(s.field_referer_opt);
+                    ui.label(dlg.field_referer_opt.as_str());
                     ui.add(egui::TextEdit::singleline(&mut self.new_referer).desired_width(430.0));
                     ui.horizontal(|ui| {
-                        ui.label(s.field_max_conns);
+                        ui.label(dlg.field_max_conns.as_str());
                         ui.add(egui::Slider::new(&mut self.new_connections, 1..=32));
                     });
                     ui.horizontal(|ui| {
-                        ui.label(s.field_speed_limit);
+                        ui.label(dlg.field_speed_limit.as_str());
                         ui.add(
                             egui::TextEdit::singleline(&mut self.new_limit_kbps)
                                 .desired_width(80.0),
                         );
                     });
-                    ui.label(s.props_expected_checksum);
+                    ui.label(dlg.props_expected_checksum.as_str());
                     ui.add(
                         egui::TextEdit::singleline(&mut self.new_expected_checksum)
                             .desired_width(430.0),
                     );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button(s.btn_start_download).clicked()
+                        if ui.button(dlg.btn_start_download.as_str()).clicked()
                             && !self.new_url.trim().is_empty()
                         {
                             let url = self.new_url.trim().to_string();
@@ -166,7 +168,7 @@ impl AddDialogsState {
                             self.new_expected_checksum.clear();
                             self.show_add_url = false;
                         }
-                        if ui.button(s.btn_cancel).clicked() {
+                        if ui.button(com.btn_cancel.as_str()).clicked() {
                             self.show_add_url = false;
                         }
                     });
@@ -178,19 +180,19 @@ impl AddDialogsState {
 
         if self.show_add_media {
             let mut open = true;
-            egui::Window::new(s.dlg_add_media_title)
+            egui::Window::new(dlg.add_media_title.as_str())
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    ui.label(s.field_manifest_url);
+                    ui.label(dlg.field_manifest_url.as_str());
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.new_media_url)
                                 .desired_width(340.0),
                         );
                         if !media_auto_best
-                            && ui.button(s.btn_probe_media).clicked()
+                            && ui.button(dlg.btn_probe_media.as_str()).clicked()
                             && !self.new_media_url.trim().is_empty()
                         {
                             let mut headers = HashMap::new();
@@ -208,12 +210,12 @@ impl AddDialogsState {
                             });
                         }
                     });
-                    ui.label(s.field_output_mp4);
+                    ui.label(dlg.field_output_mp4.as_str());
                     ui.add(
                         egui::TextEdit::singleline(&mut self.new_media_filename)
                             .desired_width(480.0),
                     );
-                    ui.label(s.field_referer_opt);
+                    ui.label(dlg.field_referer_opt.as_str());
                     ui.add(
                         egui::TextEdit::singleline(&mut self.new_media_referer)
                             .desired_width(480.0),
@@ -229,18 +231,21 @@ impl AddDialogsState {
                         ui.separator();
                         if res.is_drm_protected {
                             drm_blocked = true;
-                            let msg = res.drm_message.as_deref().unwrap_or(s.media_drm_blocked);
+                            let msg = res
+                                .drm_message
+                                .as_deref()
+                                .unwrap_or(dlg.media_drm_blocked.as_str());
                             ui.colored_label(egui::Color32::from_rgb(248, 113, 113), msg);
                         } else if !media_auto_best {
-                            ui.checkbox(&mut self.audio_only, s.media_audio_only);
+                            ui.checkbox(&mut self.audio_only, dlg.media_audio_only.as_str());
                             if !self.audio_only && !res.video_variants.is_empty() {
                                 ui.horizontal(|ui| {
-                                    ui.label(s.media_video_track);
+                                    ui.label(dlg.media_video_track.as_str());
                                     let sel_label = res
                                         .video_variants
                                         .iter()
                                         .find(|v| v.id == self.selected_video_id)
-                                        .map(|v| format_variant_entry(v))
+                                        .map(format_variant_entry)
                                         .unwrap_or_else(|| self.selected_video_id.clone());
                                     egui::ComboBox::from_id_salt("media_video_combo")
                                         .width(340.0)
@@ -258,13 +263,13 @@ impl AddDialogsState {
                             }
                             if !res.audio_tracks.is_empty() {
                                 ui.horizontal(|ui| {
-                                    ui.label(s.media_audio_track);
+                                    ui.label(dlg.media_audio_track.as_str());
                                     let sel_label = res
                                         .audio_tracks
                                         .iter()
                                         .find(|a| a.id == self.selected_audio_id)
                                         .map(|a| a.label.clone())
-                                        .unwrap_or_else(|| s.media_none.into());
+                                        .unwrap_or_else(|| dlg.media_none.clone());
                                     egui::ComboBox::from_id_salt("media_audio_combo")
                                         .width(340.0)
                                         .selected_text(sel_label)
@@ -281,13 +286,13 @@ impl AddDialogsState {
                             }
                             if !res.subtitle_tracks.is_empty() {
                                 ui.horizontal(|ui| {
-                                    ui.label(s.media_subtitle_track);
+                                    ui.label(dlg.media_subtitle_track.as_str());
                                     let sel_label = res
                                         .subtitle_tracks
                                         .iter()
                                         .find(|st| st.id == self.selected_subtitle_id)
                                         .map(|st| st.label.clone())
-                                        .unwrap_or_else(|| s.media_none.into());
+                                        .unwrap_or_else(|| dlg.media_none.clone());
                                     egui::ComboBox::from_id_salt("media_sub_combo")
                                         .width(340.0)
                                         .selected_text(sel_label)
@@ -295,7 +300,7 @@ impl AddDialogsState {
                                             ui.selectable_value(
                                                 &mut self.selected_subtitle_id,
                                                 String::new(),
-                                                s.media_none,
+                                                dlg.media_none.as_str(),
                                             );
                                             for st in &res.subtitle_tracks {
                                                 ui.selectable_value(
@@ -312,28 +317,31 @@ impl AddDialogsState {
 
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.label(s.field_remux_backend);
+                        ui.label(dlg.field_remux_backend.as_str());
                         ui.selectable_value(
                             &mut self.new_media_backend,
                             RemuxBackendPreference::Auto,
-                            s.backend_auto,
+                            dlg.backend_auto.as_str(),
                         );
                         ui.selectable_value(
                             &mut self.new_media_backend,
                             RemuxBackendPreference::Native,
-                            s.backend_native,
+                            dlg.backend_native.as_str(),
                         );
                         ui.selectable_value(
                             &mut self.new_media_backend,
                             RemuxBackendPreference::Ffmpeg,
-                            s.backend_ffmpeg,
+                            dlg.backend_ffmpeg.as_str(),
                         );
                     });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         let can_start = !drm_blocked && !self.new_media_url.trim().is_empty();
                         if ui
-                            .add_enabled(can_start, egui::Button::new(s.btn_start_media))
+                            .add_enabled(
+                                can_start,
+                                egui::Button::new(dlg.btn_start_media.as_str()),
+                            )
                             .clicked()
                         {
                             let url = self.new_media_url.trim().to_string();
@@ -371,7 +379,7 @@ impl AddDialogsState {
                             self.probe_result = None;
                             self.show_add_media = false;
                         }
-                        if ui.button(s.btn_cancel).clicked() {
+                        if ui.button(com.btn_cancel.as_str()).clicked() {
                             self.show_add_media = false;
                         }
                     });

@@ -13,7 +13,7 @@ pub use os::{
 };
 pub use paths::{
     daemon_lock_path, data_dir, default_download_dir, exe_name, gui_lock_path, ipc_token_path,
-    local_socket_endpoint,
+    local_socket_endpoint, locales_dir,
 };
 pub use process::{spawn_sibling_daemon, spawn_sibling_gui};
 pub use system::{

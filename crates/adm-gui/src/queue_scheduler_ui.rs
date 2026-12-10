@@ -3,7 +3,7 @@ use adm_ipc::{
 };
 use eframe::egui;
 
-use crate::i18n::{tr, Language};
+use crate::i18n::tr;
 use crate::ipc_client::{DaemonClient, PowerCountdownSnapshot};
 
 pub struct QueueSchedulerUiState {
@@ -56,7 +56,7 @@ impl QueueSchedulerUiState {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         queues: &[QueueDto],
         tasks: &[TaskStatusDto],
         client: &DaemonClient,
@@ -71,19 +71,21 @@ impl QueueSchedulerUiState {
         }
 
         let s = tr(lang);
+        let sch = &s.scheduler;
+        let sb = &s.sidebar;
+        let com = &s.common;
         let mut keep_open = true;
 
-        egui::Window::new(s.sched_title)
+        egui::Window::new(sch.title.as_str())
             .open(&mut keep_open)
             .collapsible(false)
             .resizable(true)
             .default_width(660.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    // Left queue selector + create
                     ui.vertical(|ui| {
                         ui.set_width(185.0);
-                        ui.strong(s.queues_heading);
+                        ui.strong(sb.queues_heading.as_str());
                         egui::ScrollArea::vertical()
                             .id_salt("sched_q_list")
                             .max_height(210.0)
@@ -91,7 +93,7 @@ impl QueueSchedulerUiState {
                                 for q in queues {
                                     let sel = self.selected_queue_id == q.queue_id;
                                     let label = if q.queue_id == MAIN_QUEUE_ID {
-                                        s.main_queue_name
+                                        sb.main_queue_name.as_str()
                                     } else {
                                         q.name.as_str()
                                     };
@@ -103,11 +105,11 @@ impl QueueSchedulerUiState {
                         ui.add_space(6.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.new_queue_name)
-                                .hint_text(s.sched_new_queue_hint)
+                                .hint_text(sch.new_queue_hint.as_str())
                                 .desired_width(175.0),
                         );
                         ui.horizontal(|ui| {
-                            if ui.small_button(s.sched_btn_create).clicked()
+                            if ui.small_button(sch.btn_create.as_str()).clicked()
                                 && !self.new_queue_name.trim().is_empty()
                             {
                                 client.send(MessageBody::CreateQueue {
@@ -118,7 +120,10 @@ impl QueueSchedulerUiState {
                             }
                             let can_del = self.selected_queue_id != MAIN_QUEUE_ID;
                             if ui
-                                .add_enabled(can_del, egui::Button::new(s.btn_delete).small())
+                                .add_enabled(
+                                    can_del,
+                                    egui::Button::new(com.btn_delete.as_str()).small(),
+                                )
                                 .clicked()
                             {
                                 client.send(MessageBody::DeleteQueue {
@@ -132,29 +137,36 @@ impl QueueSchedulerUiState {
 
                     ui.separator();
 
-                    // Right queue configuration + schedule + task ordering
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(s.sched_queue_name);
+                            ui.label(sch.queue_name.as_str());
                             ui.add_enabled(
                                 self.selected_queue_id != MAIN_QUEUE_ID,
                                 egui::TextEdit::singleline(&mut self.edit_name)
                                     .desired_width(180.0),
                             );
-                            ui.label(s.opt_max_concurrent);
-                            ui.add(egui::DragValue::new(&mut self.edit_max_concurrent).range(1..=16));
+                            ui.label(s.options.max_concurrent.as_str());
+                            ui.add(
+                                egui::DragValue::new(&mut self.edit_max_concurrent).range(1..=16),
+                            );
                         });
                         ui.add_space(6.0);
 
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut self.edit_schedule.start_enabled, s.sched_start_at);
+                            ui.checkbox(
+                                &mut self.edit_schedule.start_enabled,
+                                sch.start_at.as_str(),
+                            );
                             ui.add_enabled(
                                 self.edit_schedule.start_enabled,
                                 egui::TextEdit::singleline(&mut self.edit_schedule.start_time)
                                     .hint_text("23:00")
                                     .desired_width(64.0),
                             );
-                            ui.checkbox(&mut self.edit_schedule.stop_enabled, s.sched_stop_at);
+                            ui.checkbox(
+                                &mut self.edit_schedule.stop_enabled,
+                                sch.stop_at.as_str(),
+                            );
                             ui.add_enabled(
                                 self.edit_schedule.stop_enabled,
                                 egui::TextEdit::singleline(&mut self.edit_schedule.stop_time)
@@ -164,7 +176,10 @@ impl QueueSchedulerUiState {
                         });
 
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut self.edit_schedule.recurring, s.sched_weekly_repeat);
+                            ui.checkbox(
+                                &mut self.edit_schedule.recurring,
+                                sch.weekly_repeat.as_str(),
+                            );
                             for (bit, label) in [
                                 (0u8, "Mo"),
                                 (1, "Tu"),
@@ -187,31 +202,31 @@ impl QueueSchedulerUiState {
 
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.label(s.prog_on_complete_label);
+                            ui.label(s.progress.on_complete_label.as_str());
                             ui.radio_value(
                                 &mut self.edit_action,
                                 QueueCompletionAction::None,
-                                s.prog_action_none,
+                                s.progress.action_none.as_str(),
                             );
                             ui.radio_value(
                                 &mut self.edit_action,
                                 QueueCompletionAction::ExitApp,
-                                s.power_exit,
+                                com.power_exit.as_str(),
                             );
                             ui.radio_value(
                                 &mut self.edit_action,
                                 QueueCompletionAction::Sleep,
-                                s.power_sleep,
+                                com.power_sleep.as_str(),
                             );
                             ui.radio_value(
                                 &mut self.edit_action,
                                 QueueCompletionAction::Shutdown,
-                                s.power_shutdown,
+                                com.power_shutdown.as_str(),
                             );
                         });
 
                         ui.add_space(6.0);
-                        if ui.button(s.sched_btn_save).clicked() {
+                        if ui.button(sch.btn_save.as_str()).clicked() {
                             client.send(MessageBody::ConfigureQueue {
                                 queue_id: self.selected_queue_id.clone(),
                                 name: (self.selected_queue_id != MAIN_QUEUE_ID)
@@ -224,7 +239,7 @@ impl QueueSchedulerUiState {
 
                         ui.add_space(6.0);
                         ui.separator();
-                        ui.strong(s.sched_order_heading);
+                        ui.strong(sch.order_heading.as_str());
 
                         let mut q_tasks: Vec<&TaskStatusDto> = tasks
                             .iter()
@@ -239,13 +254,17 @@ impl QueueSchedulerUiState {
                             .max_height(130.0)
                             .show(ui, |ui| {
                                 for (idx, t) in q_tasks.iter().enumerate() {
-                                    let row_id = egui::Id::new(("sched_dnd", &self.selected_queue_id, idx));
+                                    let row_id =
+                                        egui::Id::new(("sched_dnd", &self.selected_queue_id, idx));
                                     let row_resp = ui
                                         .horizontal(|ui| {
                                             ui.dnd_drag_source(row_id, idx, |ui| {
                                                 ui.small("☰");
                                             });
-                                            if ui.add_enabled(idx > 0, egui::Button::new("▲").small()).clicked() {
+                                            if ui
+                                                .add_enabled(idx > 0, egui::Button::new("▲").small())
+                                                .clicked()
+                                            {
                                                 let mut next = ids.clone();
                                                 next.swap(idx, idx - 1);
                                                 client.send(MessageBody::ReorderQueueTasks {
@@ -254,7 +273,10 @@ impl QueueSchedulerUiState {
                                                 });
                                             }
                                             if ui
-                                                .add_enabled(idx + 1 < ids.len(), egui::Button::new("▼").small())
+                                                .add_enabled(
+                                                    idx + 1 < ids.len(),
+                                                    egui::Button::new("▼").small(),
+                                                )
                                                 .clicked()
                                             {
                                                 let mut next = ids.clone();
@@ -295,7 +317,7 @@ impl QueueSchedulerUiState {
 
 pub fn show_power_countdown_modal(
     ctx: &egui::Context,
-    lang: Language,
+    lang: &str,
     countdown: Option<&PowerCountdownSnapshot>,
     client: &DaemonClient,
 ) {
@@ -304,26 +326,23 @@ pub fn show_power_countdown_modal(
     };
     let s = tr(lang);
     let act_label = match cd.action {
-        QueueCompletionAction::ExitApp => s.power_exit,
-        QueueCompletionAction::Sleep => s.power_sleep,
-        QueueCompletionAction::Shutdown => s.power_shutdown,
+        QueueCompletionAction::ExitApp => s.common.power_exit.as_str(),
+        QueueCompletionAction::Sleep => s.common.power_sleep.as_str(),
+        QueueCompletionAction::Shutdown => s.common.power_shutdown.as_str(),
         QueueCompletionAction::None => return,
     };
 
-    egui::Window::new(s.power_countdown_title)
+    egui::Window::new(s.scheduler.power_countdown_title.as_str())
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
             ui.colored_label(
                 egui::Color32::from_rgb(250, 204, 21),
-                format!(
-                    "{} [{}] ({}s)",
-                    act_label, cd.source, cd.remaining_secs
-                ),
+                format!("{} [{}] ({}s)", act_label, cd.source, cd.remaining_secs),
             );
             ui.add_space(8.0);
-            if ui.button(s.btn_cancel).clicked() {
+            if ui.button(s.common.btn_cancel.as_str()).clicked() {
                 client.send(MessageBody::CancelPowerAction {
                     countdown_id: cd.countdown_id.clone(),
                 });

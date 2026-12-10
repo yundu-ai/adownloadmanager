@@ -2,7 +2,7 @@ use tracing::warn;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::i18n::{tr, Language};
+use crate::i18n::{revision, tr};
 use crate::widgets::format_bytes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,13 @@ pub enum TrayAction {
 pub struct TrayHandle {
     tray: TrayIcon,
     speed_item: MenuItem,
+    toggle_window_item: MenuItem,
+    new_task_item: MenuItem,
     limiter_item: MenuItem,
+    clipboard_item: MenuItem,
+    drop_target_item: MenuItem,
+    pause_all_item: MenuItem,
+    exit_item: MenuItem,
     id_toggle_window: MenuId,
     id_new_task: MenuId,
     id_toggle_limiter: MenuId,
@@ -29,37 +35,38 @@ pub struct TrayHandle {
     id_exit: MenuId,
     last_speed_label: String,
     last_limiter_enabled: bool,
+    last_lang_key: (String, u64),
 }
 
 impl TrayHandle {
-    pub fn try_create(lang: Language) -> Option<Self> {
+    pub fn try_create(lang: &str) -> Option<Self> {
         let s = tr(lang);
         let menu = Menu::new();
-        let speed_item = MenuItem::new(format!("{}: 0 B/s", s.total_speed), false, None);
-        let toggle_window = MenuItem::new(s.tray_toggle_window, true, None);
-        let new_task = MenuItem::new(s.btn_new_task, true, None);
-        let limiter_item = MenuItem::new(s.tray_toggle_limiter, true, None);
-        let clipboard_item = MenuItem::new(s.tray_toggle_clipboard, true, None);
-        let drop_target_item = MenuItem::new(s.tray_toggle_drop_target, true, None);
-        let pause_all = MenuItem::new(s.btn_stop_all, true, None);
-        let exit_item = MenuItem::new(s.tray_exit, true, None);
+        let speed_item = MenuItem::new(format!("{}: 0 B/s", s.toolbar.total_speed), false, None);
+        let toggle_window_item = MenuItem::new(s.tray.toggle_window.as_str(), true, None);
+        let new_task_item = MenuItem::new(s.toolbar.btn_new_task.as_str(), true, None);
+        let limiter_item = MenuItem::new(s.tray.toggle_limiter.as_str(), true, None);
+        let clipboard_item = MenuItem::new(s.tray.toggle_clipboard.as_str(), true, None);
+        let drop_target_item = MenuItem::new(s.tray.toggle_drop_target.as_str(), true, None);
+        let pause_all_item = MenuItem::new(s.toolbar.btn_stop_all.as_str(), true, None);
+        let exit_item = MenuItem::new(s.tray.exit.as_str(), true, None);
 
-        let id_toggle_window = toggle_window.id().clone();
-        let id_new_task = new_task.id().clone();
+        let id_toggle_window = toggle_window_item.id().clone();
+        let id_new_task = new_task_item.id().clone();
         let id_toggle_limiter = limiter_item.id().clone();
         let id_toggle_clipboard = clipboard_item.id().clone();
         let id_toggle_drop_target = drop_target_item.id().clone();
-        let id_pause_all = pause_all.id().clone();
+        let id_pause_all = pause_all_item.id().clone();
         let id_exit = exit_item.id().clone();
 
         let _ = menu.append(&speed_item);
         let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&toggle_window);
-        let _ = menu.append(&new_task);
+        let _ = menu.append(&toggle_window_item);
+        let _ = menu.append(&new_task_item);
         let _ = menu.append(&limiter_item);
         let _ = menu.append(&clipboard_item);
         let _ = menu.append(&drop_target_item);
-        let _ = menu.append(&pause_all);
+        let _ = menu.append(&pause_all_item);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&exit_item);
 
@@ -80,7 +87,13 @@ impl TrayHandle {
         Some(Self {
             tray,
             speed_item,
+            toggle_window_item,
+            new_task_item,
             limiter_item,
+            clipboard_item,
+            drop_target_item,
+            pause_all_item,
+            exit_item,
             id_toggle_window,
             id_new_task,
             id_toggle_limiter,
@@ -90,22 +103,39 @@ impl TrayHandle {
             id_exit,
             last_speed_label: String::new(),
             last_limiter_enabled: false,
+            last_lang_key: (lang.to_string(), revision()),
         })
     }
 
-    pub fn update_status(&mut self, lang: Language, total_speed_bps: u64, limiter_enabled: bool) {
+    pub fn update_status(&mut self, lang: &str, total_speed_bps: u64, limiter_enabled: bool) {
         let s = tr(lang);
-        let speed_label = format!("{}: {}/s", s.total_speed, format_bytes(total_speed_bps));
+        let cur_rev = revision();
+        let lang_changed = self.last_lang_key.0 != lang || self.last_lang_key.1 != cur_rev;
+        if lang_changed {
+            self.toggle_window_item.set_text(s.tray.toggle_window.as_str());
+            self.new_task_item.set_text(s.toolbar.btn_new_task.as_str());
+            self.clipboard_item.set_text(s.tray.toggle_clipboard.as_str());
+            self.drop_target_item.set_text(s.tray.toggle_drop_target.as_str());
+            self.pause_all_item.set_text(s.toolbar.btn_stop_all.as_str());
+            self.exit_item.set_text(s.tray.exit.as_str());
+            self.last_lang_key = (lang.to_string(), cur_rev);
+        }
+
+        let speed_label = format!(
+            "{}: {}/s",
+            s.toolbar.total_speed,
+            format_bytes(total_speed_bps)
+        );
         if speed_label != self.last_speed_label {
             self.speed_item.set_text(&speed_label);
             let _ = self.tray.set_tooltip(Some(format!("ADM — {speed_label}")));
             self.last_speed_label = speed_label;
         }
-        if limiter_enabled != self.last_limiter_enabled {
+        if limiter_enabled != self.last_limiter_enabled || lang_changed {
             let label = if limiter_enabled {
-                s.btn_limiter_on
+                s.toolbar.btn_limiter_on.as_str()
             } else {
-                s.btn_limiter_off
+                s.toolbar.btn_limiter_off.as_str()
             };
             self.limiter_item.set_text(label);
             self.last_limiter_enabled = limiter_enabled;

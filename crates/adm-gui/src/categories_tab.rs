@@ -1,7 +1,7 @@
 use adm_ipc::{CategoryRule, MessageBody};
 use eframe::egui;
 
-use crate::i18n::{tr, translate_category, Language};
+use crate::i18n::{tr, translate_category};
 use crate::ipc_client::DaemonClient;
 use crate::picker::pick_folder;
 
@@ -37,11 +37,12 @@ impl CategoriesEditorState {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         categories: &[CategoryRule],
         client: &DaemonClient,
     ) {
         let s = tr(lang);
+        let opt = &s.options;
 
         if self.selected_id.is_none() && self.edit_name.is_empty() {
             if let Some(first) = categories.first() {
@@ -50,7 +51,6 @@ impl CategoriesEditorState {
         }
 
         ui.horizontal(|ui| {
-            // Left list of categories
             ui.vertical(|ui| {
                 ui.set_width(165.0);
                 egui::ScrollArea::vertical()
@@ -66,7 +66,7 @@ impl CategoriesEditorState {
                         }
                     });
                 ui.add_space(6.0);
-                if ui.button(format!("+ {}", s.btn_add_category)).clicked() {
+                if ui.button(format!("+ {}", opt.btn_add_category)).clicked() {
                     let next_order = categories
                         .iter()
                         .map(|c| c.sort_order)
@@ -80,20 +80,19 @@ impl CategoriesEditorState {
 
             ui.separator();
 
-            // Right edit form
             ui.vertical(|ui| {
-                ui.label(s.cat_field_name);
+                ui.label(opt.cat_field_name.as_str());
                 ui.add(egui::TextEdit::singleline(&mut self.edit_name).desired_width(320.0));
                 ui.add_space(4.0);
 
-                ui.label(s.cat_field_exts);
+                ui.label(opt.cat_field_exts.as_str());
                 ui.add(egui::TextEdit::singleline(&mut self.edit_exts).desired_width(320.0));
                 ui.add_space(4.0);
 
-                ui.label(s.cat_field_save_dir);
+                ui.label(opt.cat_field_save_dir.as_str());
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.edit_save_dir).desired_width(245.0));
-                    if ui.button(s.btn_browse).clicked() {
+                    if ui.button(s.common.btn_browse.as_str()).clicked() {
                         if let Some(picked) = pick_folder(&self.edit_save_dir) {
                             self.edit_save_dir = picked;
                         }
@@ -105,7 +104,7 @@ impl CategoriesEditorState {
                 ui.horizontal(|ui| {
                     let can_save = !self.edit_name.trim().is_empty();
                     if ui
-                        .add_enabled(can_save, egui::Button::new(s.btn_save_category))
+                        .add_enabled(can_save, egui::Button::new(opt.btn_save_category.as_str()))
                         .clicked()
                     {
                         let exts = self
@@ -132,7 +131,10 @@ impl CategoriesEditorState {
 
                     let can_delete = !self.edit_id.is_empty() && !is_builtin_general;
                     if ui
-                        .add_enabled(can_delete, egui::Button::new(s.btn_delete_category))
+                        .add_enabled(
+                            can_delete,
+                            egui::Button::new(opt.btn_delete_category.as_str()),
+                        )
                         .clicked()
                     {
                         let id = self.edit_id.clone();
@@ -147,7 +149,7 @@ impl CategoriesEditorState {
 
                 if is_builtin_general {
                     ui.add_space(4.0);
-                    ui.small(s.cat_builtin_hint);
+                    ui.small(opt.cat_builtin_hint.as_str());
                 }
             });
         });

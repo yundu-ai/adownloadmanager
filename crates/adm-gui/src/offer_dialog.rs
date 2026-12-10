@@ -6,7 +6,7 @@ use eframe::egui;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use crate::i18n::{tr, translate_category, Language};
+use crate::i18n::{tr, translate_category};
 use crate::ipc_client::DaemonClient;
 use crate::picker::pick_folder;
 use crate::widgets::format_bytes;
@@ -27,10 +27,11 @@ pub struct OfferDialogsState {
 }
 
 impl OfferDialogsState {
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         pending_offers: &[DownloadOfferDto],
         categories: &[CategoryRule],
         queues: &[QueueDto],
@@ -45,6 +46,8 @@ impl OfferDialogsState {
             .retain(|id, _| active_ids.contains(id.as_str()));
 
         let s = tr(lang);
+        let dlg = &s.dialogs;
+        let com = &s.common;
 
         for offer in pending_offers {
             let draft = self
@@ -66,7 +69,7 @@ impl OfferDialogsState {
 
             let viewport_id = egui::ViewportId::from_hash_of(("adm_offer", &offer.offer_id));
             let builder = egui::ViewportBuilder::default()
-                .with_title(format!("{} — {}", s.offer_dialog_title, offer.filename))
+                .with_title(format!("{} — {}", dlg.offer_title, offer.filename))
                 .with_inner_size([560.0, 360.0])
                 .with_min_inner_size([460.0, 320.0])
                 .with_always_on_top();
@@ -79,44 +82,44 @@ impl OfferDialogsState {
                 }
 
                 egui::CentralPanel::default().show(vp_ctx, |ui| {
-                    ui.heading(s.offer_dialog_title);
+                    ui.heading(dlg.offer_title.as_str());
                     ui.add_space(4.0);
 
                     egui::Grid::new(("offer_info_grid", &offer.offer_id))
                         .num_columns(2)
                         .spacing([10.0, 6.0])
                         .show(ui, |ui| {
-                            ui.strong(s.field_url);
+                            ui.strong(dlg.field_url.as_str());
                             ui.add(
                                 egui::Label::new(egui::RichText::new(&offer.url).monospace())
                                     .truncate(),
                             );
                             ui.end_row();
 
-                            ui.strong(s.offer_size_label);
+                            ui.strong(dlg.offer_size_label.as_str());
                             let size_text = offer
                                 .file_size
                                 .map(format_bytes)
-                                .unwrap_or_else(|| s.offer_unknown.to_string());
+                                .unwrap_or_else(|| dlg.offer_unknown.clone());
                             let resume_text = match offer.supports_range {
-                                Some(true) => s.offer_resume_yes,
-                                Some(false) => s.offer_resume_no,
-                                None => s.offer_unknown,
+                                Some(true) => dlg.offer_resume_yes.as_str(),
+                                Some(false) => dlg.offer_resume_no.as_str(),
+                                None => dlg.offer_unknown.as_str(),
                             };
                             ui.label(format!(
                                 "{size_text}  |  {}: {resume_text}",
-                                s.offer_resume_label
+                                dlg.offer_resume_label
                             ));
                             ui.end_row();
 
-                            ui.strong(s.offer_filename_label);
+                            ui.strong(dlg.offer_filename_label.as_str());
                             ui.add(
                                 egui::TextEdit::singleline(&mut draft.filename)
                                     .desired_width(380.0),
                             );
                             ui.end_row();
 
-                            ui.strong(s.col_category);
+                            ui.strong(s.table.col_category.as_str());
                             let prev_cat = draft.category.clone();
                             egui::ComboBox::from_id_salt(("offer_cat", &offer.offer_id))
                                 .width(220.0)
@@ -141,13 +144,13 @@ impl OfferDialogsState {
                             }
                             ui.end_row();
 
-                            ui.strong(s.save_path_label);
+                            ui.strong(com.save_path_label.as_str());
                             ui.horizontal(|ui| {
                                 ui.add(
                                     egui::TextEdit::singleline(&mut draft.save_dir)
                                         .desired_width(305.0),
                                 );
-                                if ui.button(s.btn_browse).clicked() {
+                                if ui.button(com.btn_browse.as_str()).clicked() {
                                     if let Some(picked) = pick_folder(&draft.save_dir) {
                                         draft.save_dir = picked;
                                     }
@@ -155,25 +158,25 @@ impl OfferDialogsState {
                             });
                             ui.end_row();
 
-                            ui.strong(s.queues_heading);
+                            ui.strong(s.sidebar.queues_heading.as_str());
                             let selected_q_label = queues
                                 .iter()
                                 .find(|q| q.queue_id == draft.queue_id)
                                 .map(|q| {
                                     if q.queue_id == MAIN_QUEUE_ID {
-                                        s.main_queue_name.to_string()
+                                        s.sidebar.main_queue_name.clone()
                                     } else {
                                         q.name.clone()
                                     }
                                 })
-                                .unwrap_or_else(|| s.main_queue_name.to_string());
+                                .unwrap_or_else(|| s.sidebar.main_queue_name.clone());
                             egui::ComboBox::from_id_salt(("offer_queue", &offer.offer_id))
                                 .width(220.0)
                                 .selected_text(selected_q_label)
                                 .show_ui(ui, |ui| {
                                     for q in queues {
                                         let label = if q.queue_id == MAIN_QUEUE_ID {
-                                            s.main_queue_name.to_string()
+                                            s.sidebar.main_queue_name.clone()
                                         } else {
                                             q.name.clone()
                                         };
@@ -186,12 +189,12 @@ impl OfferDialogsState {
                                 });
                             ui.end_row();
 
-                            ui.strong(s.opt_conflict_policy);
+                            ui.strong(com.conflict_policy_label.as_str());
                             let policy_label = match draft.conflict_policy {
-                                ConflictPolicy::AutoRename => s.conflict_auto_rename,
-                                ConflictPolicy::Overwrite => s.conflict_overwrite,
-                                ConflictPolicy::Skip => s.conflict_skip,
-                                ConflictPolicy::Ask => s.conflict_ask,
+                                ConflictPolicy::AutoRename => com.conflict_auto_rename.as_str(),
+                                ConflictPolicy::Overwrite => com.conflict_overwrite.as_str(),
+                                ConflictPolicy::Skip => com.conflict_skip.as_str(),
+                                ConflictPolicy::Ask => com.conflict_ask.as_str(),
                             };
                             egui::ComboBox::from_id_salt(("offer_conflict", &offer.offer_id))
                                 .width(280.0)
@@ -200,27 +203,27 @@ impl OfferDialogsState {
                                     ui.selectable_value(
                                         &mut draft.conflict_policy,
                                         ConflictPolicy::AutoRename,
-                                        s.conflict_auto_rename,
+                                        com.conflict_auto_rename.as_str(),
                                     );
                                     ui.selectable_value(
                                         &mut draft.conflict_policy,
                                         ConflictPolicy::Overwrite,
-                                        s.conflict_overwrite,
+                                        com.conflict_overwrite.as_str(),
                                     );
                                     ui.selectable_value(
                                         &mut draft.conflict_policy,
                                         ConflictPolicy::Skip,
-                                        s.conflict_skip,
+                                        com.conflict_skip.as_str(),
                                     );
                                     ui.selectable_value(
                                         &mut draft.conflict_policy,
                                         ConflictPolicy::Ask,
-                                        s.conflict_ask,
+                                        com.conflict_ask.as_str(),
                                     );
                                 });
                             ui.end_row();
 
-                            ui.strong(s.props_expected_checksum);
+                            ui.strong(dlg.props_expected_checksum.as_str());
                             ui.add(
                                 egui::TextEdit::singleline(&mut draft.expected_checksum)
                                     .desired_width(380.0),
@@ -232,14 +235,14 @@ impl OfferDialogsState {
                     ui.separator();
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.button(s.btn_offer_start_now).clicked() {
+                        if ui.button(dlg.btn_offer_start_now.as_str()).clicked() {
                             chosen_action = Some(OfferAction::StartNow);
                         }
-                        if ui.button(s.btn_offer_download_later).clicked() {
+                        if ui.button(dlg.btn_offer_download_later.as_str()).clicked() {
                             chosen_action = Some(OfferAction::DownloadLater);
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(s.btn_cancel).clicked() {
+                            if ui.button(com.btn_cancel.as_str()).clicked() {
                                 chosen_action = Some(OfferAction::Reject);
                             }
                         });

@@ -1,0 +1,10 @@
+{
+  "toggle_window": "显示 / 隐藏主窗口",
+  "toggle_limiter": "切换限速器",
+  "toggle_clipboard": "切换剪贴板监听",
+  "toggle_drop_target": "显示 / 隐藏拖放悬浮窗",
+  "exit": "退出 ADM 界面",
+  "drop_target_title": "ADM 拖放悬浮窗",
+  "drop_target_hint": "拖入链接文件或粘贴 URL",
+  "drop_target_add": "添加链接"
+}

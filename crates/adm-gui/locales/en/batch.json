@@ -1,0 +1,17 @@
+{
+  "title": "Batch Pattern & Import / Export",
+  "tab_pattern": "Batch Pattern",
+  "tab_import": "Import (.txt / .ef2)",
+  "tab_export": "Export (.ef2 / .txt)",
+  "pattern_hint": "URL template (supports numeric [001-100:step] and letter [a-z] ranges):",
+  "preview_heading": "Live Preview",
+  "btn_enqueue": "Enqueue All",
+  "btn_pick_file": "Open .txt / .ef2 File...",
+  "btn_parse": "Parse List",
+  "btn_import_selected": "Import Selected",
+  "scope_all": "All Tasks",
+  "scope_selected": "Selected",
+  "scope_queue": "By Queue",
+  "btn_export": "Export & Save...",
+  "export_select_hint": "Select at least one task in the main list before exporting selected tasks."
+}

@@ -2,7 +2,7 @@ use adm_ipc::{is_active_task_status, MessageBody, TaskCompletionAction, TaskStat
 use eframe::egui;
 use std::collections::{HashMap, HashSet};
 
-use crate::i18n::{tr, translate_status, Language};
+use crate::i18n::{tr, translate_status, Strings};
 use crate::ipc_client::DaemonClient;
 use crate::task_table::{format_eta, task_progress_fraction};
 use crate::widgets::{draw_segment_visualizer, format_bytes};
@@ -34,10 +34,11 @@ impl TaskProgressWindowsState {
         self.seen_active.retain(|id| existing.contains(id.as_str()));
 
         for t in tasks {
-            if is_active_task_status(&t.status) {
-                if self.seen_active.insert(t.task_id.clone()) && auto_open {
-                    self.open_task(t.task_id.clone());
-                }
+            if is_active_task_status(&t.status)
+                && self.seen_active.insert(t.task_id.clone())
+                && auto_open
+            {
+                self.open_task(t.task_id.clone());
             }
         }
     }
@@ -45,11 +46,15 @@ impl TaskProgressWindowsState {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
-        lang: Language,
+        lang: &str,
         tasks: &[TaskStatusDto],
         client: &DaemonClient,
     ) {
         let s = tr(lang);
+        let prog = &s.progress;
+        let tbl = &s.table;
+        let tb = &s.toolbar;
+        let com = &s.common;
         let mut to_close: Vec<String> = Vec::new();
         let open_snapshot = self.open_ids.clone();
 
@@ -102,7 +107,6 @@ impl TaskProgressWindowsState {
                     );
                     ui.add_space(6.0);
 
-                    // Status & primary metrics
                     let size_text = match task.total_bytes {
                         Some(tot) => format!(
                             "{} / {}",
@@ -113,34 +117,36 @@ impl TaskProgressWindowsState {
                     };
                     let eta_text = format_eta(task.downloaded_bytes, task.total_bytes, task.speed_bps);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(format!("{}: {}", s.col_status, translate_status(lang, &task.status)));
+                        ui.label(format!(
+                            "{}: {}",
+                            tbl.col_status,
+                            translate_status(lang, &task.status)
+                        ));
                         ui.separator();
-                        ui.label(format!("{}: {size_text}", s.col_size));
+                        ui.label(format!("{}: {size_text}", tbl.col_size));
                         ui.separator();
                         ui.label(format!("{}/s", format_bytes(task.speed_bps)));
                         ui.separator();
-                        ui.label(format!("{}: {eta_text}", s.col_eta));
+                        ui.label(format!("{}: {eta_text}", tbl.col_eta));
                     });
                     ui.add_space(4.0);
                     ui.add(egui::ProgressBar::new(frac).show_percentage());
                     ui.add_space(6.0);
 
-                    // Segment visualizer bar
                     draw_segment_visualizer(ui, lang, task.total_bytes, &task.segments);
                     ui.add_space(6.0);
                     ui.separator();
 
-                    // Per-task Speed Limiter inline controls
                     ui.horizontal(|ui| {
                         let prev_en = draft.limiter_enabled;
-                        ui.checkbox(&mut draft.limiter_enabled, s.prog_enable_limit);
+                        ui.checkbox(&mut draft.limiter_enabled, prog.enable_limit.as_str());
                         ui.add_enabled(
                             draft.limiter_enabled,
                             egui::TextEdit::singleline(&mut draft.limit_kbps_text)
                                 .desired_width(72.0),
                         );
                         ui.label("KB/s");
-                        let apply_clicked = ui.small_button(s.btn_apply).clicked();
+                        let apply_clicked = ui.small_button(com.btn_apply.as_str()).clicked();
                         if apply_clicked || (draft.limiter_enabled != prev_en) {
                             let next_bps = if draft.limiter_enabled {
                                 draft
@@ -161,38 +167,49 @@ impl TaskProgressWindowsState {
                         }
                     });
 
-                    // Post-completion action selector
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(s.prog_on_complete_label);
+                        ui.label(prog.on_complete_label.as_str());
                         let mut act = task.completion_action;
                         let changed = ui
-                            .radio_value(&mut act, TaskCompletionAction::None, s.prog_action_none)
+                            .radio_value(
+                                &mut act,
+                                TaskCompletionAction::None,
+                                prog.action_none.as_str(),
+                            )
                             .changed()
                             || ui
                                 .radio_value(
                                     &mut act,
                                     TaskCompletionAction::OpenFile,
-                                    s.prog_action_open_file,
+                                    prog.action_open_file.as_str(),
                                 )
                                 .changed()
                             || ui
                                 .radio_value(
                                     &mut act,
                                     TaskCompletionAction::RevealInFolder,
-                                    s.prog_action_open_folder,
+                                    prog.action_open_folder.as_str(),
                                 )
                                 .changed()
                             || ui
-                                .radio_value(&mut act, TaskCompletionAction::ExitApp, s.power_exit)
+                                .radio_value(
+                                    &mut act,
+                                    TaskCompletionAction::ExitApp,
+                                    com.power_exit.as_str(),
+                                )
                                 .changed()
                             || ui
-                                .radio_value(&mut act, TaskCompletionAction::Sleep, s.power_sleep)
+                                .radio_value(
+                                    &mut act,
+                                    TaskCompletionAction::Sleep,
+                                    com.power_sleep.as_str(),
+                                )
                                 .changed()
                             || ui
                                 .radio_value(
                                     &mut act,
                                     TaskCompletionAction::Shutdown,
-                                    s.power_shutdown,
+                                    com.power_shutdown.as_str(),
                                 )
                                 .changed();
                         if changed {
@@ -205,10 +222,9 @@ impl TaskProgressWindowsState {
 
                     ui.add_space(4.0);
                     ui.separator();
-                    ui.strong(s.prog_connections_heading);
+                    ui.strong(prog.connections_heading.as_str());
                     ui.add_space(2.0);
 
-                    // Per-connection live table
                     egui::ScrollArea::vertical()
                         .id_salt(("prog_conns_scroll", &task.task_id))
                         .max_height(150.0)
@@ -219,10 +235,10 @@ impl TaskProgressWindowsState {
                                 .spacing([12.0, 4.0])
                                 .show(ui, |ui| {
                                     ui.strong("#");
-                                    ui.strong(s.col_status);
-                                    ui.strong(s.prog_col_downloaded);
-                                    ui.strong(s.prog_col_speed);
-                                    ui.strong(s.prog_col_range);
+                                    ui.strong(tbl.col_status.as_str());
+                                    ui.strong(prog.col_downloaded.as_str());
+                                    ui.strong(prog.col_speed.as_str());
+                                    ui.strong(prog.col_range.as_str());
                                     ui.end_row();
 
                                     for seg in &task.segments {
@@ -237,7 +253,7 @@ impl TaskProgressWindowsState {
                                             seg.current.saturating_sub(seg.start)
                                         };
                                         ui.monospace(format!("#{}", seg.id));
-                                        ui.label(translate_conn_state(lang, detail));
+                                        ui.label(translate_conn_state(&s, detail));
                                         ui.label(format_bytes(dl));
                                         ui.label(format!("{}/s", format_bytes(seg.speed_bps)));
                                         ui.monospace(format!("{}..{}", seg.start, seg.end));
@@ -250,31 +266,31 @@ impl TaskProgressWindowsState {
                     ui.separator();
                     ui.horizontal(|ui| {
                         if is_active_task_status(&task.status) {
-                            if ui.button(s.btn_stop).clicked() {
+                            if ui.button(tb.btn_stop.as_str()).clicked() {
                                 client.send(MessageBody::CancelTask {
                                     task_id: task.task_id.clone(),
                                 });
                             }
                         } else if !task.status.starts_with("completed") {
-                            if ui.button(s.btn_resume).clicked() {
+                            if ui.button(tb.btn_resume.as_str()).clicked() {
                                 client.send(MessageBody::ResumeTask {
                                     task_id: task.task_id.clone(),
                                 });
                             }
                         } else {
-                            if ui.button(s.ctx_open_file).clicked() {
+                            if ui.button(tbl.ctx_open_file.as_str()).clicked() {
                                 client.send(MessageBody::OpenTaskFile {
                                     task_id: task.task_id.clone(),
                                 });
                             }
-                            if ui.button(s.ctx_open_folder).clicked() {
+                            if ui.button(tbl.ctx_open_folder.as_str()).clicked() {
                                 client.send(MessageBody::RevealTaskInFolder {
                                     task_id: task.task_id.clone(),
                                 });
                             }
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(s.btn_close).clicked() {
+                            if ui.button(com.btn_close.as_str()).clicked() {
                                 close_this = true;
                             }
                         });
@@ -293,12 +309,11 @@ impl TaskProgressWindowsState {
     }
 }
 
-fn translate_conn_state(lang: Language, state: &str) -> &'static str {
-    let s = tr(lang);
+fn translate_conn_state<'a>(s: &'a Strings, state: &str) -> &'a str {
     match state {
-        "connecting" => s.conn_connecting,
-        "receiving" | "active" => s.conn_receiving,
-        "completed" => s.conn_completed,
-        _ => s.conn_pending,
+        "connecting" => s.progress.conn_connecting.as_str(),
+        "receiving" | "active" => s.progress.conn_receiving.as_str(),
+        "completed" => s.progress.conn_completed.as_str(),
+        _ => s.progress.conn_pending.as_str(),
     }
 }

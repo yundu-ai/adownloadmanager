@@ -1,7 +1,7 @@
 use adm_ipc::{AppSettings, MessageBody, TaskStatusDto};
 use eframe::egui;
 
-use crate::i18n::{tr, Language};
+use crate::i18n::tr;
 use crate::ipc_client::DaemonClient;
 
 const DEFAULT_QUICK_LIMIT_KBPS: u64 = 1024;
@@ -28,16 +28,16 @@ impl SpeedLimiterUiState {
     pub fn draw_toolbar_controls(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         settings: &mut AppSettings,
         client: &DaemonClient,
     ) {
         let s = tr(lang);
         let enabled = settings.speed_limiter_enabled;
         let toggle_label = if enabled {
-            s.btn_limiter_on
+            s.toolbar.btn_limiter_on.as_str()
         } else {
-            s.btn_limiter_off
+            s.toolbar.btn_limiter_off.as_str()
         };
         let mut toggle_btn = egui::Button::new(toggle_label);
         if enabled {
@@ -71,7 +71,7 @@ impl SpeedLimiterUiState {
         ui.label("KB/s");
 
         let committed = (edit_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-            || ui.small_button(s.btn_apply).clicked();
+            || ui.small_button(s.common.btn_apply.as_str()).clicked();
         if committed {
             let kbps = self.global_kbps_input.trim().parse::<u64>().unwrap_or(0);
             self.global_kbps_input = kbps.to_string();
@@ -86,7 +86,7 @@ impl SpeedLimiterUiState {
     pub fn draw_task_limit_control(
         &mut self,
         ui: &mut egui::Ui,
-        lang: Language,
+        lang: &str,
         task: &TaskStatusDto,
         client: &DaemonClient,
     ) {
@@ -100,7 +100,7 @@ impl SpeedLimiterUiState {
         }
         let s = tr(lang);
         ui.separator();
-        ui.label(s.task_limit_label);
+        ui.label(s.toolbar.task_limit_label.as_str());
         let edit_resp = ui.add(
             egui::TextEdit::singleline(&mut self.task_limit_kbps_input)
                 .desired_width(52.0)
@@ -108,7 +108,7 @@ impl SpeedLimiterUiState {
         );
         ui.label("KB/s");
         let committed = (edit_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-            || ui.small_button(s.btn_apply).clicked();
+            || ui.small_button(s.common.btn_apply.as_str()).clicked();
         if committed {
             let kbps = self.task_limit_kbps_input.trim().parse::<u64>().unwrap_or(0);
             self.task_limit_kbps_input = kbps.to_string();
