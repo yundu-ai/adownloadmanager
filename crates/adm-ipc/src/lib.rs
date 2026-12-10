@@ -11,8 +11,9 @@ pub use framing::{
     MAX_NATIVE_MESSAGE_BYTES,
 };
 pub use protocol::{
-    default_queue_id, is_active_task_status, CategoryRule, DownloadOfferDto, Envelope, MessageBody,
-    OfferAction, QueueDto, RemuxBackendPreference, SegmentDto, TaskCompletionAction, TaskStatusDto,
+    default_queue_id, is_active_task_status, CategoryRule, DownloadOfferDto, Envelope,
+    HealthDiagnosticsDto, MessageBody, NativeHostStatusDto, OfferAction, QueueDto,
+    RemuxBackendPreference, SegmentDto, TaskCompletionAction, TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT, MAIN_QUEUE_ID, NATIVE_HOST_NAME,
     PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };

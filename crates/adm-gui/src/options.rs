@@ -1,10 +1,12 @@
 use adm_ipc::{
     default_capture_extensions, default_excluded_domains, default_user_agent, AppSettings,
-    CategoryRule, ConflictPolicy, HostConnectionRule, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    CategoryRule, ConflictPolicy, HealthDiagnosticsDto, HostConnectionRule,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
 };
 use eframe::egui;
 
 use crate::categories_tab::CategoriesEditorState;
+use crate::diagnostics_tab::show_diagnostics_tab;
 use crate::i18n::{tr, Language};
 use crate::ipc_client::DaemonClient;
 use crate::picker::pick_folder;
@@ -17,6 +19,7 @@ pub enum OptionsTab {
     Download,
     Connection,
     Proxy,
+    Integration,
 }
 
 pub struct OptionsDialogState {
@@ -63,11 +66,14 @@ impl OptionsDialogState {
 
     /// Renders the IDM-style multi-tab Options window.
     /// Returns `Some((AppSettings, main_queue_max_concurrent))` when user clicks OK.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ctx: &egui::Context,
         lang: Language,
         categories: &[CategoryRule],
+        connected: bool,
+        diagnostics: Option<&HealthDiagnosticsDto>,
         client: &DaemonClient,
     ) -> Option<(AppSettings, usize)> {
         if !self.open {
@@ -91,6 +97,11 @@ impl OptionsDialogState {
                     ui.selectable_value(&mut self.tab, OptionsTab::Download, s.tab_download);
                     ui.selectable_value(&mut self.tab, OptionsTab::Connection, s.tab_connection);
                     ui.selectable_value(&mut self.tab, OptionsTab::Proxy, s.tab_proxy);
+                    ui.selectable_value(
+                        &mut self.tab,
+                        OptionsTab::Integration,
+                        s.tab_integration,
+                    );
                 });
                 ui.separator();
                 ui.add_space(6.0);
@@ -425,6 +436,9 @@ impl OptionsDialogState {
                                 );
                             });
                         });
+                    }
+                    OptionsTab::Integration => {
+                        show_diagnostics_tab(ui, lang, &mut self.draft, connected, diagnostics, client);
                     }
                 }
 

@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -71,12 +70,27 @@ pub trait OsPlatform: Send + Sync {
         self.notify(title, body)
     }
     fn set_autostart(&self, enabled: bool, executable: &Path) -> Result<(), PlatformError>;
+    fn is_autostart_enabled(&self) -> bool {
+        false
+    }
     fn install_native_host(
         &self,
         browser: BrowserKind,
         manifest_path: &Path,
     ) -> Result<(), PlatformError>;
+    fn install_native_host_for_extension(
+        &self,
+        browser: BrowserKind,
+        manifest_path: &Path,
+        _chrome_ext_id: Option<&str>,
+    ) -> Result<(), PlatformError> {
+        self.install_native_host(browser, manifest_path)
+    }
     fn uninstall_native_host(&self, browser: BrowserKind) -> Result<(), PlatformError>;
+    fn is_native_host_installed(&self, browser: BrowserKind) -> bool {
+        let _ = browser;
+        false
+    }
     fn power_action(&self, action: PowerAction) -> Result<(), PlatformError>;
     fn detect_ffmpeg(&self, override_path: Option<&Path>) -> Option<FfmpegInfo>;
     fn launch_gui(&self) -> Result<(), PlatformError> {
@@ -188,26 +202,126 @@ impl OsPlatform for RealOsPlatform {
         }
     }
 
-    fn set_autostart(&self, _enabled: bool, _executable: &Path) -> Result<(), PlatformError> {
-        Err(PlatformError::Command(
-            "autostart management is wired in ticket 11".into(),
-        ))
+    fn set_autostart(&self, enabled: bool, executable: &Path) -> Result<(), PlatformError> {
+        #[cfg(target_os = "windows")]
+        {
+            let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+            if enabled {
+                let val = format!("\"{}\" serve", executable.display());
+                run_checked("reg", &["add", key, "/v", "ADM", "/t", "REG_SZ", "/d", &val, "/f"])
+            } else {
+                let _ = run_checked("reg", &["delete", key, "/v", "ADM", "/f"]);
+                Ok(())
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let path = crate::setup::autostart_file_path(
+                crate::setup::TargetOs::MacOs,
+                &crate::setup::user_home_dir(),
+            )
+            .unwrap();
+            if enabled {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, crate::setup::build_macos_launch_agent_plist(executable))?;
+            } else if path.exists() {
+                std::fs::remove_file(&path)?;
+            }
+            Ok(())
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let path = crate::setup::autostart_file_path(
+                crate::setup::TargetOs::Linux,
+                &crate::setup::user_home_dir(),
+            )
+            .unwrap();
+            if enabled {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, crate::setup::build_linux_autostart_desktop(executable))?;
+            } else if path.exists() {
+                std::fs::remove_file(&path)?;
+            }
+            Ok(())
+        }
+    }
+
+    fn is_autostart_enabled(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+            run_checked("reg", &["query", key, "/v", "ADM"]).is_ok()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            crate::setup::autostart_file_path(
+                crate::setup::TargetOs::current(),
+                &crate::setup::user_home_dir(),
+            )
+            .is_some_and(|p| p.exists())
+        }
     }
 
     fn install_native_host(
         &self,
-        _browser: BrowserKind,
-        _manifest_path: &Path,
+        browser: BrowserKind,
+        manifest_path: &Path,
     ) -> Result<(), PlatformError> {
-        Err(PlatformError::Command(
-            "native host installation is wired in ticket 11".into(),
-        ))
+        self.install_native_host_for_extension(browser, manifest_path, None)
     }
 
-    fn uninstall_native_host(&self, _browser: BrowserKind) -> Result<(), PlatformError> {
-        Err(PlatformError::Command(
-            "native host uninstallation is wired in ticket 11".into(),
-        ))
+    fn install_native_host_for_extension(
+        &self,
+        browser: BrowserKind,
+        manifest_path: &Path,
+        chrome_ext_id: Option<&str>,
+    ) -> Result<(), PlatformError> {
+        let host_exe = crate::setup::resolve_native_host_executable();
+        let json = crate::setup::build_native_host_manifest_json(browser, &host_exe, chrome_ext_id);
+        if let Some(parent) = manifest_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(manifest_path, json)?;
+        #[cfg(target_os = "windows")]
+        {
+            let key = crate::setup::windows_native_host_reg_key(browser);
+            let path_str = manifest_path.display().to_string();
+            run_checked("reg", &["add", &key, "/ve", "/t", "REG_SZ", "/d", &path_str, "/f"])?;
+        }
+        Ok(())
+    }
+
+    fn uninstall_native_host(&self, browser: BrowserKind) -> Result<(), PlatformError> {
+        let manifest_path = crate::setup::current_native_host_manifest_path(browser);
+        if manifest_path.exists() {
+            let _ = std::fs::remove_file(&manifest_path);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let key = crate::setup::windows_native_host_reg_key(browser);
+            let _ = run_checked("reg", &["delete", &key, "/f"]);
+        }
+        Ok(())
+    }
+
+    fn is_native_host_installed(&self, browser: BrowserKind) -> bool {
+        let manifest_path = crate::setup::current_native_host_manifest_path(browser);
+        if !manifest_path.exists() {
+            return false;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let key = crate::setup::windows_native_host_reg_key(browser);
+            run_checked("reg", &["query", &key]).is_ok()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            true
+        }
     }
 
     fn power_action(&self, _action: PowerAction) -> Result<(), PlatformError> {
@@ -261,119 +375,18 @@ fn spawn_detached(program: &str, args: &[&str]) -> Result<(), PlatformError> {
     Ok(())
 }
 
-/// In-memory fake implementation of `OsPlatform` for side-effect-free automated tests.
-#[derive(Debug, Default)]
-pub struct FakeOsPlatform {
-    actions: Mutex<Vec<PlatformAction>>,
-    ffmpeg: Mutex<Option<FfmpegInfo>>,
-}
-
-impl FakeOsPlatform {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn actions(&self) -> Vec<PlatformAction> {
-        self.actions.lock().unwrap().clone()
-    }
-
-    pub fn set_ffmpeg(&self, info: Option<FfmpegInfo>) {
-        *self.ffmpeg.lock().unwrap() = info;
-    }
-}
-
-impl OsPlatform for FakeOsPlatform {
-    fn open_file(&self, path: &Path) -> Result<(), PlatformError> {
-        self.actions
-            .lock()
-            .unwrap()
-            .push(PlatformAction::OpenFile(path.to_path_buf()));
+#[cfg(target_os = "windows")]
+fn run_checked(program: &str, args: &[&str]) -> Result<(), PlatformError> {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+    let out = cmd.output()?;
+    if out.status.success() {
         Ok(())
-    }
-
-    fn reveal_in_folder(&self, path: &Path) -> Result<(), PlatformError> {
-        self.actions
-            .lock()
-            .unwrap()
-            .push(PlatformAction::RevealInFolder(path.to_path_buf()));
-        Ok(())
-    }
-
-    fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError> {
-        self.actions.lock().unwrap().push(PlatformAction::Notify {
-            title: title.to_string(),
-            body: body.to_string(),
-        });
-        Ok(())
-    }
-
-    fn notify_completion(
-        &self,
-        title: &str,
-        body: &str,
-        sound: bool,
-        target_path: Option<&Path>,
-    ) -> Result<(), PlatformError> {
-        self.actions
-            .lock()
-            .unwrap()
-            .push(PlatformAction::NotifyCompletion {
-                title: title.to_string(),
-                body: body.to_string(),
-                sound,
-                target_path: target_path.map(Path::to_path_buf),
-            });
-        Ok(())
-    }
-
-    fn set_autostart(&self, enabled: bool, executable: &Path) -> Result<(), PlatformError> {
-        self.actions
-            .lock()
-            .unwrap()
-            .push(PlatformAction::SetAutostart {
-                enabled,
-                executable: executable.to_path_buf(),
-            });
-        Ok(())
-    }
-
-    fn install_native_host(
-        &self,
-        browser: BrowserKind,
-        manifest_path: &Path,
-    ) -> Result<(), PlatformError> {
-        self.actions
-            .lock()
-            .unwrap()
-            .push(PlatformAction::InstallNativeHost {
-                browser,
-                manifest_path: manifest_path.to_path_buf(),
-            });
-        Ok(())
-    }
-
-    fn uninstall_native_host(&self, browser: BrowserKind) -> Result<(), PlatformError> {
-        self.actions
-            .lock()
-            .unwrap()
-            .push(PlatformAction::UninstallNativeHost { browser });
-        Ok(())
-    }
-
-    fn power_action(&self, action: PowerAction) -> Result<(), PlatformError> {
-        self.actions
-            .lock()
-            .unwrap()
-            .push(PlatformAction::Power(action));
-        Ok(())
-    }
-
-    fn detect_ffmpeg(&self, _override_path: Option<&Path>) -> Option<FfmpegInfo> {
-        self.ffmpeg.lock().unwrap().clone()
-    }
-
-    fn launch_gui(&self) -> Result<(), PlatformError> {
-        self.actions.lock().unwrap().push(PlatformAction::LaunchGui);
-        Ok(())
+    } else {
+        Err(PlatformError::Command(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ))
     }
 }

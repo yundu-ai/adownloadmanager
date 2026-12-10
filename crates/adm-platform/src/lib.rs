@@ -1,15 +1,23 @@
+pub mod fake_os;
 pub mod instance_lock;
 pub mod os;
 pub mod paths;
 pub mod process;
+pub mod setup;
 
+pub use fake_os::FakeOsPlatform;
 pub use instance_lock::{LockError, SingleInstanceLock};
 pub use os::{
-    BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction, PlatformError,
-    PowerAction, RealOsPlatform,
+    BrowserKind, FfmpegInfo, OsPlatform, PlatformAction, PlatformError, PowerAction, RealOsPlatform,
 };
 pub use paths::{
     daemon_lock_path, data_dir, default_download_dir, exe_name, gui_lock_path, ipc_token_path,
     local_socket_endpoint,
 };
 pub use process::{spawn_sibling_daemon, spawn_sibling_gui};
+pub use setup::{
+    all_browsers, autostart_file_path, browser_slug, build_linux_autostart_desktop,
+    build_macos_launch_agent_plist, build_native_host_manifest_json,
+    current_native_host_manifest_path, native_host_manifest_path, parse_browser_kind,
+    resolve_native_host_executable, windows_native_host_reg_key, TargetOs,
+};

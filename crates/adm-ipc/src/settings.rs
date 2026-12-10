@@ -105,6 +105,15 @@ pub struct AppSettings {
     /// Command template supporting `{file}`, `{dir}`, and `{category}` placeholders.
     #[serde(default)]
     pub post_process_command: String,
+    /// Launch `adm-daemon` automatically when the user logs in.
+    #[serde(default)]
+    pub autostart_enabled: bool,
+    /// Optional explicit path to `ffmpeg` executable (empty = auto-detect from PATH).
+    #[serde(default)]
+    pub ffmpeg_path: String,
+    /// Optional unpacked Chromium extension ID for Native Messaging Host registration.
+    #[serde(default)]
+    pub chrome_extension_id: String,
 }
 
 fn default_close_to_tray() -> bool {
@@ -144,6 +153,9 @@ impl Default for AppSettings {
             notification_sound: true,
             post_process_enabled: false,
             post_process_command: String::new(),
+            autostart_enabled: false,
+            ffmpeg_path: String::new(),
+            chrome_extension_id: String::new(),
         }
     }
 }
@@ -184,6 +196,9 @@ impl fmt::Debug for AppSettings {
             .field("notification_sound", &self.notification_sound)
             .field("post_process_enabled", &self.post_process_enabled)
             .field("post_process_command", &self.post_process_command)
+            .field("autostart_enabled", &self.autostart_enabled)
+            .field("ffmpeg_path", &self.ffmpeg_path)
+            .field("chrome_extension_id", &self.chrome_extension_id)
             .finish()
     }
 }

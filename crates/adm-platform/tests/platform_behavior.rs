@@ -1,7 +1,9 @@
 use adm_platform::{
-    daemon_lock_path, data_dir, default_download_dir, ipc_token_path, local_socket_endpoint,
+    autostart_file_path, build_linux_autostart_desktop, build_macos_launch_agent_plist,
+    build_native_host_manifest_json, daemon_lock_path, data_dir, default_download_dir,
+    ipc_token_path, local_socket_endpoint, native_host_manifest_path, windows_native_host_reg_key,
     BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction, PowerAction,
-    SingleInstanceLock,
+    SingleInstanceLock, TargetOs,
 };
 use std::path::PathBuf;
 
@@ -100,4 +102,89 @@ fn cross_platform_paths_are_non_empty_and_consistent() {
     assert!(endpoint.starts_with(r"\\.\pipe\"));
     #[cfg(unix)]
     assert!(endpoint.ends_with(".sock"));
+}
+
+#[test]
+fn native_host_paths_manifests_and_autostart_cover_windows_macos_linux() {
+    let home = PathBuf::from("/home/tester");
+    let local_app = PathBuf::from("/appdata/local");
+    let host_exe = PathBuf::from("/opt/adm/adm-native-host");
+
+    // Windows paths & HKCU registry keys
+    let win_chrome = native_host_manifest_path(TargetOs::Windows, BrowserKind::Chrome, &home, &local_app);
+    assert!(win_chrome.ends_with("ADM/native-messaging/chrome/com.adm.downloader.json"));
+    assert_eq!(
+        windows_native_host_reg_key(BrowserKind::Chrome),
+        r"HKCU\Software\Google\Chrome\NativeMessagingHosts\com.adm.downloader"
+    );
+    assert_eq!(
+        windows_native_host_reg_key(BrowserKind::Edge),
+        r"HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.adm.downloader"
+    );
+    assert_eq!(
+        windows_native_host_reg_key(BrowserKind::Brave),
+        r"HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.adm.downloader"
+    );
+    assert_eq!(
+        windows_native_host_reg_key(BrowserKind::Firefox),
+        r"HKCU\Software\Mozilla\NativeMessagingHosts\com.adm.downloader"
+    );
+
+    // macOS Application Support manifest paths
+    assert!(
+        native_host_manifest_path(TargetOs::MacOs, BrowserKind::Chrome, &home, &local_app)
+            .ends_with("Library/Application Support/Google/Chrome/NativeMessagingHosts/com.adm.downloader.json")
+    );
+    assert!(
+        native_host_manifest_path(TargetOs::MacOs, BrowserKind::Firefox, &home, &local_app)
+            .ends_with("Library/Application Support/Mozilla/NativeMessagingHosts/com.adm.downloader.json")
+    );
+
+    // Linux ~/.config and ~/.mozilla manifest paths
+    assert!(
+        native_host_manifest_path(TargetOs::Linux, BrowserKind::Brave, &home, &local_app)
+            .ends_with(".config/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.adm.downloader.json")
+    );
+    assert!(
+        native_host_manifest_path(TargetOs::Linux, BrowserKind::Firefox, &home, &local_app)
+            .ends_with(".mozilla/native-messaging-hosts/com.adm.downloader.json")
+    );
+
+    // Chromium vs Firefox manifest JSON schemas
+    let chrome_json: serde_json::Value = serde_json::from_str(&build_native_host_manifest_json(
+        BrowserKind::Chrome,
+        &host_exe,
+        Some("abcdefghijklmnopabcdefghijklmnop"),
+    ))
+    .unwrap();
+    assert_eq!(chrome_json["name"], "com.adm.downloader");
+    assert_eq!(chrome_json["type"], "stdio");
+    assert_eq!(
+        chrome_json["allowed_origins"][0],
+        "chrome-extension://abcdefghijklmnopabcdefghijklmnop/"
+    );
+
+    let ff_json: serde_json::Value = serde_json::from_str(&build_native_host_manifest_json(
+        BrowserKind::Firefox,
+        &host_exe,
+        None,
+    ))
+    .unwrap();
+    assert_eq!(ff_json["allowed_extensions"][0], "adm@adownloadmanager.local");
+    assert!(ff_json.get("allowed_origins").is_none());
+
+    // Autostart paths & contents across OSes
+    assert!(autostart_file_path(TargetOs::Windows, &home).is_none());
+    assert!(autostart_file_path(TargetOs::MacOs, &home)
+        .unwrap()
+        .ends_with("Library/LaunchAgents/com.adm.daemon.plist"));
+    assert!(autostart_file_path(TargetOs::Linux, &home)
+        .unwrap()
+        .ends_with(".config/autostart/adm-daemon.desktop"));
+
+    let plist = build_macos_launch_agent_plist(&PathBuf::from("/opt/adm/adm-daemon"));
+    assert!(plist.contains("com.adm.daemon"));
+    assert!(plist.contains("<string>serve</string>"));
+    let desktop = build_linux_autostart_desktop(&PathBuf::from("/opt/adm/adm-daemon"));
+    assert!(desktop.contains("Exec=\"/opt/adm/adm-daemon\" serve"));
 }

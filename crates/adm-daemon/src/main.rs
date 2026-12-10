@@ -3,11 +3,9 @@ use adm_daemon::{
 };
 use adm_ipc::{
     load_or_create_token, read_frame_async, write_frame_async, Envelope, MessageBody,
-    RemuxBackendPreference, DEFAULT_WS_PORT, NATIVE_HOST_NAME,
+    RemuxBackendPreference, DEFAULT_WS_PORT,
 };
-use adm_platform::{
-    daemon_lock_path, data_dir, default_download_dir, exe_name, SingleInstanceLock,
-};
+use adm_platform::{daemon_lock_path, default_download_dir, exe_name, SingleInstanceLock};
 use adm_store::TaskStore;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::collections::HashMap;
@@ -74,15 +72,31 @@ enum Commands {
     },
     /// Query current Download Tasks from `adm-daemon` over local IPC.
     List,
-    /// Write browser Native Messaging host manifest (`com.adm.downloader.json`).
+    /// Install browser Native Messaging host manifest (Chrome, Edge, Brave, Firefox, or all).
     InstallNativeHost {
+        #[arg(long, default_value = "all")]
+        browser: String,
         #[arg(long)]
-        extension_id: String,
+        extension_id: Option<String>,
         #[arg(long)]
         host_binary: Option<PathBuf>,
         #[arg(long)]
         manifest_out: Option<PathBuf>,
     },
+    /// Uninstall browser Native Messaging host manifest (Chrome, Edge, Brave, Firefox, or all).
+    UninstallNativeHost {
+        #[arg(long, default_value = "all")]
+        browser: String,
+    },
+    /// Enable or disable OS login autostart for `adm-daemon`.
+    Autostart {
+        #[arg(long)]
+        enable: bool,
+        #[arg(long)]
+        disable: bool,
+    },
+    /// Print daemon, WebSocket, Native Messaging Host, and FFmpeg health diagnostics.
+    Diagnose,
 }
 
 #[tokio::main]
@@ -183,38 +197,63 @@ async fn main() {
             println!("{}", serde_json::to_string_pretty(&reply.body).unwrap());
         }
         Commands::InstallNativeHost {
+            browser,
             extension_id,
             host_binary,
             manifest_out,
         } => {
-            let native_bin = exe_name("adm-native-host");
-            let host_path = host_binary.unwrap_or_else(|| {
-                std::env::current_exe()
-                    .ok()
-                    .and_then(|p| p.parent().map(|d| d.join(&native_bin)))
-                    .unwrap_or_else(|| PathBuf::from(&native_bin))
-            });
-            let manifest_path = manifest_out
-                .unwrap_or_else(|| data_dir().join(format!("{NATIVE_HOST_NAME}.json")));
-            if let Some(parent) = manifest_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+            if let Some(out_path) = manifest_out {
+                let native_bin = exe_name("adm-native-host");
+                let host_path = host_binary.unwrap_or_else(|| {
+                    std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|d| d.join(&native_bin)))
+                        .unwrap_or_else(|| PathBuf::from(&native_bin))
+                });
+                let kind = adm_platform::parse_browser_kind(&browser)
+                    .unwrap_or(adm_platform::BrowserKind::Chrome);
+                let json = adm_platform::build_native_host_manifest_json(
+                    kind,
+                    &host_path,
+                    extension_id.as_deref(),
+                );
+                if let Some(parent) = out_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::write(&out_path, json).expect("failed to write manifest");
+                println!("Manifest written to: {}", out_path.display());
+            } else {
+                send_single_local_ipc(MessageBody::InstallNativeHost {
+                    browser,
+                    extension_id,
+                })
+                .await;
             }
-            let manifest = serde_json::json!({
-                "name": NATIVE_HOST_NAME,
-                "description": "ADM Native Messaging Host (fallback & auto-launch bridge)",
-                "path": host_path.display().to_string(),
-                "type": "stdio",
-                "allowed_origins": [format!("chrome-extension://{extension_id}/")]
-            });
-            std::fs::write(
-                &manifest_path,
-                serde_json::to_string_pretty(&manifest).unwrap(),
-            )
-            .expect("failed to write manifest");
-
-            println!("Manifest written to: {}", manifest_path.display());
+        }
+        Commands::UninstallNativeHost { browser } => {
+            send_single_local_ipc(MessageBody::UninstallNativeHost { browser }).await;
+        }
+        Commands::Autostart { enable, disable } => {
+            let enabled = enable && !disable;
+            send_single_local_ipc(MessageBody::SetAutostart { enabled }).await;
+        }
+        Commands::Diagnose => {
+            send_single_local_ipc(MessageBody::GetDiagnostics).await;
         }
     }
+}
+
+async fn send_single_local_ipc(body: MessageBody) {
+    let mut stream = connect_or_launch_local_ipc()
+        .await
+        .unwrap_or_else(|e| exit_err("local IPC connect failed", e));
+    write_frame_async(&mut stream, &Envelope::request(1, body))
+        .await
+        .unwrap_or_else(|e| exit_err("IPC send failed", e));
+    let reply: Envelope = read_frame_async(&mut stream)
+        .await
+        .unwrap_or_else(|e| exit_err("IPC read failed", e));
+    println!("{}", serde_json::to_string_pretty(&reply.body).unwrap());
 }
 
 async fn submit_and_optionally_wait(body: MessageBody, detach: bool) {

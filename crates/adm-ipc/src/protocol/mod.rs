@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use crate::settings::{AppSettings, ConflictPolicy};
 pub use dto::{
-    default_queue_id, CategoryRule, DownloadOfferDto, OfferAction, QueueDto,
-    RemuxBackendPreference, SegmentDto, TaskCompletionAction, TaskStatusDto,
-    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    default_queue_id, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto, NativeHostStatusDto,
+    OfferAction, QueueDto, RemuxBackendPreference, SegmentDto, TaskCompletionAction,
+    TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -295,6 +295,23 @@ pub enum MessageBody {
     },
     /// Broadcast to bring an already-running `adm-gui` window to the foreground.
     FocusGui,
+    GetDiagnostics,
+    DiagnosticsReport {
+        report: HealthDiagnosticsDto,
+    },
+    InstallNativeHost {
+        /// `"chrome"` | `"edge"` | `"brave"` | `"firefox"` | `"all"`
+        browser: String,
+        #[serde(default)]
+        extension_id: Option<String>,
+    },
+    UninstallNativeHost {
+        /// `"chrome"` | `"edge"` | `"brave"` | `"firefox"` | `"all"`
+        browser: String,
+    },
+    SetAutostart {
+        enabled: bool,
+    },
     TaskProgress {
         task_id: String,
         url: String,

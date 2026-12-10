@@ -3,6 +3,7 @@
 mod bottom_panel;
 mod categories_tab;
 mod clipboard_drop;
+mod diagnostics_tab;
 mod dialogs;
 mod fonts;
 mod i18n;
@@ -217,6 +218,8 @@ impl eframe::App for AdmGuiApp {
         let categories_all = snap.categories;
         let queues_all = snap.queues;
         let pending_offers = snap.pending_offers;
+        let diagnostics_report = snap.diagnostics;
+        let is_connected = snap.connected;
         let total_speed: u64 = tasks_all.iter().map(|t| t.speed_bps).sum();
 
         if let Some(tray) = self.tray.as_mut() {
@@ -280,6 +283,7 @@ impl eframe::App for AdmGuiApp {
 
                 if ui.button(s.btn_options).clicked() {
                     self.options_dlg.open_with(self.settings.clone(), main_queue_max);
+                    self.client.send(MessageBody::GetDiagnostics);
                 }
                 ui.separator();
 
@@ -389,10 +393,14 @@ impl eframe::App for AdmGuiApp {
             &self.settings.download_dir,
             &self.client,
         );
-        if let Some((updated, next_max_concurrent)) =
-            self.options_dlg
-                .show(ctx, self.lang, &categories_all, &self.client)
-        {
+        if let Some((updated, next_max_concurrent)) = self.options_dlg.show(
+            ctx,
+            self.lang,
+            &categories_all,
+            is_connected,
+            diagnostics_report.as_ref(),
+            &self.client,
+        ) {
             self.apply_new_settings(updated);
             self.client.send(MessageBody::UpdateQueue {
                 queue_id: MAIN_QUEUE_ID.into(),

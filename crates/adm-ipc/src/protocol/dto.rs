@@ -140,3 +140,24 @@ pub struct TaskStatusDto {
     #[serde(default)]
     pub segments: Vec<SegmentDto>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NativeHostStatusDto {
+    pub browser: String,
+    pub installed: bool,
+    pub manifest_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HealthDiagnosticsDto {
+    pub daemon_ok: bool,
+    pub daemon_version: String,
+    pub ws_ok: bool,
+    pub ws_url: String,
+    pub autostart_enabled: bool,
+    pub native_hosts: Vec<NativeHostStatusDto>,
+    pub ffmpeg_available: bool,
+    pub ffmpeg_path: Option<String>,
+    pub ffmpeg_version: Option<String>,
+    pub ffmpeg_capability_note: String,
+}

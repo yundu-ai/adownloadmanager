@@ -1,6 +1,7 @@
 use adm_ipc::{
-    load_or_create_token, AppSettings, CategoryRule, DownloadOfferDto, Envelope, MessageBody,
-    QueueDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    load_or_create_token, AppSettings, CategoryRule, DownloadOfferDto, Envelope,
+    HealthDiagnosticsDto, MessageBody, QueueDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    MAIN_QUEUE_ID,
 };
 use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
@@ -18,6 +19,7 @@ pub struct ClientSnapshot {
     pub categories: Vec<CategoryRule>,
     pub queues: Vec<QueueDto>,
     pub pending_offers: Vec<DownloadOfferDto>,
+    pub diagnostics: Option<HealthDiagnosticsDto>,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -38,6 +40,7 @@ impl Default for ClientSnapshot {
                 running: true,
             }],
             pending_offers: Vec::new(),
+            diagnostics: None,
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -149,6 +152,7 @@ async fn run_ws_loop(
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListCategories).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListQueues).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListPendingOffers).await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::GetDiagnostics).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await;
 
                 if init_ok {
@@ -249,6 +253,10 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         } => {
             g.pending_offers.retain(|o| o.offer_id != offer_id);
             accepted
+        }
+        MessageBody::DiagnosticsReport { report } => {
+            g.diagnostics = Some(report);
+            false
         }
         MessageBody::SettingsSnapshot {
             settings,

@@ -1,5 +1,7 @@
 mod categories;
+mod diagnostics;
 mod dispatch;
+mod dispatch_admin;
 mod lifecycle;
 mod offers;
 pub mod post_process;
