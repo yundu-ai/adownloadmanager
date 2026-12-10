@@ -272,9 +272,10 @@ pub(crate) fn spawn_reporter(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut last_bytes = scheduler.snapshot().downloaded_bytes;
+        let mut last_seg_bytes: HashMap<u64, u64> = HashMap::new();
         let mut last_tick = Instant::now();
         while !done_flag.load(Ordering::Relaxed) {
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
             let snap = scheduler.snapshot();
             let now = Instant::now();
             let dt = now.duration_since(last_tick).as_secs_f64().max(0.001);
@@ -282,6 +283,14 @@ pub(crate) fn spawn_reporter(
             let speed_bps = (delta as f64 / dt) as u64;
             last_bytes = snap.downloaded_bytes;
             last_tick = now;
+
+            let mut segment_speeds = HashMap::with_capacity(snap.segments.len());
+            for seg in &snap.segments {
+                let dl = seg.downloaded();
+                let prev = last_seg_bytes.insert(seg.id, dl).unwrap_or(0);
+                let seg_delta = dl.saturating_sub(prev);
+                segment_speeds.insert(seg.id, (seg_delta as f64 / dt) as u64);
+            }
 
             if let Some(tx) = &progress_tx {
                 let _ = tx.send(ProgressEvent {
@@ -291,6 +300,7 @@ pub(crate) fn spawn_reporter(
                     active_workers: snap.active_workers,
                     total_splits: snap.total_splits,
                     segments: snap.segments.clone(),
+                    segment_speeds,
                 });
             }
 

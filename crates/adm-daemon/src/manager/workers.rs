@@ -2,7 +2,7 @@ use adm_core::{
     ConflictPolicy as CoreConflictPolicy, DownloadControl, DownloadRequest, ProgressEvent,
     SegmentState,
 };
-use adm_ipc::{ConflictPolicy, Envelope, MessageBody, SegmentDto};
+use adm_ipc::{ConflictPolicy, Envelope, MessageBody, SegmentDto, TaskCompletionAction};
 use adm_media::{MediaDownloadOptions, MediaProgressEvent, RemuxBackend};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -62,16 +62,30 @@ impl DownloadManager {
                 let segs: Vec<SegmentDto> = ev
                     .segments
                     .iter()
-                    .map(|s| SegmentDto {
-                        id: s.id,
-                        start: s.start,
-                        current: s.current,
-                        end: s.end,
-                        state: match s.state {
-                            SegmentState::Pending => "pending".into(),
-                            SegmentState::Active => "active".into(),
-                            SegmentState::Completed => "completed".into(),
-                        },
+                    .map(|s| {
+                        let downloaded = s.downloaded();
+                        let speed = ev.segment_speeds.get(&s.id).copied().unwrap_or(0);
+                        let (state, detail_state) = match s.state {
+                            SegmentState::Pending => ("pending", "pending"),
+                            SegmentState::Active => {
+                                if downloaded == 0 && speed == 0 {
+                                    ("active", "connecting")
+                                } else {
+                                    ("active", "receiving")
+                                }
+                            }
+                            SegmentState::Completed => ("completed", "completed"),
+                        };
+                        SegmentDto {
+                            id: s.id,
+                            start: s.start,
+                            current: s.current,
+                            end: s.end,
+                            state: state.into(),
+                            detail_state: detail_state.into(),
+                            downloaded_bytes: downloaded,
+                            speed_bps: speed,
+                        }
                     })
                     .collect();
 
@@ -147,6 +161,7 @@ impl DownloadManager {
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
+            let mut on_complete_action: Option<(TaskCompletionAction, PathBuf)> = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
                     if entry.launch_id == launch_id {
@@ -165,6 +180,12 @@ impl DownloadManager {
                                 entry.status.filename = name.to_string();
                             }
                         }
+                        if final_status == "completed" {
+                            on_complete_action = Some((
+                                entry.status.completion_action,
+                                PathBuf::from(&entry.status.output_path),
+                            ));
+                        }
                         let _ = mgr.store.update_completion(
                             &tid,
                             &entry.status.filename,
@@ -181,6 +202,9 @@ impl DownloadManager {
             }
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
+            }
+            if let Some((action, path)) = on_complete_action {
+                mgr.run_task_completion_action(action, &path);
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;
@@ -215,10 +239,10 @@ impl DownloadManager {
                     .enumerate()
                     .map(|(idx, &st)| {
                         let s = idx as u64;
-                        let (cur, state_str) = match st {
-                            2 => (s + 1, "completed"),
-                            1 => (s + 1, "active"),
-                            _ => (s, "pending"),
+                        let (cur, state_str, detail_str) = match st {
+                            2 => (s + 1, "completed", "completed"),
+                            1 => (s + 1, "active", "receiving"),
+                            _ => (s, "pending", "pending"),
                         };
                         SegmentDto {
                             id: s + 1,
@@ -226,6 +250,9 @@ impl DownloadManager {
                             current: cur,
                             end: s + 1,
                             state: state_str.into(),
+                            detail_state: detail_str.into(),
+                            downloaded_bytes: if st == 2 { 1 } else { 0 },
+                            speed_bps: 0,
                         }
                     })
                     .collect();
@@ -310,6 +337,7 @@ impl DownloadManager {
             };
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
+            let mut on_complete_action: Option<(TaskCompletionAction, PathBuf)> = None;
             {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid_main) {
                     if entry.launch_id == launch_id {
@@ -323,6 +351,12 @@ impl DownloadManager {
                         if let Some(b) = bytes {
                             entry.status.downloaded_bytes = b;
                             entry.status.total_bytes = Some(b);
+                        }
+                        if status.starts_with("completed") {
+                            on_complete_action = Some((
+                                entry.status.completion_action,
+                                PathBuf::from(&entry.status.output_path),
+                            ));
                         }
                         let _ = mgr.store.update_progress(
                             &tid_main,
@@ -338,6 +372,9 @@ impl DownloadManager {
             }
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
+            }
+            if let Some((action, path)) = on_complete_action {
+                mgr.run_task_completion_action(action, &path);
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;
@@ -359,5 +396,21 @@ impl DownloadManager {
                 }
             }
         });
+    }
+
+    pub(crate) fn run_task_completion_action(
+        &self,
+        action: TaskCompletionAction,
+        output_path: &std::path::Path,
+    ) {
+        match action {
+            TaskCompletionAction::None => {}
+            TaskCompletionAction::OpenFile => {
+                let _ = self.platform.open_file(output_path);
+            }
+            TaskCompletionAction::RevealInFolder => {
+                let _ = self.platform.reveal_in_folder(output_path);
+            }
+        }
     }
 }

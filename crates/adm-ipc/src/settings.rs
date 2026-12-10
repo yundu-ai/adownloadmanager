@@ -84,6 +84,9 @@ pub struct AppSettings {
     /// When true, closing the main window hides it to the system tray instead of exiting the GUI.
     #[serde(default = "default_close_to_tray")]
     pub close_to_tray: bool,
+    /// When true, automatically open an independent task progress window when a download starts.
+    #[serde(default)]
+    pub auto_open_progress_window: bool,
 }
 
 fn default_close_to_tray() -> bool {
@@ -112,6 +115,7 @@ impl Default for AppSettings {
             conflict_policy: ConflictPolicy::default(),
             silent_download_mode: false,
             close_to_tray: true,
+            auto_open_progress_window: false,
         }
     }
 }
@@ -145,6 +149,7 @@ impl fmt::Debug for AppSettings {
             .field("conflict_policy", &self.conflict_policy)
             .field("silent_download_mode", &self.silent_download_mode)
             .field("close_to_tray", &self.close_to_tray)
+            .field("auto_open_progress_window", &self.auto_open_progress_window)
             .finish()
     }
 }

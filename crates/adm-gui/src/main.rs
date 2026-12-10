@@ -8,6 +8,7 @@ mod ipc_client;
 mod offer_dialog;
 mod options;
 mod picker;
+mod progress_window;
 mod sidebar;
 mod speed_limiter_ui;
 mod task_properties;
@@ -30,6 +31,7 @@ use i18n::{tr, translate_status, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
 use offer_dialog::OfferDialogsState;
 use options::OptionsDialogState;
+use progress_window::TaskProgressWindowsState;
 use sidebar::{show_sidebar, SidebarFilter};
 use speed_limiter_ui::SpeedLimiterUiState;
 use task_properties::TaskPropertiesDialogState;
@@ -52,6 +54,7 @@ struct AdmGuiApp {
     options_dlg: OptionsDialogState,
     add_dialogs: AddDialogsState,
     offer_dialogs: OfferDialogsState,
+    progress_windows: TaskProgressWindowsState,
     props_dialog: TaskPropertiesDialogState,
     table: TaskTableState,
     speed_limiter_ui: SpeedLimiterUiState,
@@ -83,6 +86,7 @@ impl AdmGuiApp {
             options_dlg,
             add_dialogs: AddDialogsState::new(default_conns),
             offer_dialogs: OfferDialogsState::default(),
+            progress_windows: TaskProgressWindowsState::default(),
             props_dialog: TaskPropertiesDialogState::default(),
             table: TaskTableState::default(),
             speed_limiter_ui: SpeedLimiterUiState::new(initial_limit_kbps),
@@ -391,11 +395,16 @@ impl eframe::App for AdmGuiApp {
             ) {
                 match action {
                     TableAction::OpenProperties(task) => self.props_dialog.open_for(&task),
+                    TableAction::OpenProgressWindow(tid) => self.progress_windows.open_task(tid),
                     TableAction::RequestDelete(_) => {}
                 }
             }
         });
 
+        self.progress_windows
+            .sync_auto_open(&tasks_all, self.settings.auto_open_progress_window);
+        self.progress_windows
+            .show(ctx, self.lang, &tasks_all, &self.client);
         self.add_dialogs.show(ctx, self.lang, &self.client);
         self.props_dialog.show(ctx, self.lang, &self.client);
         self.offer_dialogs.show(

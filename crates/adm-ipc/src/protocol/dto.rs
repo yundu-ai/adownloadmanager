@@ -66,6 +66,15 @@ pub struct DownloadOfferDto {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskCompletionAction {
+    #[default]
+    None,
+    OpenFile,
+    RevealInFolder,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SegmentDto {
     pub id: u64,
@@ -73,6 +82,12 @@ pub struct SegmentDto {
     pub current: u64,
     pub end: u64,
     pub state: String,
+    #[serde(default)]
+    pub detail_state: String,
+    #[serde(default)]
+    pub downloaded_bytes: u64,
+    #[serde(default)]
+    pub speed_bps: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +121,8 @@ pub struct TaskStatusDto {
     pub status: String,
     #[serde(default)]
     pub speed_limit_bps: Option<u64>,
+    #[serde(default)]
+    pub completion_action: TaskCompletionAction,
     #[serde(default)]
     pub created_at: i64,
     #[serde(default)]

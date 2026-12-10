@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use crate::settings::{AppSettings, ConflictPolicy};
 pub use dto::{
     default_queue_id, CategoryRule, DownloadOfferDto, OfferAction, QueueDto,
-    RemuxBackendPreference, SegmentDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    MAIN_QUEUE_ID,
+    RemuxBackendPreference, SegmentDto, TaskCompletionAction, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -261,6 +261,11 @@ pub enum MessageBody {
     SetTaskSpeedLimit {
         task_id: String,
         rate_bps: Option<u64>,
+    },
+    /// Set what action to automatically execute via `OsPlatform` when this task completes.
+    SetTaskCompletionAction {
+        task_id: String,
+        action: TaskCompletionAction,
     },
     /// Resolve a task paused in `"conflict"` state under `ConflictPolicy::Ask`.
     ResolveConflict {

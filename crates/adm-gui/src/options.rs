@@ -167,6 +167,11 @@ impl OptionsDialogState {
                             &mut self.draft.silent_download_mode,
                             s.opt_silent_download_mode,
                         );
+                        ui.add_space(4.0);
+                        ui.checkbox(
+                            &mut self.draft.auto_open_progress_window,
+                            s.opt_auto_open_progress,
+                        );
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             ui.label(s.opt_conflict_policy);

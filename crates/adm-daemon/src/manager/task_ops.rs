@@ -1,4 +1,4 @@
-use adm_ipc::ConflictPolicy;
+use adm_ipc::{ConflictPolicy, TaskCompletionAction};
 use adm_store::{resolve_category_dir, unix_now, StoredTask};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,23 @@ impl DownloadManager {
         self.platform
             .reveal_in_folder(&path)
             .map_err(|e| e.to_string())
+    }
+
+    pub async fn set_task_completion_action(
+        &self,
+        task_id: &str,
+        action: TaskCompletionAction,
+    ) -> bool {
+        let dto = {
+            let mut guard = self.tasks.write().await;
+            let Some(entry) = guard.get_mut(task_id) else {
+                return false;
+            };
+            entry.status.completion_action = action;
+            entry.status.clone()
+        };
+        self.broadcast_task_progress(&dto);
+        true
     }
 
     pub async fn update_task_properties(

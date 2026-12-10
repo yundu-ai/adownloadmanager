@@ -419,6 +419,17 @@ impl DownloadManager {
                     }),
                 }
             }
+            MessageBody::SetTaskCompletionAction { task_id, action } => {
+                let ok = self.set_task_completion_action(&task_id, action).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "task completion action updated".into()
+                    } else {
+                        "task not found".into()
+                    }),
+                }
+            }
             MessageBody::ResolveConflict { task_id, policy } => {
                 let ok = self.resolve_conflict(&task_id, policy).await;
                 MessageBody::Ack {

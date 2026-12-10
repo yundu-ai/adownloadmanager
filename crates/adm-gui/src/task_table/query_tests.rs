@@ -20,6 +20,7 @@ fn sample_task(id: &str, name: &str, total: u64, speed: u64, created: i64) -> Ta
         total_splits: 1,
         status: "downloading".into(),
         speed_limit_bps: None,
+        completion_action: adm_ipc::TaskCompletionAction::None,
         created_at: created,
         referer: None,
         description: None,

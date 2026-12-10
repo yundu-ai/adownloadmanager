@@ -16,6 +16,7 @@ pub use query::{
 
 pub enum TableAction {
     OpenProperties(TaskStatusDto),
+    OpenProgressWindow(String),
     RequestDelete(Vec<String>),
 }
 
@@ -153,6 +154,9 @@ impl TaskTableState {
                         if resp.clicked() {
                             self.handle_row_click(ctx, &visible_ids, row_idx, &t.task_id);
                         }
+                        if resp.double_clicked() {
+                            action = Some(TableAction::OpenProgressWindow(t.task_id.clone()));
+                        }
 
                         resp.context_menu(|ui| {
                             if let Some(a) = self.draw_context_menu(
@@ -278,6 +282,10 @@ impl TaskTableState {
         let batch_ids = self.selected_list();
         let mut action = None;
 
+        if ui.button(s.ctx_progress_window).clicked() {
+            action = Some(TableAction::OpenProgressWindow(t.task_id.clone()));
+            ui.close_menu();
+        }
         if ui.button(s.ctx_open_file).clicked() {
             client.send(MessageBody::OpenTaskFile {
                 task_id: t.task_id.clone(),

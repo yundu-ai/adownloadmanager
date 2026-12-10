@@ -105,6 +105,8 @@ pub struct ProgressEvent {
     pub active_workers: usize,
     pub total_splits: u64,
     pub segments: Vec<Segment>,
+    #[serde(default)]
+    pub segment_speeds: HashMap<u64, u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

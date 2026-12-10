@@ -294,6 +294,7 @@ impl DownloadEngine {
                 active_workers: 0,
                 total_splits: snap.total_splits,
                 segments: snap.segments,
+                segment_speeds: std::collections::HashMap::new(),
             });
         }
 
@@ -394,13 +395,22 @@ impl DownloadEngine {
                 last_bytes = offset;
                 last_tick = Instant::now();
                 if let Some(tx) = &progress_tx {
+                    let mut seg_speeds = std::collections::HashMap::new();
+                    seg_speeds.insert(1, speed);
                     let _ = tx.send(ProgressEvent {
                         downloaded_bytes: offset,
                         total_bytes: probe.total_size,
                         speed_bps: speed,
                         active_workers: 1,
                         total_splits: 0,
-                        segments: vec![],
+                        segments: vec![crate::scheduler::Segment {
+                            id: 1,
+                            start: 0,
+                            current: offset,
+                            end: probe.total_size.unwrap_or(offset),
+                            state: crate::scheduler::SegmentState::Active,
+                        }],
+                        segment_speeds: seg_speeds,
                     });
                 }
             }

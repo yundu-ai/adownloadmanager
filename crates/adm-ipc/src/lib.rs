@@ -12,7 +12,7 @@ pub use framing::{
 };
 pub use protocol::{
     default_queue_id, is_active_task_status, CategoryRule, DownloadOfferDto, Envelope, MessageBody,
-    OfferAction, QueueDto, RemuxBackendPreference, SegmentDto, TaskStatusDto,
+    OfferAction, QueueDto, RemuxBackendPreference, SegmentDto, TaskCompletionAction, TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_WS_PORT, MAIN_QUEUE_ID, NATIVE_HOST_NAME,
     PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };

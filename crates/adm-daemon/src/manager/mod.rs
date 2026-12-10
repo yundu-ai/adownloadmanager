@@ -10,8 +10,8 @@ mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{
-    ConflictPolicy, Envelope, QueueDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    MAIN_QUEUE_ID, REDACTED_SECRET,
+    ConflictPolicy, Envelope, QueueDto, TaskCompletionAction, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID, REDACTED_SECRET,
 };
 use adm_media::{MediaDownloader, RemuxBackend};
 use adm_platform::{OsPlatform, RealOsPlatform};
@@ -155,6 +155,7 @@ impl DownloadManager {
                     total_splits: r.total_splits,
                     status: r.status.clone(),
                     speed_limit_bps: r.speed_limit_bps,
+                    completion_action: TaskCompletionAction::None,
                     created_at: r.created_at,
                     referer: r.referer.clone().or_else(|| {
                         r.headers

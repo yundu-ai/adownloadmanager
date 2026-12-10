@@ -1,6 +1,7 @@
 use adm_core::DownloadControl;
 use adm_ipc::{
-    ConflictPolicy, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    ConflictPolicy, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
 use adm_store::{resolve_category_dir, unix_now, StoredTask};
@@ -256,6 +257,7 @@ impl DownloadManager {
                 total_splits: 0,
                 status: initial_status.into(),
                 speed_limit_bps,
+                completion_action: TaskCompletionAction::None,
                 created_at: now,
                 referer: referer_val,
                 description: None,
@@ -450,6 +452,7 @@ impl DownloadManager {
                 total_splits: 0,
                 status: dto_status.into(),
                 speed_limit_bps,
+                completion_action: TaskCompletionAction::None,
                 created_at: now,
                 referer: referer_val,
                 description: None,
