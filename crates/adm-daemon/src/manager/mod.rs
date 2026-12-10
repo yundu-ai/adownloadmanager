@@ -1,6 +1,7 @@
 mod categories;
 mod dispatch;
 mod lifecycle;
+mod offers;
 mod queue;
 mod spawn;
 pub mod title;
@@ -16,7 +17,7 @@ use adm_platform::{OsPlatform, RealOsPlatform};
 use adm_store::{AppSettings, TaskStore, MAIN_QUEUE_NAME};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 use tracing::warn;
@@ -54,6 +55,8 @@ pub struct DownloadManager {
     pub(crate) ws_port: u16,
     pub(crate) queues: Arc<RwLock<HashMap<String, QueueDto>>>,
     pub(crate) tasks: Arc<RwLock<HashMap<String, TaskEntry>>>,
+    pub(crate) pending_offers: Arc<RwLock<HashMap<String, offers::PendingOffer>>>,
+    gui_clients: Arc<AtomicUsize>,
     pub(crate) events_tx: broadcast::Sender<Envelope>,
     seq_gen: Arc<AtomicU64>,
 }
@@ -186,9 +189,23 @@ impl DownloadManager {
             ws_port,
             queues: Arc::new(RwLock::new(initial_queues)),
             tasks: Arc::new(RwLock::new(initial)),
+            pending_offers: Arc::new(RwLock::new(HashMap::new())),
+            gui_clients: Arc::new(AtomicUsize::new(0)),
             events_tx,
             seq_gen: Arc::new(AtomicU64::new(1000)),
         })
+    }
+
+    pub fn register_gui_client(&self) {
+        self.gui_clients.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn unregister_gui_client(&self) {
+        self.gui_clients.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    pub fn gui_client_count(&self) -> usize {
+        self.gui_clients.load(Ordering::SeqCst)
     }
 
     pub fn platform(&self) -> &Arc<dyn OsPlatform> {

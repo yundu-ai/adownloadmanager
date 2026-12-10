@@ -78,6 +78,9 @@ pub struct AppSettings {
     pub proxy_password: String,
     #[serde(default)]
     pub conflict_policy: ConflictPolicy,
+    /// When true, browser-captured Download Offers skip the confirmation dialog and start immediately.
+    #[serde(default)]
+    pub silent_download_mode: bool,
 }
 
 impl Default for AppSettings {
@@ -100,6 +103,7 @@ impl Default for AppSettings {
             proxy_username: String::new(),
             proxy_password: String::new(),
             conflict_policy: ConflictPolicy::default(),
+            silent_download_mode: false,
         }
     }
 }
@@ -131,6 +135,7 @@ impl fmt::Debug for AppSettings {
                 },
             )
             .field("conflict_policy", &self.conflict_policy)
+            .field("silent_download_mode", &self.silent_download_mode)
             .finish()
     }
 }

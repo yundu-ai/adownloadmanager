@@ -1,6 +1,6 @@
 use adm_ipc::{
-    load_or_create_token, AppSettings, CategoryRule, Envelope, MessageBody, QueueDto,
-    TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    load_or_create_token, AppSettings, CategoryRule, DownloadOfferDto, Envelope, MessageBody,
+    QueueDto, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_platform::spawn_sibling_daemon;
 use futures_util::{SinkExt, StreamExt};
@@ -17,6 +17,7 @@ pub struct ClientSnapshot {
     pub tasks: Vec<TaskStatusDto>,
     pub categories: Vec<CategoryRule>,
     pub queues: Vec<QueueDto>,
+    pub pending_offers: Vec<DownloadOfferDto>,
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
@@ -36,6 +37,7 @@ impl Default for ClientSnapshot {
                 max_concurrent: DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
                 running: true,
             }],
+            pending_offers: Vec::new(),
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
@@ -146,6 +148,7 @@ async fn run_ws_loop(
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::GetSettings).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListCategories).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListQueues).await
+                    && send_envelope(&mut ws_write, &mut seq, MessageBody::ListPendingOffers).await
                     && send_envelope(&mut ws_write, &mut seq, MessageBody::ListTasks).await;
 
                 if init_ok {
@@ -224,6 +227,28 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         MessageBody::QueueList { queues } => {
             g.queues = queues;
             false
+        }
+        MessageBody::PendingOffersList { offers } => {
+            g.pending_offers = offers;
+            false
+        }
+        MessageBody::DownloadOfferPending { offer } => {
+            if let Some(existing) = g
+                .pending_offers
+                .iter_mut()
+                .find(|o| o.offer_id == offer.offer_id)
+            {
+                *existing = offer;
+            } else {
+                g.pending_offers.push(offer);
+            }
+            false
+        }
+        MessageBody::DownloadOfferResolved {
+            offer_id, accepted, ..
+        } => {
+            g.pending_offers.retain(|o| o.offer_id != offer_id);
+            accepted
         }
         MessageBody::SettingsSnapshot {
             settings,

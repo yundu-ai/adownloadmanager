@@ -30,6 +30,7 @@ class AdmBridge {
     this.excludedDomains = new Set();
     this.altSuppressed = false;
     this.pausedDownloads = new Map(); // downloadId -> { suggest, item }
+    this.pendingOffers = new Map(); // offerId -> { item, suggest, timer }
     this.postCache = new PostRequestCache();
     this.tabMedia = new Map(); // tabId -> Map<mediaUrl, entry>
     this.tasks = new Map(); // taskId -> TaskStatusDto
@@ -317,6 +318,24 @@ class AdmBridge {
     }
     if (env.type === "task_progress") {
       this.tasks.set(env.task_id, env);
+      return;
+    }
+    if (env.type === "download_offer_resolved") {
+      this.resolvePendingOffer(env.offer_id, !!env.accepted);
+    }
+  }
+
+  resolvePendingOffer(offerId, accepted) {
+    const entry = this.pendingOffers.get(offerId);
+    if (!entry) return;
+    this.pendingOffers.delete(offerId);
+    clearTimeout(entry.timer);
+    if (accepted) {
+      chrome.downloads.cancel(entry.item.id, () => void chrome.runtime.lastError);
+      chrome.downloads.erase({ id: entry.item.id }, () => void chrome.runtime.lastError);
+    } else {
+      entry.suggest();
+      chrome.downloads.resume(entry.item.id, () => void chrome.runtime.lastError);
     }
   }
 
@@ -326,6 +345,9 @@ class AdmBridge {
       p.reject(new Error(reason));
     }
     this.pending.clear();
+    for (const [offerId] of Array.from(this.pendingOffers.entries())) {
+      this.resolvePendingOffer(offerId, false);
+    }
   }
 
   // ---- MV3 Download Interception (Pause -> Offer -> Cancel / Resume) ----
@@ -384,12 +406,24 @@ class AdmBridge {
             method: postEntry ? postEntry.method : null,
             post_body_b64: postEntry ? postEntry.postBodyB64 : null,
           },
-          3000
+          5000
         );
 
         if (decision.type === "download_decision" && decision.accepted) {
           chrome.downloads.cancel(item.id, () => void chrome.runtime.lastError);
           chrome.downloads.erase({ id: item.id }, () => void chrome.runtime.lastError);
+          return;
+        }
+        if (
+          decision.type === "download_decision" &&
+          decision.pending_confirmation &&
+          decision.offer_id
+        ) {
+          const offerId = decision.offer_id;
+          const timer = setTimeout(() => {
+            this.resolvePendingOffer(offerId, false);
+          }, 5 * 60 * 1000);
+          this.pendingOffers.set(offerId, { item, suggest, timer });
           return;
         }
       } catch {}

@@ -5,6 +5,7 @@ mod dialogs;
 mod fonts;
 mod i18n;
 mod ipc_client;
+mod offer_dialog;
 mod options;
 mod sidebar;
 mod speed_limiter_ui;
@@ -23,6 +24,7 @@ use tokio::runtime::Runtime;
 use dialogs::AddDialogsState;
 use i18n::{tr, translate_category, translate_status, Language};
 use ipc_client::{request_focus_existing_gui, DaemonClient};
+use offer_dialog::OfferDialogsState;
 use options::OptionsDialogState;
 use sidebar::{matches_filter, show_sidebar, SidebarFilter};
 use speed_limiter_ui::SpeedLimiterUiState;
@@ -39,6 +41,7 @@ struct AdmGuiApp {
     seen_focus_counter: u64,
     options_dlg: OptionsDialogState,
     add_dialogs: AddDialogsState,
+    offer_dialogs: OfferDialogsState,
     speed_limiter_ui: SpeedLimiterUiState,
     transient_status: Option<(String, Instant)>,
 }
@@ -64,6 +67,7 @@ impl AdmGuiApp {
             seen_focus_counter: 0,
             options_dlg,
             add_dialogs: AddDialogsState::new(default_conns),
+            offer_dialogs: OfferDialogsState::default(),
             speed_limiter_ui: SpeedLimiterUiState::new(initial_limit_kbps),
             transient_status: None,
         }
@@ -112,6 +116,7 @@ impl eframe::App for AdmGuiApp {
         let tasks_all = snap.tasks;
         let categories_all = snap.categories;
         let queues_all = snap.queues;
+        let pending_offers = snap.pending_offers;
         let main_queue_max = queues_all
             .iter()
             .find(|q| q.queue_id == MAIN_QUEUE_ID)
@@ -395,6 +400,15 @@ impl eframe::App for AdmGuiApp {
         });
 
         self.add_dialogs.show(ctx, self.lang, &self.client);
+        self.offer_dialogs.show(
+            ctx,
+            self.lang,
+            &pending_offers,
+            &categories_all,
+            &queues_all,
+            &self.settings.download_dir,
+            &self.client,
+        );
         if let Some((updated, next_max_concurrent)) =
             self.options_dlg
                 .show(ctx, self.lang, &categories_all, &self.client)

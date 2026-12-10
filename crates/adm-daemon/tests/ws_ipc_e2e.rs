@@ -336,7 +336,10 @@ async fn local_ipc_socket_roundtrips_framed_envelopes() {
     #[cfg(windows)]
     let endpoint = format!(r"\\.\pipe\adm-test-{}", uuid::Uuid::new_v4());
     #[cfg(unix)]
-    let endpoint = dir.join("test.sock").display().to_string();
+    let endpoint = format!(
+        "/tmp/adm_t_{}.sock",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    );
 
     let ep_server = endpoint.clone();
     tokio::spawn(async move {
@@ -373,4 +376,6 @@ async fn local_ipc_socket_roundtrips_framed_envelopes() {
     assert!(matches!(reply.body, MessageBody::Welcome { .. }));
 
     let _ = std::fs::remove_dir_all(&dir);
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&endpoint);
 }

@@ -6,6 +6,7 @@ use adm_media::RemuxBackend;
 use adm_store::AppSettings;
 use tracing::info;
 
+use super::offers::{OfferInput, OfferResponseInput};
 use super::{infer_name_from_url, DownloadManager};
 
 pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
@@ -71,48 +72,67 @@ impl DownloadManager {
             }
             MessageBody::Ping => MessageBody::Pong,
             MessageBody::OfferDownload {
+                browser_download_id,
                 url,
                 final_url,
                 filename,
+                mime,
+                file_size,
                 referer,
                 cookies,
                 user_agent,
-                mut headers,
+                headers,
                 method,
                 post_body_b64,
-                ..
             } => {
-                let target_url = final_url.unwrap_or(url);
-                if let Some(r) = referer {
-                    headers.insert("Referer".into(), r);
-                }
-                if let Some(c) = cookies {
-                    headers.insert("Cookie".into(), c);
-                }
-                if let Some(ua) = user_agent {
-                    headers.insert("User-Agent".into(), ua);
-                }
-                let fname = filename
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| infer_name_from_url(&target_url));
-                let task_id = self
-                    .spawn_file_download_with_options(
-                        target_url,
-                        fname,
-                        headers,
-                        None,
-                        None,
-                        None,
-                        method,
-                        post_body_b64,
-                    )
+                self.handle_offer_download(OfferInput {
+                    browser_download_id,
+                    url,
+                    final_url,
+                    filename,
+                    mime,
+                    file_size,
+                    referer,
+                    cookies,
+                    user_agent,
+                    headers,
+                    method,
+                    post_body_b64,
+                })
+                .await
+            }
+            MessageBody::RespondDownloadOffer {
+                offer_id,
+                action,
+                filename,
+                category,
+                save_dir,
+                queue_id,
+                conflict_policy,
+            } => {
+                let ok = self
+                    .respond_download_offer(OfferResponseInput {
+                        offer_id,
+                        action,
+                        filename,
+                        category,
+                        save_dir,
+                        queue_id,
+                        conflict_policy,
+                    })
                     .await;
-                MessageBody::DownloadDecision {
-                    accepted: true,
-                    task_id: Some(task_id),
-                    reason: None,
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "offer resolved".into()
+                    } else {
+                        "offer not found".into()
+                    }),
                 }
             }
+            MessageBody::ListPendingOffers => MessageBody::PendingOffersList {
+                offers: self.list_pending_offers().await,
+            },
             MessageBody::DownloadFile {
                 url,
                 filename,
@@ -142,6 +162,8 @@ impl DownloadManager {
                     accepted: true,
                     task_id: Some(task_id),
                     reason: None,
+                    offer_id: None,
+                    pending_confirmation: false,
                 }
             }
             MessageBody::MediaDetected {
@@ -172,6 +194,8 @@ impl DownloadManager {
                     accepted: true,
                     task_id: Some(task_id),
                     reason: None,
+                    offer_id: None,
+                    pending_confirmation: false,
                 }
             }
             MessageBody::ListTasks => MessageBody::TaskList {

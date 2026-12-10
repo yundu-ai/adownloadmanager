@@ -3,8 +3,9 @@ use adm_ipc::{
     ConflictPolicy, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
-use adm_store::{unix_now, StoredTask};
+use adm_store::{resolve_category_dir, unix_now, StoredTask};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -13,6 +14,22 @@ use uuid::Uuid;
 use super::queue::active_count_in_queue;
 use super::title::{self, is_media_manifest_url, media_mp4_name};
 use super::{DownloadManager, TaskEntry};
+
+pub struct FileDownloadParams {
+    pub url: String,
+    pub filename: String,
+    pub headers: HashMap<String, String>,
+    pub explicit_max_connections: Option<usize>,
+    pub speed_limit_bps: Option<u64>,
+    pub conflict_policy: Option<ConflictPolicy>,
+    pub method: Option<String>,
+    pub post_body_b64: Option<String>,
+    pub category_override: Option<String>,
+    pub save_dir_override: Option<PathBuf>,
+    pub queue_id: Option<String>,
+    pub start_paused: bool,
+    pub known_total_bytes: Option<u64>,
+}
 
 impl DownloadManager {
     pub async fn spawn_file_download(
@@ -49,6 +66,41 @@ impl DownloadManager {
         method: Option<String>,
         post_body_b64: Option<String>,
     ) -> String {
+        self.spawn_file_download_params(FileDownloadParams {
+            url,
+            filename,
+            headers,
+            explicit_max_connections,
+            speed_limit_bps,
+            conflict_policy,
+            method,
+            post_body_b64,
+            category_override: None,
+            save_dir_override: None,
+            queue_id: None,
+            start_paused: false,
+            known_total_bytes: None,
+        })
+        .await
+    }
+
+    pub async fn spawn_file_download_params(&self, params: FileDownloadParams) -> String {
+        let FileDownloadParams {
+            url,
+            filename,
+            headers,
+            explicit_max_connections,
+            speed_limit_bps,
+            conflict_policy,
+            method,
+            post_body_b64,
+            category_override,
+            save_dir_override,
+            queue_id,
+            start_paused,
+            known_total_bytes,
+        } = params;
+
         let normalized_method = method
             .as_deref()
             .map(str::trim)
@@ -74,15 +126,43 @@ impl DownloadManager {
         let effective_conns = self
             .resolve_effective_connections(&url, explicit_max_connections)
             .await;
-        let (category, dir) = self.resolve_category_and_dir(&filename, "file").await;
+        let (category, dir) = match (category_override, save_dir_override) {
+            (Some(cat), Some(dir)) => {
+                let _ = std::fs::create_dir_all(&dir);
+                (cat, dir)
+            }
+            (None, Some(dir)) => {
+                let (cat, _) = self.resolve_category_and_dir(&filename, "file").await;
+                let _ = std::fs::create_dir_all(&dir);
+                (cat, dir)
+            }
+            (Some(cat), None) => {
+                let base_dir = PathBuf::from(self.settings().await.download_dir);
+                let categories = self.list_categories();
+                let rule = categories
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&cat) || c.id.eq_ignore_ascii_case(&cat));
+                let dir = resolve_category_dir(&base_dir, rule, &cat);
+                let _ = std::fs::create_dir_all(&dir);
+                (rule.map(|r| r.name.clone()).unwrap_or(cat), dir)
+            }
+            (None, None) => self.resolve_category_and_dir(&filename, "file").await,
+        };
         let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
         let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);
-        let queue_id = MAIN_QUEUE_ID.to_string();
+        let requested_queue = queue_id
+            .filter(|q| !q.trim().is_empty())
+            .unwrap_or_else(|| MAIN_QUEUE_ID.to_string());
         let now = unix_now();
 
         let (launch_control, dto, final_filename, final_output_path) = {
             let queues_guard = self.queues.read().await;
+            let queue_id = if queues_guard.contains_key(&requested_queue) {
+                requested_queue
+            } else {
+                MAIN_QUEUE_ID.to_string()
+            };
             let mut tasks_guard = self.tasks.write().await;
 
             // Prevent concurrent same-name tasks from writing into the same `.admpart` file
@@ -113,8 +193,14 @@ impl DownloadManager {
                 .map(|q| (q.running, q.max_concurrent.max(1)))
                 .unwrap_or((true, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT));
             let active = active_count_in_queue(&tasks_guard, &queue_id);
-            let start_now = q_running && active < q_limit;
-            let initial_status = if start_now { "downloading" } else { "queued" };
+            let start_now = !start_paused && q_running && active < q_limit;
+            let initial_status = if start_paused {
+                "paused"
+            } else if start_now {
+                "downloading"
+            } else {
+                "queued"
+            };
             let launch_id = if start_now { self.next_seq() } else { 0 };
             let control = start_now.then(|| {
                 DownloadControl::with_global_limiter(
@@ -134,7 +220,7 @@ impl DownloadManager {
                 task_kind: "file".into(),
                 status: initial_status.into(),
                 downloaded_bytes: 0,
-                total_bytes: None,
+                total_bytes: known_total_bytes,
                 total_splits: 0,
                 max_connections: effective_conns,
                 speed_limit_bps,
@@ -158,7 +244,7 @@ impl DownloadManager {
                 queue_order,
                 task_kind: "file".into(),
                 downloaded_bytes: 0,
-                total_bytes: None,
+                total_bytes: known_total_bytes,
                 speed_bps: 0,
                 active_workers: 0,
                 total_splits: 0,

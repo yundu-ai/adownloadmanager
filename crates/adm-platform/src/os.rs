@@ -44,6 +44,7 @@ pub enum PlatformAction {
     InstallNativeHost { browser: BrowserKind, manifest_path: PathBuf },
     UninstallNativeHost { browser: BrowserKind },
     Power(PowerAction),
+    LaunchGui,
 }
 
 pub trait OsPlatform: Send + Sync {
@@ -59,6 +60,9 @@ pub trait OsPlatform: Send + Sync {
     fn uninstall_native_host(&self, browser: BrowserKind) -> Result<(), PlatformError>;
     fn power_action(&self, action: PowerAction) -> Result<(), PlatformError>;
     fn detect_ffmpeg(&self, override_path: Option<&Path>) -> Option<FfmpegInfo>;
+    fn launch_gui(&self) -> Result<(), PlatformError> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -174,6 +178,11 @@ impl OsPlatform for RealOsPlatform {
             version: first_line,
         })
     }
+
+    fn launch_gui(&self) -> Result<(), PlatformError> {
+        let _ = crate::process::spawn_sibling_gui();
+        Ok(())
+    }
 }
 
 fn spawn_detached(program: &str, args: &[&str]) -> Result<(), PlatformError> {
@@ -278,5 +287,10 @@ impl OsPlatform for FakeOsPlatform {
 
     fn detect_ffmpeg(&self, _override_path: Option<&Path>) -> Option<FfmpegInfo> {
         self.ffmpeg.lock().unwrap().clone()
+    }
+
+    fn launch_gui(&self) -> Result<(), PlatformError> {
+        self.actions.lock().unwrap().push(PlatformAction::LaunchGui);
+        Ok(())
     }
 }

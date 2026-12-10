@@ -1,5 +1,5 @@
 use adm_daemon::{run_ws_server_on_listener, DownloadManager};
-use adm_ipc::{CategoryRule, ConflictPolicy, Envelope, MessageBody};
+use adm_ipc::{CategoryRule, ConflictPolicy, Envelope, MessageBody, OfferAction};
 use adm_platform::FakeOsPlatform;
 use adm_store::TaskStore;
 use futures_util::{SinkExt, StreamExt};
@@ -255,7 +255,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
     assert_eq!(fname1, "archive.zip");
     assert_eq!(std::fs::read(dir.join("Compressed").join("archive.zip")).unwrap(), payload);
 
-    // 4. OfferDownload with .iso archives into <dir>/DiskImages/
+    // 4. OfferDownload with .iso proposes <dir>/DiskImages/ and archives there on StartNow
     let dec2 = send_reply(
         &mut ws,
         4,
@@ -276,13 +276,46 @@ async fn category_crud_and_auto_subdirectory_archiving() {
     )
     .await;
     let MessageBody::DownloadDecision {
-        accepted: true,
-        task_id: Some(tid2),
+        pending_confirmation: true,
+        offer_id: Some(offer_id),
         ..
     } = dec2.body
     else {
-        panic!("expected accepted OfferDownload");
+        panic!("expected pending confirmation OfferDownload");
     };
+    let _ = send_reply(
+        &mut ws,
+        40,
+        MessageBody::RespondDownloadOffer {
+            offer_id: offer_id.clone(),
+            action: OfferAction::StartNow,
+            filename: None,
+            category: None,
+            save_dir: None,
+            queue_id: None,
+            conflict_policy: None,
+        },
+    )
+    .await;
+    let tid2 = timeout(Duration::from_secs(5), async {
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            let env: Envelope = serde_json::from_str(&txt).unwrap();
+            if let MessageBody::DownloadOfferResolved {
+                offer_id: oid,
+                accepted: true,
+                task_id: Some(tid),
+                ..
+            } = env.body
+            {
+                if oid == offer_id {
+                    return tid;
+                }
+            }
+        }
+        panic!("WS closed before DownloadOfferResolved");
+    })
+    .await
+    .expect("timed out waiting for DownloadOfferResolved");
     let (st2, _, _) = wait_terminal(&mut ws, &tid2).await;
     assert_eq!(st2, "completed");
     assert_eq!(std::fs::read(dir.join("DiskImages").join("ubuntu.iso")).unwrap(), payload);

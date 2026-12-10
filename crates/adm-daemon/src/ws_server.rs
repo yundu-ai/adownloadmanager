@@ -1,4 +1,4 @@
-use adm_ipc::{is_authorized_ws_client, Envelope};
+use adm_ipc::{is_authorized_ws_client, Envelope, MessageBody};
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use tokio::net::{TcpListener, TcpStream};
@@ -74,6 +74,23 @@ async fn handle_ws_connection(
     info!(%peer, "WebSocket client connected");
     let (mut ws_write, mut ws_read) = ws_stream.split();
     let mut events_rx = manager.subscribe_events();
+    let mut is_gui_client = false;
+
+    struct GuiGuard {
+        manager: DownloadManager,
+        active: bool,
+    }
+    impl Drop for GuiGuard {
+        fn drop(&mut self) {
+            if self.active {
+                self.manager.unregister_gui_client();
+            }
+        }
+    }
+    let mut gui_guard = GuiGuard {
+        manager: manager.clone(),
+        active: false,
+    };
 
     loop {
         tokio::select! {
@@ -82,6 +99,15 @@ async fn handle_ws_connection(
                     Some(Ok(Message::Text(text))) => {
                         match serde_json::from_str::<Envelope>(&text) {
                             Ok(env) => {
+                                if !is_gui_client {
+                                    if let MessageBody::Hello { ref browser, .. } = env.body {
+                                        if browser == "adm-gui" {
+                                            is_gui_client = true;
+                                            gui_guard.active = true;
+                                            manager.register_gui_client();
+                                        }
+                                    }
+                                }
                                 let reply = manager.handle_envelope(env).await;
                                 let json = serde_json::to_string(&reply)?;
                                 ws_write.send(Message::Text(json.into())).await?;

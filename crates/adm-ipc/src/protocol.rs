@@ -50,6 +50,41 @@ pub enum RemuxBackendPreference {
     Ffmpeg,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferAction {
+    StartNow,
+    DownloadLater,
+    Reject,
+}
+
+/// Pending Download Offer pushed to desktop clients for pre-download confirmation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadOfferDto {
+    pub offer_id: String,
+    #[serde(default)]
+    pub browser_download_id: Option<i64>,
+    pub url: String,
+    pub filename: String,
+    #[serde(default)]
+    pub mime: Option<String>,
+    #[serde(default)]
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub supports_range: Option<bool>,
+    pub category: String,
+    pub save_dir: String,
+    #[serde(default = "default_queue_id")]
+    pub queue_id: String,
+    #[serde(default)]
+    pub conflict_policy: ConflictPolicy,
+    #[serde(default)]
+    pub referer: Option<String>,
+    #[serde(default)]
+    pub method: String,
+    pub created_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MessageBody {
@@ -121,6 +156,45 @@ pub enum MessageBody {
         task_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offer_id: Option<String>,
+        #[serde(default)]
+        pending_confirmation: bool,
+    },
+    /// Broadcast by daemon when a new Download Offer awaits user confirmation in the GUI.
+    DownloadOfferPending {
+        offer: DownloadOfferDto,
+    },
+    /// Sent by a desktop client to accept (start now / download later) or reject a Download Offer.
+    RespondDownloadOffer {
+        offer_id: String,
+        action: OfferAction,
+        #[serde(default)]
+        filename: Option<String>,
+        #[serde(default)]
+        category: Option<String>,
+        #[serde(default)]
+        save_dir: Option<String>,
+        #[serde(default)]
+        queue_id: Option<String>,
+        #[serde(default)]
+        conflict_policy: Option<ConflictPolicy>,
+    },
+    /// Broadcast by daemon once a pending Download Offer is accepted or rejected.
+    DownloadOfferResolved {
+        offer_id: String,
+        #[serde(default)]
+        browser_download_id: Option<i64>,
+        accepted: bool,
+        action: OfferAction,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    ListPendingOffers,
+    PendingOffersList {
+        offers: Vec<DownloadOfferDto>,
     },
     /// Reported by `content.js` / `document.js` (`ReadableStream.tee()`) when HLS/DASH/MP4 is sniffed.
     MediaDetected {

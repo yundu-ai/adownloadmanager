@@ -1,0 +1,210 @@
+mod en;
+mod zh_cn;
+
+use en::EN;
+use zh_cn::ZH_CN;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    ZhCn,
+    En,
+}
+
+impl Language {
+    pub fn from_code(code: &str) -> Self {
+        if code.to_ascii_lowercase().starts_with("en") {
+            Self::En
+        } else {
+            Self::ZhCn
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::ZhCn => "zh-CN",
+            Self::En => "en",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::ZhCn => "简体中文",
+            Self::En => "English",
+        }
+    }
+}
+
+pub struct Strings {
+    pub app_title: &'static str,
+    // Toolbar
+    pub btn_new_task: &'static str,
+    pub btn_media_stream: &'static str,
+    pub btn_resume: &'static str,
+    pub btn_stop: &'static str,
+    pub btn_stop_all: &'static str,
+    pub btn_delete: &'static str,
+    pub btn_delete_all: &'static str,
+    pub btn_options: &'static str,
+    pub btn_limiter_on: &'static str,
+    pub btn_limiter_off: &'static str,
+    pub btn_apply: &'static str,
+    pub task_limit_label: &'static str,
+    pub total_speed: &'static str,
+    // Sidebar
+    pub categories: &'static str,
+    pub cat_all: &'static str,
+    pub cat_active: &'static str,
+    pub cat_queued: &'static str,
+    pub cat_completed: &'static str,
+    pub cat_paused: &'static str,
+    pub cat_video: &'static str,
+    pub cat_music: &'static str,
+    pub cat_compressed: &'static str,
+    pub cat_programs: &'static str,
+    pub cat_documents: &'static str,
+    pub cat_general: &'static str,
+    // Queues
+    pub queues_heading: &'static str,
+    pub main_queue_name: &'static str,
+    pub queue_running: &'static str,
+    pub queue_stopped: &'static str,
+    pub btn_start_queue: &'static str,
+    pub btn_stop_queue: &'static str,
+    pub queue_active_short: &'static str,
+    pub queue_queued_short: &'static str,
+    // Table columns
+    pub col_file: &'static str,
+    pub col_category: &'static str,
+    pub col_size: &'static str,
+    pub col_progress: &'static str,
+    pub col_speed_splits: &'static str,
+    pub col_status: &'static str,
+    pub empty_list_hint: &'static str,
+    // Bottom segment visualizer
+    pub select_task_hint: &'static str,
+    pub seg_wait_hint: &'static str,
+    pub legend: &'static str,
+    pub legend_active: &'static str,
+    pub legend_done: &'static str,
+    pub legend_pending: &'static str,
+    pub total_segments_suffix: &'static str,
+    pub workers_label: &'static str,
+    pub splits_label: &'static str,
+    pub save_path_label: &'static str,
+    pub proxy_label: &'static str,
+    // Modals & Download Offer
+    pub dlg_add_url_title: &'static str,
+    pub dlg_add_media_title: &'static str,
+    pub offer_dialog_title: &'static str,
+    pub offer_size_label: &'static str,
+    pub offer_resume_label: &'static str,
+    pub offer_resume_yes: &'static str,
+    pub offer_resume_no: &'static str,
+    pub offer_unknown: &'static str,
+    pub offer_filename_label: &'static str,
+    pub btn_offer_start_now: &'static str,
+    pub btn_offer_download_later: &'static str,
+    pub field_url: &'static str,
+    pub field_manifest_url: &'static str,
+    pub field_filename_opt: &'static str,
+    pub field_output_mp4: &'static str,
+    pub field_referer_opt: &'static str,
+    pub field_max_conns: &'static str,
+    pub field_speed_limit: &'static str,
+    pub field_remux_backend: &'static str,
+    pub backend_auto: &'static str,
+    pub backend_native: &'static str,
+    pub backend_ffmpeg: &'static str,
+    pub btn_start_download: &'static str,
+    pub btn_start_media: &'static str,
+    pub btn_ok: &'static str,
+    pub btn_cancel: &'static str,
+    pub btn_reset_default: &'static str,
+    // Options tabs
+    pub options_title: &'static str,
+    pub tab_general: &'static str,
+    pub tab_categories: &'static str,
+    pub tab_file_types: &'static str,
+    pub tab_download: &'static str,
+    pub tab_connection: &'static str,
+    pub tab_proxy: &'static str,
+    pub opt_language: &'static str,
+    pub opt_save_dir: &'static str,
+    pub opt_silent_download_mode: &'static str,
+    pub opt_conflict_policy: &'static str,
+    pub conflict_auto_rename: &'static str,
+    pub conflict_overwrite: &'static str,
+    pub conflict_skip: &'static str,
+    pub conflict_ask: &'static str,
+    pub cat_field_name: &'static str,
+    pub cat_field_exts: &'static str,
+    pub cat_field_save_dir: &'static str,
+    pub btn_add_category: &'static str,
+    pub btn_save_category: &'static str,
+    pub btn_delete_category: &'static str,
+    pub cat_builtin_hint: &'static str,
+    pub opt_capture_exts: &'static str,
+    pub opt_excluded_domains: &'static str,
+    pub opt_space_separated: &'static str,
+    pub opt_user_agent: &'static str,
+    pub opt_default_conns: &'static str,
+    pub opt_enable_limiter: &'static str,
+    pub opt_max_concurrent: &'static str,
+    pub opt_global_limit: &'static str,
+    pub opt_host_rules_title: &'static str,
+    pub opt_host_pattern_hint: &'static str,
+    pub btn_add_rule: &'static str,
+    pub btn_remove_rule: &'static str,
+    pub opt_proxy_direct: &'static str,
+    pub opt_proxy_system: &'static str,
+    pub opt_proxy_manual: &'static str,
+    pub opt_proxy_scheme: &'static str,
+    pub opt_proxy_host: &'static str,
+    pub opt_proxy_port: &'static str,
+    pub opt_proxy_user: &'static str,
+    pub opt_proxy_pass: &'static str,
+    pub opt_saved_msg: &'static str,
+}
+
+pub fn tr(lang: Language) -> &'static Strings {
+    match lang {
+        Language::ZhCn => &ZH_CN,
+        Language::En => &EN,
+    }
+}
+
+pub fn translate_category(lang: Language, cat: &str) -> String {
+    let s = tr(lang);
+    match cat {
+        "Video" => s.cat_video.to_string(),
+        "Music" => s.cat_music.to_string(),
+        "Compressed" => s.cat_compressed.to_string(),
+        "Programs" => s.cat_programs.to_string(),
+        "Documents" => s.cat_documents.to_string(),
+        "General" => s.cat_general.to_string(),
+        custom => custom.to_string(),
+    }
+}
+
+pub fn translate_status(lang: Language, status: &str) -> String {
+    if lang == Language::En {
+        return match status {
+            "queued" => "Queued".into(),
+            other => other.to_string(),
+        };
+    }
+    match status {
+        "queued" => "排队中".into(),
+        "downloading" => "下载中".into(),
+        "paused" => "已暂停".into(),
+        "completed" => "已完成".into(),
+        "skipped" => "已跳过".into(),
+        "conflict" => "文件冲突".into(),
+        "remuxing" => "无损混流中".into(),
+        "fetching manifest" => "解析清单中".into(),
+        s if s.starts_with("completed (") => s.replacen("completed", "已完成", 1),
+        s if s.starts_with("downloading (") => s.replacen("downloading", "分片下载中", 1),
+        s if s.starts_with("failed:") => s.replacen("failed:", "失败:", 1),
+        other => other.to_string(),
+    }
+}
