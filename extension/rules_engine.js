@@ -233,6 +233,9 @@
     if (typeof msg.media_auto_best_quality === "boolean") {
       state.mediaAutoBestQuality = msg.media_auto_best_quality;
     }
+    if (typeof msg.force_capture_hotkey === "string" && msg.force_capture_hotkey.trim()) {
+      state.forceCaptureHotkey = msg.force_capture_hotkey.trim();
+    }
     return state;
   }
 

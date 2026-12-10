@@ -55,6 +55,64 @@ function extractExtension(nameOrUrl) {
   return dot > 0 ? last.slice(dot + 1).toLowerCase() : "";
 }
 
+function registerAdmContextMenus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "adm-download-link",
+      title: chrome.i18n.getMessage("ctx_download_with_adm") || "Download with ADM",
+      contexts: ["link", "video", "audio"],
+    });
+    chrome.contextMenus.create({
+      id: "adm-download-selection",
+      title: chrome.i18n.getMessage("ctx_download_selection") || "Download selected links with ADM",
+      contexts: ["selection"],
+    });
+    chrome.contextMenus.create({
+      id: "adm-download-all-links",
+      title: chrome.i18n.getMessage("ctx_download_all_links") || "Download all links on this page with ADM",
+      contexts: ["page", "frame", "link", "selection"],
+    });
+  });
+}
+
+async function collectBrowserCookies(url) {
+  try {
+    const list = await chrome.cookies.getAll({ url });
+    if (!list || !list.length) return null;
+    return list.map((c) => `${c.name}=${c.value}`).join("; ");
+  } catch {
+    return null;
+  }
+}
+
+async function buildMediaRequestHeaders(mediaUrl, pageUrl) {
+  const headers = { "User-Agent": navigator.userAgent };
+  if (pageUrl) headers["Referer"] = pageUrl;
+  const cookies = await collectBrowserCookies(mediaUrl);
+  if (cookies) headers["Cookie"] = cookies;
+  return headers;
+}
+
+function broadcastConfigToAllTabs(payload) {
+  try {
+    chrome.tabs.query({}, (tabs) => {
+      for (const tab of tabs || []) {
+        if (tab.id != null) {
+          chrome.tabs.sendMessage(tab.id, payload).catch(() => {});
+        }
+      }
+    });
+  } catch {}
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { PendingOfferManager, sanitizeTitleFilename, extractExtension };
+  module.exports = {
+    PendingOfferManager,
+    sanitizeTitleFilename,
+    extractExtension,
+    registerAdmContextMenus,
+    collectBrowserCookies,
+    buildMediaRequestHeaders,
+    broadcastConfigToAllTabs,
+  };
 }

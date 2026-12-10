@@ -2,6 +2,8 @@
   "ext_name": { "message": "ADM Integration Module" },
   "ext_desc": { "message": "High-performance download interception & HLS/DASH media capture for ADM" },
   "ctx_download_with_adm": { "message": "Download with ADM" },
+  "ctx_download_selection": { "message": "Download selected links with ADM" },
+  "ctx_download_all_links": { "message": "Download all links on this page with ADM" },
   "popup_title": { "message": "ADM Downloader" },
   "btn_reconnect": { "message": "Reconnect" },
   "sec_media": { "message": "Detected Media (HLS / DASH / MP4)" },

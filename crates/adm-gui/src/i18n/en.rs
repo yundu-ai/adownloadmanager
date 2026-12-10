@@ -194,6 +194,7 @@ pub(super) static EN: Strings = Strings {
     opt_excluded_domains: "Don't start downloading automatically from the following sites:",
     opt_site_rules_title: "Declarative JSON Site Rules (hot-pushed to extensions)",
     btn_import_site_rules: "Import / Apply JSON",
+    opt_force_hotkey: "Force-Capture Hotkey (Alt=Option on macOS):",
     opt_space_separated: "(Use spaces to separate items)",
     opt_user_agent: "User-Agent (UA) for manually added downloads:",
     opt_default_conns: "Default Max Connection Number:",

@@ -184,6 +184,14 @@ impl OptionsDialogState {
                                 }
                             });
                         });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(s.opt_force_hotkey);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.draft.force_capture_hotkey)
+                                    .desired_width(140.0),
+                            );
+                        });
                         self.site_rules_editor
                             .show(ui, lang, site_rules_version, site_rules, client);
                     }

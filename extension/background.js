@@ -1,7 +1,13 @@
-// ADM MV3 Background Service Worker
-// Connects to adm-daemon via AdmIpcTransport (WebSocket primary + Native Messaging fallback).
-
-importScripts("post_cache.js", "offer_manager.js", "rules_engine.js", "ipc_transport.js");
+// ADM MV3 Background Script (shared across Chromium Service Worker & Firefox MV3 background.scripts).
+if (typeof importScripts === "function") {
+  importScripts(
+    "post_cache.js",
+    "offer_manager.js",
+    "rules_engine.js",
+    "bulk_capture.js",
+    "ipc_transport.js"
+  );
+}
 
 const DEFAULT_WS_URL = "ws://127.0.0.1:17890";
 const NATIVE_HOST = "com.adm.downloader";
@@ -14,9 +20,12 @@ class AdmBridge {
     this.excludedDomains = [];
     this.siteRules = [];
     this.mediaAutoBestQuality = false;
+    this.forceCaptureHotkey = "Alt+Shift";
     this.altSuppressed = false;
+    this.forceCaptureHeld = false;
     this.refreshSession = null; // { taskId, taskKind, referer, timer }
-    this.pausedDownloads = new Map(); // downloadId -> { item }
+    this.pausedDownloads = new Map();
+    this.bulkSessions = new Map(); // sessionId -> { links, pageUrl, pageTitle }
     this.offerManager = new PendingOfferManager((offerId) => {
       this.request({
         type: "respond_download_offer",
@@ -25,8 +34,8 @@ class AdmBridge {
       }).catch(() => {});
     });
     this.postCache = new PostRequestCache();
-    this.tabMedia = new Map(); // tabId -> Map<mediaUrl, entry>
-    this.tasks = new Map(); // taskId -> TaskStatusDto
+    this.tabMedia = new Map();
+    this.tasks = new Map();
 
     this.transport = new AdmIpcTransport({
       defaultWsUrl: DEFAULT_WS_URL,
@@ -50,11 +59,13 @@ class AdmBridge {
 
   setupListeners() {
     chrome.downloads.onCreated.addListener((item) => this.onDownloadCreated(item));
-    chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-      return this.onDeterminingFilename(item, suggest);
-    });
+    // Chromium supports onDeterminingFilename; Firefox MV3 handles interception directly in onCreated.
+    if (chrome.downloads.onDeterminingFilename) {
+      chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+        return this.decideDownload(item, suggest);
+      });
+    }
 
-    // Capture POST form/raw bodies in a short-lived cache for POST download takeover
     chrome.webRequest.onBeforeRequest.addListener(
       (details) => this.postCache.record(details),
       { urls: ["<all_urls>"] },
@@ -65,46 +76,57 @@ class AdmBridge {
       { urls: ["<all_urls>"] },
       ["requestHeaders"]
     );
-
-    // Passive webRequest header sniffer for HLS / DASH / MP4 streams
     chrome.webRequest.onHeadersReceived.addListener(
       (details) => this.onHeadersReceived(details),
       { urls: ["<all_urls>"] },
       ["responseHeaders"]
     );
 
-    chrome.runtime.onInstalled.addListener(() => {
-      chrome.contextMenus.removeAll(() => {
-        chrome.contextMenus.create({
-          id: "adm-download-link",
-          title: chrome.i18n.getMessage("ctx_download_with_adm") || "Download with ADM",
-          contexts: ["link", "video", "audio"],
-        });
-      });
-    });
+    chrome.runtime.onInstalled.addListener(() => registerAdmContextMenus());
+    chrome.contextMenus.onClicked.addListener((info, tab) => this.onContextMenuClick(info, tab));
+    chrome.tabs.onRemoved.addListener((tabId) => this.tabMedia.delete(tabId));
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) =>
+      this.handleRuntimeMessage(msg, sender, sendResponse)
+    );
+  }
 
-    chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-      if (info.menuItemId !== "adm-download-link") return;
+  async onContextMenuClick(info, tab) {
+    if (info.menuItemId === "adm-download-link") {
       const targetUrl = info.linkUrl || info.srcUrl;
       if (!targetUrl) return;
-      const cookies = await this.collectCookies(targetUrl);
-      await this.request({
-        type: "offer_download",
-        browser_download_id: null,
-        url: targetUrl,
-        referer: info.pageUrl || tab?.url || null,
-        cookies,
-        user_agent: navigator.userAgent,
-      }).catch(() => {});
-    });
+      await this.sendManualOffer(targetUrl, info.pageUrl || tab?.url || null);
+      return;
+    }
+    if (
+      (info.menuItemId === "adm-download-selection" || info.menuItemId === "adm-download-all-links") &&
+      tab?.id != null
+    ) {
+      const scope = info.menuItemId === "adm-download-selection" ? "selection" : "all";
+      try {
+        const res = await chrome.tabs.sendMessage(tab.id, { kind: "collect_page_links", scope });
+        const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        this.bulkSessions.set(sessionId, {
+          links: res?.links || [],
+          pageUrl: res?.pageUrl || tab.url || "",
+          pageTitle: res?.pageTitle || tab.title || "",
+        });
+        chrome.tabs.create({
+          url: chrome.runtime.getURL(`bulk_picker.html?session=${encodeURIComponent(sessionId)}`),
+        });
+      } catch {}
+    }
+  }
 
-    chrome.tabs.onRemoved.addListener((tabId) => {
-      this.tabMedia.delete(tabId);
-    });
-
-    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-      return this.handleRuntimeMessage(msg, sender, sendResponse);
-    });
+  async sendManualOffer(targetUrl, referer) {
+    const cookies = await this.collectCookies(targetUrl);
+    await this.request({
+      type: "offer_download",
+      browser_download_id: null,
+      url: targetUrl,
+      referer: referer || null,
+      cookies,
+      user_agent: navigator.userAgent,
+    }).catch(() => {});
   }
 
   handleRuntimeMessage(msg, sender, sendResponse) {
@@ -112,9 +134,17 @@ class AdmBridge {
       this.altSuppressed = !!msg.held;
       return false;
     }
+    if (msg.kind === "modifier_state") {
+      this.altSuppressed = !!msg.suppressed;
+      this.forceCaptureHeld = !!msg.forced;
+      return false;
+    }
+    if (msg.kind === "force_capture_link" && msg.url) {
+      this.sendManualOffer(msg.url, msg.referer || sender.tab?.url || null);
+      return false;
+    }
     if (msg.kind === "media_sniffed") {
-      const tabId = sender.tab?.id ?? -1;
-      this.recordMedia(tabId, {
+      this.recordMedia(sender.tab?.id ?? -1, {
         mediaUrl: msg.mediaUrl,
         mediaKind: msg.mediaKind,
         pageUrl: msg.pageUrl,
@@ -128,30 +158,54 @@ class AdmBridge {
       sendResponse({
         siteRules: this.siteRules,
         mediaAutoBestQuality: this.mediaAutoBestQuality,
+        forceCaptureHotkey: this.forceCaptureHotkey,
       });
       return false;
+    }
+    if (msg.kind === "get_bulk_session") {
+      (async () => {
+        const sess = this.bulkSessions.get(msg.sessionId);
+        if (!sess) return sendResponse({ ok: false });
+        let queues = [{ queue_id: "main", name: "Main Queue" }];
+        try {
+          const qResp = await this.request({ type: "list_queues" }, 3000);
+          if (qResp.type === "queue_list" && Array.isArray(qResp.queues)) queues = qResp.queues;
+        } catch {}
+        sendResponse({ ok: true, ...sess, queues });
+      })();
+      return true;
+    }
+    if (msg.kind === "submit_bulk_links") {
+      (async () => {
+        try {
+          const cookies = msg.pageUrl ? await this.collectCookies(msg.pageUrl) : null;
+          const batchMsg = AdmBulk.buildBatchSubmitMessage(msg.links, {
+            queueId: msg.queueId,
+            referer: msg.pageUrl,
+            cookies,
+            userAgent: navigator.userAgent,
+          });
+          const res = await this.request(batchMsg, 8000);
+          sendResponse({ ok: res.type === "batch_download_result", acceptedCount: res.accepted_count || 0 });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err) });
+        }
+      })();
+      return true;
     }
     if (msg.kind === "probe_media_for_panel") {
       (async () => {
         try {
-          const headers = { "User-Agent": navigator.userAgent };
-          if (msg.pageUrl) headers["Referer"] = msg.pageUrl;
-          const cookies = await this.collectCookies(msg.mediaUrl);
-          if (cookies) headers["Cookie"] = cookies;
+          const headers = await buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl);
           const reply = await this.request(
-            {
-              type: "probe_media",
-              manifest_url: msg.mediaUrl,
-              headers,
-              page_title: msg.pageTitle || null,
-            },
+            { type: "probe_media", manifest_url: msg.mediaUrl, headers, page_title: msg.pageTitle || null },
             8000
           );
-          if (reply.type === "media_probe_result") {
-            sendResponse({ ok: true, result: reply.result });
-          } else {
-            sendResponse({ ok: false, error: reply.message || "probe failed" });
-          }
+          sendResponse(
+            reply.type === "media_probe_result"
+              ? { ok: true, result: reply.result }
+              : { ok: false, error: reply.message || "probe failed" }
+          );
         } catch (err) {
           sendResponse({ ok: false, error: String(err) });
         }
@@ -159,22 +213,17 @@ class AdmBridge {
       return true;
     }
     if (msg.kind === "popup_state") {
-      const tabId = msg.tabId;
-      const mediaList = Array.from(this.tabMedia.get(tabId)?.values() || []);
       sendResponse({
         mode: this.mode,
         tasks: Array.from(this.tasks.values()),
-        media: mediaList,
+        media: Array.from(this.tabMedia.get(msg.tabId)?.values() || []),
       });
       return false;
     }
     if (msg.kind === "popup_download_media") {
       (async () => {
         try {
-          const headers = { "User-Agent": navigator.userAgent };
-          if (msg.pageUrl) headers["Referer"] = msg.pageUrl;
-          const cookies = await this.collectCookies(msg.mediaUrl);
-          if (cookies) headers["Cookie"] = cookies;
+          const headers = await buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl);
           const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "");
           const res = await this.request({
             type: "download_media",
@@ -225,22 +274,14 @@ class AdmBridge {
     if (!env) return;
     if (env.type === "task_progress") {
       this.tasks.set(env.task_id, env);
-      return;
-    }
-    if (env.type === "download_offer_resolved") {
+    } else if (env.type === "download_offer_resolved") {
       this.offerManager.resolve(env.offer_id, !!env.accepted);
-      return;
-    }
-    if (env.type === "config_updated") {
+    } else if (env.type === "config_updated") {
       AdmRules.applyConfigUpdate(this, env);
       this.broadcastSiteRulesToTabs();
-      return;
-    }
-    if (env.type === "address_refresh_started") {
+    } else if (env.type === "address_refresh_started") {
       this.startRefreshSession(env);
-      return;
-    }
-    if (env.type === "address_refresh_ended") {
+    } else if (env.type === "address_refresh_ended") {
       this.clearRefreshSession();
     }
   }
@@ -255,38 +296,23 @@ class AdmBridge {
       timer,
     };
     if (env.referer && /^https?:\/\//i.test(env.referer)) {
-      try {
-        chrome.tabs.create({ url: env.referer });
-      } catch {}
+      try { chrome.tabs.create({ url: env.referer }); } catch {}
     }
   }
 
   clearRefreshSession() {
-    if (this.refreshSession?.timer) {
-      clearTimeout(this.refreshSession.timer);
-    }
+    if (this.refreshSession?.timer) clearTimeout(this.refreshSession.timer);
     this.refreshSession = null;
   }
 
   broadcastSiteRulesToTabs() {
-    try {
-      chrome.tabs.query({}, (tabs) => {
-        for (const tab of tabs || []) {
-          if (tab.id != null) {
-            chrome.tabs
-              .sendMessage(tab.id, {
-                kind: "site_rules_updated",
-                siteRules: this.siteRules,
-                mediaAutoBestQuality: this.mediaAutoBestQuality,
-              })
-              .catch(() => {});
-          }
-        }
-      });
-    } catch {}
+    broadcastConfigToAllTabs({
+      kind: "site_rules_updated",
+      siteRules: this.siteRules,
+      mediaAutoBestQuality: this.mediaAutoBestQuality,
+      forceCaptureHotkey: this.forceCaptureHotkey,
+    });
   }
-
-  // ---- MV3 Download Interception (Pause -> Offer -> Cancel / Resume) ----
 
   onDownloadCreated(item) {
     if (this.mode === "disconnected" || this.altSuppressed) return;
@@ -294,9 +320,13 @@ class AdmBridge {
     if (!url || !/^https?:\/\//i.test(url)) return;
     this.pausedDownloads.set(item.id, { item });
     chrome.downloads.pause(item.id, () => void chrome.runtime.lastError);
+    if (!chrome.downloads.onDeterminingFilename) {
+      // Firefox MV3 fallback path
+      this.decideDownload(item, () => {});
+    }
   }
 
-  onDeterminingFilename(item, suggest) {
+  decideDownload(item, suggest) {
     if (!this.pausedDownloads.has(item.id)) return false;
     this.pausedDownloads.delete(item.id);
 
@@ -305,12 +335,12 @@ class AdmBridge {
     let host = "";
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
 
-    const inRefreshMode =
-      this.refreshSession && this.refreshSession.taskKind !== "media";
+    const inRefreshMode = this.refreshSession && this.refreshSession.taskKind !== "media";
     const shouldCapture =
       this.mode !== "disconnected" &&
       !this.altSuppressed &&
       (inRefreshMode ||
+        this.forceCaptureHeld ||
         (!AdmRules.isExcludedDomain(host, this.excludedDomains) &&
           this.captureExtensions.has(ext)));
 
@@ -324,11 +354,10 @@ class AdmBridge {
       try {
         const cookies = await this.collectCookies(url);
         if (inRefreshMode && this.refreshSession) {
-          const taskId = this.refreshSession.taskId;
           const decision = await this.request(
             {
               type: "complete_address_refresh",
-              task_id: taskId,
+              task_id: this.refreshSession.taskId,
               new_url: url,
               referer: item.referrer || null,
               cookies,
@@ -345,10 +374,7 @@ class AdmBridge {
           }
         }
         const postEntry = this.postCache.consume(item.url, item.finalUrl);
-        const extraHeaders = {};
-        if (postEntry?.contentType) {
-          extraHeaders["Content-Type"] = postEntry.contentType;
-        }
+        const extraHeaders = postEntry?.contentType ? { "Content-Type": postEntry.contentType } : {};
         const decision = await this.request(
           {
             type: "offer_download",
@@ -367,17 +393,12 @@ class AdmBridge {
           },
           5000
         );
-
         if (decision.type === "download_decision" && decision.accepted) {
           chrome.downloads.cancel(item.id, () => void chrome.runtime.lastError);
           chrome.downloads.erase({ id: item.id }, () => void chrome.runtime.lastError);
           return;
         }
-        if (
-          decision.type === "download_decision" &&
-          decision.pending_confirmation &&
-          decision.offer_id
-        ) {
+        if (decision.type === "download_decision" && decision.pending_confirmation && decision.offer_id) {
           this.offerManager.track(decision.offer_id, item, suggest, 5 * 60 * 1000);
           return;
         }
@@ -389,16 +410,11 @@ class AdmBridge {
     return true;
   }
 
-  // ---- Media Sniffing ----
-
   onHeadersReceived(details) {
     if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return;
-    const ctHeader = details.responseHeaders?.find(
-      (h) => h.name.toLowerCase() === "content-type"
-    );
+    const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type");
     const classified = AdmRules.classifyMediaResponse(details.url, ctHeader?.value || "", "");
     if (!classified) return;
-
     this.recordMedia(details.tabId, {
       mediaUrl: details.url,
       mediaKind: classified.kind,
@@ -429,12 +445,8 @@ class AdmBridge {
       return;
     }
     map.set(entry.mediaUrl, entry);
+    chrome.tabs.sendMessage(tabId, { kind: "tab_media_detected", entry }).catch(() => {});
 
-    chrome.tabs
-      .sendMessage(tabId, { kind: "tab_media_detected", entry })
-      .catch(() => {});
-
-    // If waiting for a refreshed Media Stream address, route directly back to the original task.
     if (
       this.mode !== "disconnected" &&
       this.refreshSession &&
@@ -470,14 +482,8 @@ class AdmBridge {
     }
   }
 
-  async collectCookies(url) {
-    try {
-      const list = await chrome.cookies.getAll({ url });
-      if (!list || !list.length) return null;
-      return list.map((c) => `${c.name}=${c.value}`).join("; ");
-    } catch {
-      return null;
-    }
+  collectCookies(url) {
+    return collectBrowserCookies(url);
   }
 }
 

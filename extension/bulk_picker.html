@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ADM — Batch Link Capture</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 16px; background: #0f172a; color: #f8fafc; }
+    h2 { margin: 0 0 8px 0; font-size: 18px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    input, select, button { padding: 6px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 13px; }
+    button { cursor: pointer; }
+    button.primary { background: #2563eb; border-color: #3b82f6; font-weight: 600; }
+    button.primary:hover { background: #1d4ed8; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid #1e293b; text-align: left; }
+    th { background: #1e293b; position: sticky; top: 0; }
+    .url { max-width: 480px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; }
+    .status { margin-top: 10px; color: #4ade80; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h2 id="heading">ADM Batch Link Capture</h2>
+  <div class="bar">
+    <input id="keyword" type="text" placeholder="Filter by keyword..." style="width:220px;" />
+    <input id="exts" type="text" placeholder="Extensions (e.g. zip pdf mp4)" style="width:200px;" />
+    <select id="category">
+      <option value="all">All Types</option>
+      <option value="archive">Archives</option>
+      <option value="video">Video</option>
+      <option value="audio">Audio</option>
+      <option value="document">Documents</option>
+      <option value="image">Images</option>
+      <option value="program">Programs</option>
+      <option value="other">Other</option>
+    </select>
+    <button id="select-all">Select All</button>
+    <button id="select-none">Select None</button>
+    <label>Queue:
+      <select id="queue-select"></select>
+    </label>
+    <button id="submit-btn" class="primary">Download Selected</button>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:32px;"></th>
+        <th>File Name</th>
+        <th>Ext</th>
+        <th>Type</th>
+        <th>URL</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="status" class="status"></div>
+  <script src="bulk_capture.js"></script>
+  <script src="bulk_picker.js"></script>
+</body>
+</html>

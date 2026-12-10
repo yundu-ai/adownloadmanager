@@ -235,6 +235,7 @@ pub struct Strings {
     pub opt_excluded_domains: &'static str,
     pub opt_site_rules_title: &'static str,
     pub btn_import_site_rules: &'static str,
+    pub opt_force_hotkey: &'static str,
     pub opt_space_separated: &'static str,
     pub opt_user_agent: &'static str,
     pub opt_default_conns: &'static str,

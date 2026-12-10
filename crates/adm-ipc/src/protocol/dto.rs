@@ -243,3 +243,18 @@ pub struct SiteRule {
     #[serde(default = "default_site_rule_enabled")]
     pub enabled: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BatchDownloadItem {
+    pub url: String,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub referer: Option<String>,
+    #[serde(default)]
+    pub cookies: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub headers: std::collections::HashMap<String, String>,
+}

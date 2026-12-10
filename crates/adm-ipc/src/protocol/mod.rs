@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use crate::settings::{AppSettings, ConflictPolicy};
 pub use dto::{
-    default_queue_id, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto, MediaProbeResultDto,
-    MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction, QueueDto,
-    RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto,
+    default_queue_id, BatchDownloadItem, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto,
+    MediaProbeResultDto, MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction,
+    QueueDto, RemuxBackendPreference, SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 
@@ -52,6 +52,8 @@ pub enum MessageBody {
         site_rules: Vec<SiteRule>,
         #[serde(default)]
         media_auto_best_quality: bool,
+        #[serde(default)]
+        force_capture_hotkey: String,
     },
     /// Broadcast to connected extensions/clients whenever capture rules, excluded domains, or Site Rules change.
     ConfigUpdated {
@@ -61,6 +63,8 @@ pub enum MessageBody {
         site_rules: Vec<SiteRule>,
         #[serde(default)]
         media_auto_best_quality: bool,
+        #[serde(default)]
+        force_capture_hotkey: String,
     },
     ListSiteRules,
     SiteRulesList {
@@ -116,6 +120,18 @@ pub enum MessageBody {
         post_body_b64: Option<String>,
         #[serde(default)]
         expected_checksum: Option<String>,
+    },
+    /// Batch-submit multiple captured links (e.g., from extension bulk link picker) into a target Queue.
+    BatchDownloadFiles {
+        items: Vec<BatchDownloadItem>,
+        #[serde(default)]
+        queue_id: Option<String>,
+        #[serde(default)]
+        category: Option<String>,
+    },
+    BatchDownloadResult {
+        accepted_count: usize,
+        task_ids: Vec<String>,
     },
     /// Daemon decision telling the caller whether a download was accepted and its task ID.
     DownloadDecision {

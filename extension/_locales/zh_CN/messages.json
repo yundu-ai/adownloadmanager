@@ -2,6 +2,8 @@
   "ext_name": { "message": "ADM 高速下载器集成模块" },
   "ext_desc": { "message": "为 ADM 接管浏览器下载并无损嗅探 HLS / DASH 流媒体" },
   "ctx_download_with_adm": { "message": "使用 ADM 下载" },
+  "ctx_download_selection": { "message": "使用 ADM 下载选中区域的链接" },
+  "ctx_download_all_links": { "message": "使用 ADM 下载此页面全部链接" },
   "popup_title": { "message": "ADM 下载器" },
   "btn_reconnect": { "message": "重新连接" },
   "sec_media": { "message": "嗅探到的流媒体 (HLS / DASH / MP4)" },

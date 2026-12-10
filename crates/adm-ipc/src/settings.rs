@@ -117,6 +117,9 @@ pub struct AppSettings {
     /// When true, media streams skip variant selection and automatically pick the highest quality.
     #[serde(default)]
     pub media_auto_best_quality: bool,
+    /// Modifier hotkey combo held when clicking a link to force ADM capture (default `"Alt+Shift"`).
+    #[serde(default = "default_force_capture_hotkey")]
+    pub force_capture_hotkey: String,
 }
 
 fn default_close_to_tray() -> bool {
@@ -125,6 +128,10 @@ fn default_close_to_tray() -> bool {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_force_capture_hotkey() -> String {
+    "Alt+Shift".to_string()
 }
 
 impl Default for AppSettings {
@@ -160,6 +167,7 @@ impl Default for AppSettings {
             ffmpeg_path: String::new(),
             chrome_extension_id: String::new(),
             media_auto_best_quality: false,
+            force_capture_hotkey: default_force_capture_hotkey(),
         }
     }
 }
@@ -204,6 +212,7 @@ impl fmt::Debug for AppSettings {
             .field("ffmpeg_path", &self.ffmpeg_path)
             .field("chrome_extension_id", &self.chrome_extension_id)
             .field("media_auto_best_quality", &self.media_auto_best_quality)
+            .field("force_capture_hotkey", &self.force_capture_hotkey)
             .finish()
     }
 }

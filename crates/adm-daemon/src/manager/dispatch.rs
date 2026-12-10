@@ -1,8 +1,7 @@
 use adm_core::{
     resolve_max_connections, select_best_host_match, HostConnectionRule, HttpAuth, ProxyConfig,
 };
-use adm_ipc::{Envelope, MessageBody, RemuxBackendPreference, PROTOCOL_VERSION};
-use adm_media::RemuxBackend;
+use adm_ipc::{Envelope, MessageBody, PROTOCOL_VERSION};
 use adm_store::AppSettings;
 use tracing::info;
 
@@ -19,14 +18,6 @@ pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
             .map(ProxyConfig::Custom)
             .unwrap_or(ProxyConfig::Direct),
         _ => ProxyConfig::System,
-    }
-}
-
-fn to_remux_backend(pref: RemuxBackendPreference) -> RemuxBackend {
-    match pref {
-        RemuxBackendPreference::Auto => RemuxBackend::Auto,
-        RemuxBackendPreference::Native => RemuxBackend::NativePureRust,
-        RemuxBackendPreference::Ffmpeg => RemuxBackend::FfmpegCopy,
     }
 }
 
@@ -76,6 +67,7 @@ impl DownloadManager {
                     excluded_domains: cfg.excluded_domains,
                     site_rules,
                     media_auto_best_quality: cfg.media_auto_best_quality,
+                    force_capture_hotkey: cfg.force_capture_hotkey,
                 }
             }
             MessageBody::Ping => MessageBody::Pong,
@@ -185,6 +177,11 @@ impl DownloadManager {
                     pending_confirmation: false,
                 }
             }
+            MessageBody::BatchDownloadFiles {
+                items,
+                queue_id,
+                category,
+            } => self.handle_batch_download(items, queue_id, category).await,
             MessageBody::MediaDetected {
                 tab_id,
                 page_url,
@@ -198,51 +195,8 @@ impl DownloadManager {
                     message: Some("media recorded".into()),
                 }
             }
-            MessageBody::ProbeMedia {
-                manifest_url,
-                headers,
-                page_title,
-            } => match self
-                .probe_media_manifest(&manifest_url, &headers, page_title.as_deref())
-                .await
-            {
-                Ok(result) => MessageBody::MediaProbeResult { result },
-                Err(message) => MessageBody::Error {
-                    code: "probe_media_failed".into(),
-                    message,
-                },
-            },
-            MessageBody::DownloadMedia {
-                manifest_url,
-                filename,
-                headers,
-                remux_backend,
-                selection,
-            } => {
-                let raw_name = filename.unwrap_or_default();
-                let backend = to_remux_backend(remux_backend);
-                let task_id = self
-                    .spawn_media_download_params(super::spawn_media::MediaDownloadParams {
-                        manifest_url,
-                        filename: raw_name,
-                        headers,
-                        backend,
-                        speed_limit_bps: None,
-                        category_override: None,
-                        save_dir_override: None,
-                        queue_id: None,
-                        start_paused: false,
-                        expected_checksum: None,
-                        selection,
-                    })
-                    .await;
-                MessageBody::DownloadDecision {
-                    accepted: true,
-                    task_id: Some(task_id),
-                    reason: None,
-                    offer_id: None,
-                    pending_confirmation: false,
-                }
+            msg @ (MessageBody::ProbeMedia { .. } | MessageBody::DownloadMedia { .. }) => {
+                self.handle_media_message(msg).await
             }
             MessageBody::ListTasks => MessageBody::TaskList {
                 tasks: self.list_tasks_snapshot().await,
