@@ -1,4 +1,4 @@
-use adm_core::TwoTierLimiter;
+use adm_core::{finalize_part_file, part_path_for, TwoTierLimiter};
 use reqwest::header::HeaderMap;
 use std::collections::HashMap;
 use std::path::Path;
@@ -8,9 +8,10 @@ use tokio::sync::{broadcast, Semaphore};
 use tracing::info;
 
 use crate::hls::{decrypt_aes128_cbc, parse_m3u8, HlsError, HlsMediaPlaylist, HlsPlaylist};
-use crate::remux::{remux_single_stream, remux_video_audio};
+use crate::remux::{remux_single_stream_with_options, remux_video_audio_with_options};
 
-use super::fetch::{fetch_bytes_retry, fetch_text_retry, make_temp_work_dir};
+use super::fetch::{fetch_bytes_retry, fetch_text_retry};
+use super::fragment_store::FragmentStore;
 use super::tracker::{AbortOnDrop, ProgressTracker};
 use super::{
     MediaDownloadOptions, MediaDownloadSummary, MediaDownloader, MediaPipelineError,
@@ -29,27 +30,73 @@ impl MediaDownloader {
     ) -> Result<MediaDownloadSummary, MediaPipelineError> {
         let parsed = parse_m3u8(text, &opts.manifest_url)?;
         let (video_pl, audio_pl) = match parsed {
-            HlsPlaylist::Media(pl) => (pl, None),
+            HlsPlaylist::Media(pl) => (Some(pl), None),
             HlsPlaylist::Master(master) => {
-                let best = master.variants.first().ok_or_else(|| {
-                    MediaPipelineError::Unsupported("master playlist has no variants".into())
-                })?;
-                info!(url = %best.url, bw = best.bandwidth, "selected best HLS variant");
-                let v_text =
-                    fetch_text_retry(&self.client, &best.url, headers, opts.max_segment_retries)
-                        .await?;
-                let HlsPlaylist::Media(v_pl) = parse_m3u8(&v_text, &best.url)? else {
-                    return Err(MediaPipelineError::Unsupported(
-                        "variant URL did not resolve to a media playlist".into(),
-                    ));
+                let chosen_variant = if opts.audio_only {
+                    None
+                } else if let Some(ref vid) = opts.selected_video_id {
+                    master
+                        .variants
+                        .iter()
+                        .enumerate()
+                        .find(|(idx, v)| {
+                            v.url == *vid || format!("hls_v_{idx}") == *vid
+                        })
+                        .map(|(_, v)| v)
+                        .or_else(|| master.variants.first())
+                } else {
+                    master.variants.first()
                 };
-                let a_pl = if let Some(group) = &best.audio_group {
-                    if let Some(rend) = master
+
+                let v_pl = if let Some(v) = chosen_variant {
+                    info!(url = %v.url, bw = v.bandwidth, "selected HLS variant");
+                    let v_text =
+                        fetch_text_retry(&self.client, &v.url, headers, opts.max_segment_retries)
+                            .await?;
+                    let HlsPlaylist::Media(pl) = parse_m3u8(&v_text, &v.url)? else {
+                        return Err(MediaPipelineError::Unsupported(
+                            "variant URL did not resolve to a media playlist".into(),
+                        ));
+                    };
+                    Some(pl)
+                } else {
+                    None
+                };
+
+                let chosen_audio = if let Some(ref aid) = opts.selected_audio_id {
+                    master
                         .audio_renditions
                         .iter()
-                        .find(|r| &r.group_id == group && r.url.is_some())
-                    {
-                        let a_url = rend.url.as_ref().unwrap();
+                        .enumerate()
+                        .find(|(idx, r)| {
+                            r.url.as_deref() == Some(aid.as_str())
+                                || format!("hls_a_{idx}") == *aid
+                                || r.name.eq_ignore_ascii_case(aid)
+                        })
+                        .map(|(_, r)| r)
+                } else if let Some(v) = chosen_variant {
+                    v.audio_group.as_ref().and_then(|group| {
+                        master
+                            .audio_renditions
+                            .iter()
+                            .find(|r| &r.group_id == group && r.default && r.url.is_some())
+                            .or_else(|| {
+                                master
+                                    .audio_renditions
+                                    .iter()
+                                    .find(|r| &r.group_id == group && r.url.is_some())
+                            })
+                    })
+                } else {
+                    master
+                        .audio_renditions
+                        .iter()
+                        .find(|r| r.default && r.url.is_some())
+                        .or_else(|| master.audio_renditions.iter().find(|r| r.url.is_some()))
+                };
+
+                let a_pl = if let Some(rend) = chosen_audio {
+                    if let Some(a_url) = &rend.url {
                         let a_text =
                             fetch_text_retry(&self.client, a_url, headers, opts.max_segment_retries)
                                 .await?;
@@ -67,83 +114,147 @@ impl MediaDownloader {
             }
         };
 
-        let work_dir = make_temp_work_dir(&opts.output_path)?;
-        let total_planned = video_pl.segments.len()
-            + audio_pl.as_ref().map(|a| a.segments.len()).unwrap_or(0);
+        // Check for DRM-encrypted segments (SAMPLE-AES / SAMPLE-AES-CTR / etc.) per ADR-0006.
+        for pl in video_pl.iter().chain(audio_pl.iter()) {
+            if let Some(drm_method) = detect_hls_drm_method(pl) {
+                return Err(MediaPipelineError::DrmProtected(format!(
+                    "HLS stream uses DRM encryption ({drm_method})"
+                )));
+            }
+        }
+
+        let store = Arc::new(FragmentStore::open(
+            opts.effective_work_dir(),
+            &opts.manifest_url,
+        )?);
+        let v_segs = video_pl.as_ref().map(|p| p.segments.len()).unwrap_or(0);
+        let a_segs = audio_pl.as_ref().map(|p| p.segments.len()).unwrap_or(0);
+        let total_planned = v_segs + a_segs;
+        if total_planned == 0 {
+            return Err(MediaPipelineError::Unsupported(
+                "HLS playlist contains no media fragments".into(),
+            ));
+        }
+
         let tracker = ProgressTracker::new(total_planned);
         let ticker = tracker.spawn_ticker(progress_tx.clone());
 
-        let v_raw = work_dir.join("video.raw");
-        let v_res = self
-            .fetch_hls_media_to_file(
-                &video_pl,
-                &v_raw,
-                opts,
-                headers,
-                cancel_flag.clone(),
-                &tracker,
-                0,
-                limiter,
-            )
-            .await;
+        let v_raw = store.work_dir().join("video.raw");
+        let a_raw = store.work_dir().join("audio.raw");
+        let mut total_segs = 0usize;
 
-        let res = match v_res {
-            Ok(mut total_segs) => {
-                let a_raw = if let Some(a_pl) = audio_pl {
-                    let p = work_dir.join("audio.raw");
-                    total_segs += self
-                        .fetch_hls_media_to_file(
-                            &a_pl,
-                            &p,
-                            opts,
-                            headers,
-                            cancel_flag,
-                            &tracker,
-                            video_pl.segments.len(),
-                            limiter,
-                        )
-                        .await?;
-                    Some(p)
-                } else {
-                    None
-                };
+        let fetch_res: Result<(Option<&Path>, Option<&Path>), MediaPipelineError> = async {
+            let v_out = if let Some(ref v_pl) = video_pl {
+                total_segs += self
+                    .fetch_hls_media_to_disk(
+                        v_pl,
+                        "v",
+                        &v_raw,
+                        &store,
+                        opts,
+                        headers,
+                        cancel_flag.clone(),
+                        &tracker,
+                        0,
+                        limiter,
+                    )
+                    .await?;
+                Some(v_raw.as_path())
+            } else {
+                None
+            };
+            let a_out = if let Some(ref a_pl) = audio_pl {
+                total_segs += self
+                    .fetch_hls_media_to_disk(
+                        a_pl,
+                        "a",
+                        &a_raw,
+                        &store,
+                        opts,
+                        headers,
+                        cancel_flag.clone(),
+                        &tracker,
+                        v_segs,
+                        limiter,
+                    )
+                    .await?;
+                Some(a_raw.as_path())
+            } else {
+                None
+            };
+            Ok((v_out, a_out))
+        }
+        .await;
 
-                tracker.stop_flag.store(true, Ordering::Relaxed);
-                let _ = ticker.await;
-                if let Some(tx) = &progress_tx {
-                    let _ = tx.send(tracker.snapshot(0, "remuxing".into()));
-                }
+        tracker.stop_flag.store(true, Ordering::Relaxed);
+        let _ = ticker.await;
 
-                let remux_res = if let Some(a_path) = a_raw {
-                    remux_video_audio(&v_raw, &a_path, &opts.output_path, opts.remux_backend)
-                        .await?
-                } else {
-                    remux_single_stream(&v_raw, &opts.output_path, opts.remux_backend).await?
-                };
-                Ok(MediaDownloadSummary {
-                    protocol: "HLS".to_string(),
-                    output_path: opts.output_path.clone(),
-                    segments_downloaded: total_segs,
-                    remux_backend: remux_res.backend_used,
-                    output_bytes: remux_res.output_bytes,
-                })
+        let (v_opt, a_opt) = fetch_res?;
+
+        if let Some(tx) = &progress_tx {
+            let _ = tx.send(tracker.snapshot(0, "remuxing".into()));
+        }
+
+        if let Some(parent) = opts.output_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
             }
-            Err(e) => {
-                tracker.stop_flag.store(true, Ordering::Relaxed);
-                let _ = ticker.await;
-                Err(e)
+        }
+        let part_path = part_path_for(&opts.output_path);
+        let remux_res = match (v_opt, a_opt) {
+            (Some(vp), Some(ap)) => {
+                remux_video_audio_with_options(
+                    vp,
+                    ap,
+                    &part_path,
+                    opts.remux_backend,
+                    opts.ffmpeg_path.as_deref(),
+                    &[],
+                )
+                .await?
+            }
+            (Some(sp), None) | (None, Some(sp)) => {
+                remux_single_stream_with_options(
+                    sp,
+                    &part_path,
+                    opts.remux_backend,
+                    opts.ffmpeg_path.as_deref(),
+                    &[],
+                )
+                .await?
+            }
+            (None, None) => {
+                return Err(MediaPipelineError::Unsupported(
+                    "no HLS stream selected".into(),
+                ));
             }
         };
 
-        let _ = std::fs::remove_dir_all(&work_dir);
-        res
+        let finalized = finalize_part_file(&part_path, &opts.output_path, opts.conflict_policy)?;
+        // Clean up persistent fragment store only after atomic rename succeeds.
+        if let Ok(owned) = Arc::try_unwrap(store) {
+            owned.cleanup();
+        } else {
+            let _ = std::fs::remove_dir_all(opts.effective_work_dir());
+        }
+
+        Ok(MediaDownloadSummary {
+            protocol: "HLS".to_string(),
+            output_path: finalized.final_path,
+            segments_downloaded: total_segs,
+            remux_backend: remux_res.backend_used,
+            output_bytes: remux_res.output_bytes,
+            skipped: finalized.skipped,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn fetch_hls_media_to_file(
+    async fn fetch_hls_media_to_disk(
         &self,
         pl: &HlsMediaPlaylist,
+        prefix: &str,
         dest: &Path,
+        store: &Arc<FragmentStore>,
         opts: &MediaDownloadOptions,
         headers: &HeaderMap,
         cancel_flag: Option<Arc<AtomicBool>>,
@@ -151,23 +262,34 @@ impl MediaDownloader {
         base_index: usize,
         limiter: &TwoTierLimiter,
     ) -> Result<usize, MediaPipelineError> {
-        let mut init_bytes = Vec::new();
+        let mut concat_keys = Vec::with_capacity(pl.segments.len() + 1);
+
         if let Some(map_url) = &pl.init_map_url {
-            init_bytes = fetch_bytes_retry(
-                &self.client,
-                map_url,
-                headers,
-                None,
-                opts.max_segment_retries,
-                Some(&tracker.live_bytes),
-                cancel_flag.as_ref(),
-                Some(limiter),
-            )
-            .await?;
+            let init_key = format!("{prefix}_init");
+            if store.completed_fragment_len(&init_key).is_none() {
+                let init_bytes = fetch_bytes_retry(
+                    &self.client,
+                    map_url,
+                    headers,
+                    None,
+                    opts.max_segment_retries,
+                    Some(&tracker.live_bytes),
+                    cancel_flag.as_ref(),
+                    Some(limiter),
+                )
+                .await?;
+                store.write_fragment(&init_key, &init_bytes)?;
+            }
+            concat_keys.push(init_key);
         }
 
+        // Only fetch AES-128 keys for segments that are not already persisted on disk.
         let mut key_cache: HashMap<String, [u8; 16]> = HashMap::new();
-        for seg in &pl.segments {
+        for (i, seg) in pl.segments.iter().enumerate() {
+            let frag_key = format!("{prefix}_{i:06}");
+            if store.completed_fragment_len(&frag_key).is_some() {
+                continue;
+            }
             if let Some(k) = &seg.key {
                 if k.method.eq_ignore_ascii_case("AES-128") && !key_cache.contains_key(&k.uri) {
                     let raw = fetch_bytes_retry(
@@ -197,9 +319,20 @@ impl MediaDownloader {
 
         let key_cache = Arc::new(key_cache);
         let sem = Arc::new(Semaphore::new(opts.concurrency.max(1)));
-        let mut tasks = AbortOnDrop(Vec::with_capacity(pl.segments.len()));
+        let mut tasks = AbortOnDrop(Vec::new());
 
         for (i, seg) in pl.segments.iter().cloned().enumerate() {
+            let frag_key = format!("{prefix}_{i:06}");
+            concat_keys.push(frag_key.clone());
+            let seg_idx = base_index + i;
+
+            // Resume fast-path: skip fragments already safely persisted on disk.
+            if let Some(existing_len) = store.completed_fragment_len(&frag_key) {
+                tracker.live_bytes.fetch_add(existing_len, Ordering::Relaxed);
+                tracker.mark_done(seg_idx, existing_len);
+                continue;
+            }
+
             if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
                 return Err(MediaPipelineError::Cancelled);
             }
@@ -207,6 +340,7 @@ impl MediaDownloader {
             if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
                 return Err(MediaPipelineError::Cancelled);
             }
+
             let client = self.client.clone();
             let keys = key_cache.clone();
             let hdrs = headers.clone();
@@ -214,7 +348,7 @@ impl MediaDownloader {
             let cancel = cancel_flag.clone();
             let trk = tracker.clone();
             let seg_limiter = limiter.clone();
-            let seg_idx = base_index + i;
+            let frag_store = store.clone();
 
             tasks.0.push(tokio::spawn(async move {
                 let _permit = permit;
@@ -249,21 +383,31 @@ impl MediaDownloader {
                 } else {
                     raw
                 };
+                frag_store.write_fragment(&frag_key, &plain)?;
                 trk.mark_done(seg_idx, plain.len() as u64);
-                Ok::<Vec<u8>, MediaPipelineError>(plain)
+                Ok::<(), MediaPipelineError>(())
             }));
         }
 
-        let mut out = init_bytes;
         let handles = std::mem::take(&mut tasks.0);
-        let count = handles.len();
         for t in handles {
-            let seg_bytes = t.await.map_err(|e| {
+            t.await.map_err(|e| {
                 MediaPipelineError::Unsupported(format!("segment task panicked: {e}"))
             })??;
-            out.extend_from_slice(&seg_bytes);
         }
-        std::fs::write(dest, out)?;
-        Ok(count)
+        store.concat_fragments_to_file(&concat_keys, dest)?;
+        Ok(pl.segments.len())
     }
+}
+
+pub(crate) fn detect_hls_drm_method(pl: &HlsMediaPlaylist) -> Option<String> {
+    for seg in &pl.segments {
+        if let Some(k) = &seg.key {
+            let m = k.method.trim().to_ascii_uppercase();
+            if m.starts_with("SAMPLE-AES") || m.contains("FAIRPLAY") || m.contains("WIDEVINE") {
+                return Some(k.method.clone());
+            }
+        }
+    }
+    None
 }

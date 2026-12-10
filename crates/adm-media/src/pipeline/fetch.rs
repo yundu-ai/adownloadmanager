@@ -2,7 +2,6 @@ use adm_core::{format_error_chain, TwoTierLimiter};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::time::Duration;
@@ -140,21 +139,4 @@ pub(crate) fn build_headers(map: &HashMap<String, String>) -> HeaderMap {
         }
     }
     out
-}
-
-pub(crate) fn make_temp_work_dir(output_path: &Path) -> std::io::Result<PathBuf> {
-    if let Some(parent) = output_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-    let dir = std::env::temp_dir().join(format!(
-        "adm_media_{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
 }

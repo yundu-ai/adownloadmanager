@@ -117,19 +117,11 @@ async fn end_to_end_dash_download_and_pure_rust_lossless_remux() {
     let tmp = std::env::temp_dir().join(format!("adm_dash_out_{}.mp4", std::process::id()));
 
     let dl = MediaDownloader::new(reqwest::Client::new());
-    let summary = dl
-        .download(MediaDownloadOptions {
-            manifest_url: format!("{base}/stream.mpd"),
-            output_path: tmp.clone(),
-            concurrency: 4,
-            remux_backend: RemuxBackend::NativePureRust,
-            headers: Default::default(),
-            max_segment_retries: 2,
-            global_limiter: None,
-            task_limiter: None,
-        })
-        .await
-        .unwrap();
+    let mut opts = MediaDownloadOptions::simple(format!("{base}/stream.mpd"), tmp.clone());
+    opts.concurrency = 4;
+    opts.remux_backend = RemuxBackend::NativePureRust;
+    opts.max_segment_retries = 2;
+    let summary = dl.download(opts).await.unwrap();
 
     assert_eq!(summary.protocol, "DASH");
     assert_eq!(summary.remux_backend, "native-pure-rust-fmp4");

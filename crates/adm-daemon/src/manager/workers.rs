@@ -309,38 +309,41 @@ impl DownloadManager {
         let tid_main = task_id.clone();
         let main_handle = tokio::spawn(async move {
             let media = mgr.current_media().await;
+            let cfg = mgr.settings().await;
+            let conflict_policy = to_core_conflict_policy(cfg.conflict_policy);
+            let ffmpeg_path = {
+                let p = cfg.ffmpeg_path.trim();
+                (!p.is_empty()).then(|| PathBuf::from(p))
+            };
             let concurrency = mgr
                 .resolve_effective_connections(&manifest_url, None)
                 .await
                 .clamp(1, 32);
+            let mut opts = MediaDownloadOptions::simple(manifest_url, output_path);
+            opts.concurrency = concurrency;
+            opts.remux_backend = backend;
+            opts.headers = headers;
+            opts.conflict_policy = conflict_policy;
+            opts.ffmpeg_path = ffmpeg_path;
+            opts.global_limiter = control.global_limiter().cloned();
+            opts.task_limiter = Some(control.task_limiter().clone());
             let res = media
-                .download_with_progress(
-                    MediaDownloadOptions {
-                        manifest_url,
-                        output_path,
-                        concurrency,
-                        remux_backend: backend,
-                        headers,
-                        max_segment_retries: 4,
-                        global_limiter: control.global_limiter().cloned(),
-                        task_limiter: Some(control.task_limiter().clone()),
-                    },
-                    Some(cancel_flag.clone()),
-                    Some(prog_tx),
-                )
+                .download_with_progress(opts, Some(cancel_flag.clone()), Some(prog_tx))
                 .await;
-            let (status, bytes) = match res {
+            let (status, bytes, resolved_path) = match res {
                 Ok(s) => {
                     info!(task_id = %tid_main, protocol = %s.protocol, backend = %s.remux_backend, bytes = s.output_bytes, "media download completed");
-                    (
-                        format!("completed ({}/{})", s.protocol, s.remux_backend),
-                        Some(s.output_bytes),
-                    )
+                    let st = if s.skipped {
+                        "skipped".to_string()
+                    } else {
+                        format!("completed ({}/{})", s.protocol, s.remux_backend)
+                    };
+                    (st, Some(s.output_bytes), Some(s.output_path))
                 }
-                Err(_) if cancel_flag.load(Ordering::SeqCst) => ("paused".to_string(), None),
+                Err(_) if cancel_flag.load(Ordering::SeqCst) => ("paused".to_string(), None, None),
                 Err(e) => {
                     error!(task_id = %tid_main, error = %e, "media download failed");
-                    (format!("failed: {e}"), None)
+                    (format!("failed: {e}"), None, None)
                 }
             };
             let mut pump_queue_id: Option<String> = None;
@@ -360,6 +363,12 @@ impl DownloadManager {
                             entry.status.downloaded_bytes = b;
                             entry.status.total_bytes = Some(b);
                         }
+                        if let Some(final_path) = resolved_path {
+                            entry.status.output_path = final_path.display().to_string();
+                            if let Some(name) = final_path.file_name().and_then(|n| n.to_str()) {
+                                entry.status.filename = name.to_string();
+                            }
+                        }
                         if status.starts_with("completed") {
                             completed_hook = Some(CompletedTaskHook {
                                 task_id: tid_main.clone(),
@@ -370,8 +379,10 @@ impl DownloadManager {
                                 expected_checksum: entry.status.expected_checksum.clone(),
                             });
                         }
-                        let _ = mgr.store.update_progress(
+                        let _ = mgr.store.update_completion(
                             &tid_main,
+                            &entry.status.filename,
+                            &entry.status.output_path,
                             entry.status.downloaded_bytes,
                             entry.status.total_bytes,
                             entry.status.total_splits,

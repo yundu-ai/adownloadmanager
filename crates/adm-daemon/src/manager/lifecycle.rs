@@ -153,6 +153,7 @@ impl DownloadManager {
         let p = PathBuf::from(&entry.status.output_path);
         let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&p));
         let _ = std::fs::remove_file(adm_core::part_path_for(&p));
+        let _ = std::fs::remove_dir_all(adm_media::default_media_work_dir(&p));
         if delete_file {
             let _ = std::fs::remove_file(&p);
         }

@@ -1,9 +1,10 @@
 mod dash_fetch;
 mod fetch;
+pub mod fragment_store;
 mod hls_fetch;
 mod tracker;
 
-use adm_core::{format_error_chain, TokenBucketLimiter, TwoTierLimiter};
+use adm_core::{format_error_chain, ConflictPolicy, TokenBucketLimiter, TwoTierLimiter};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ use crate::dash::DashError;
 use crate::hls::HlsError;
 use crate::remux::{RemuxBackend, RemuxError};
 use fetch::{build_headers, fetch_text_retry};
+pub use fragment_store::{default_media_work_dir, FragmentIndex, FragmentStore};
 
 #[derive(Debug, Error)]
 pub enum MediaPipelineError {
@@ -30,8 +32,12 @@ pub enum MediaPipelineError {
     Dash(#[from] DashError),
     #[error("Remux error: {0}")]
     Remux(#[from] RemuxError),
+    #[error("Core error: {0}")]
+    Core(#[from] adm_core::AdmError),
     #[error("download cancelled")]
     Cancelled,
+    #[error("DRM protected media cannot be downloaded: {0}")]
+    DrmProtected(String),
     #[error("unsupported media manifest: {0}")]
     Unsupported(String),
 }
@@ -48,10 +54,56 @@ pub struct MediaDownloadOptions {
     pub headers: HashMap<String, String>,
     #[serde(default = "default_segment_retries")]
     pub max_segment_retries: u32,
+    #[serde(default)]
+    pub work_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub conflict_policy: ConflictPolicy,
+    #[serde(default)]
+    pub ffmpeg_path: Option<PathBuf>,
+    /// Optional chosen video variant ID (or HLS variant URL / index).
+    #[serde(default)]
+    pub selected_video_id: Option<String>,
+    /// Optional chosen audio rendition / track ID.
+    #[serde(default)]
+    pub selected_audio_id: Option<String>,
+    /// Optional chosen subtitle track ID.
+    #[serde(default)]
+    pub selected_subtitle_id: Option<String>,
+    /// When true, download audio track only (if present).
+    #[serde(default)]
+    pub audio_only: bool,
     #[serde(skip)]
     pub global_limiter: Option<TokenBucketLimiter>,
     #[serde(skip)]
     pub task_limiter: Option<TokenBucketLimiter>,
+}
+
+impl MediaDownloadOptions {
+    pub fn simple(manifest_url: String, output_path: PathBuf) -> Self {
+        Self {
+            manifest_url,
+            output_path,
+            concurrency: default_concurrency(),
+            remux_backend: default_backend(),
+            headers: HashMap::new(),
+            max_segment_retries: default_segment_retries(),
+            work_dir: None,
+            conflict_policy: ConflictPolicy::default(),
+            ffmpeg_path: None,
+            selected_video_id: None,
+            selected_audio_id: None,
+            selected_subtitle_id: None,
+            audio_only: false,
+            global_limiter: None,
+            task_limiter: None,
+        }
+    }
+
+    pub fn effective_work_dir(&self) -> PathBuf {
+        self.work_dir
+            .clone()
+            .unwrap_or_else(|| default_media_work_dir(&self.output_path))
+    }
 }
 
 fn default_concurrency() -> usize {
@@ -84,6 +136,8 @@ pub struct MediaDownloadSummary {
     pub segments_downloaded: usize,
     pub remux_backend: String,
     pub output_bytes: u64,
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 pub struct MediaDownloader {

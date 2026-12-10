@@ -1,19 +1,27 @@
-use adm_core::TwoTierLimiter;
+use adm_core::{finalize_part_file, part_path_for, TwoTierLimiter};
 use reqwest::header::HeaderMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{broadcast, Semaphore};
 
-use crate::dash::parse_mpd;
-use crate::remux::{remux_single_stream, remux_video_audio};
+use crate::dash::{parse_mpd, parse_sidx_subsegment_ranges, DashTrack, TrackKind};
+use crate::remux::{remux_single_stream_with_options, remux_video_audio_with_options};
 
-use super::fetch::{fetch_bytes_retry, make_temp_work_dir};
+use super::fetch::fetch_bytes_retry;
+use super::fragment_store::FragmentStore;
 use super::tracker::{AbortOnDrop, ProgressTracker};
 use super::{
     MediaDownloadOptions, MediaDownloadSummary, MediaDownloader, MediaPipelineError,
     MediaProgressEvent,
 };
+
+#[derive(Clone)]
+struct DashFragmentJob {
+    key: String,
+    url: String,
+    byte_range: Option<(u64, u64)>,
+}
 
 impl MediaDownloader {
     pub(crate) async fn download_dash(
@@ -26,110 +34,292 @@ impl MediaDownloader {
         limiter: &TwoTierLimiter,
     ) -> Result<MediaDownloadSummary, MediaPipelineError> {
         let manifest = parse_mpd(xml, &opts.manifest_url)?;
-        let (video, audio) = manifest.best_video_and_audio();
+        if manifest.is_drm_protected {
+            return Err(MediaPipelineError::DrmProtected(format!(
+                "DASH stream is DRM-protected ({})",
+                manifest.drm_systems.join(", ")
+            )));
+        }
 
-        let work_dir = make_temp_work_dir(&opts.output_path)?;
-        let v_count = video
-            .map(|t| t.segment_urls.len() + usize::from(t.init_url.is_some()))
-            .unwrap_or(0);
-        let a_count = audio
-            .map(|t| t.segment_urls.len() + usize::from(t.init_url.is_some()))
-            .unwrap_or(0);
-        let tracker = ProgressTracker::new(v_count + a_count);
+        let (default_v, default_a) = manifest.best_video_and_audio();
+        let video = if opts.audio_only {
+            None
+        } else if let Some(ref vid) = opts.selected_video_id {
+            manifest
+                .tracks
+                .iter()
+                .find(|t| t.kind == TrackKind::Video && t.id == *vid)
+                .or(default_v)
+        } else {
+            default_v
+        };
+        let audio = if let Some(ref aid) = opts.selected_audio_id {
+            manifest
+                .tracks
+                .iter()
+                .find(|t| t.kind == TrackKind::Audio && t.id == *aid)
+                .or(default_a)
+        } else {
+            default_a
+        };
+        let subtitle = opts.selected_subtitle_id.as_ref().and_then(|sid| {
+            manifest
+                .tracks
+                .iter()
+                .find(|t| t.kind == TrackKind::Subtitle && t.id == *sid)
+        });
+
+        let store = Arc::new(FragmentStore::open(
+            opts.effective_work_dir(),
+            &opts.manifest_url,
+        )?);
+
+        // Expand tracks into concrete disk-keyed fragment jobs (resolving `SegmentBase` `sidx` boxes if present).
+        let v_jobs = match video {
+            Some(t) => {
+                self.expand_dash_track_jobs(t, "v", &store, opts, headers, cancel_flag.as_ref())
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        let a_jobs = match audio {
+            Some(t) => {
+                self.expand_dash_track_jobs(t, "a", &store, opts, headers, cancel_flag.as_ref())
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        let s_jobs = match subtitle {
+            Some(t) => {
+                self.expand_dash_track_jobs(t, "s", &store, opts, headers, cancel_flag.as_ref())
+                    .await?
+            }
+            None => Vec::new(),
+        };
+
+        let total_planned = v_jobs.len() + a_jobs.len() + s_jobs.len();
+        if total_planned == 0 {
+            return Err(MediaPipelineError::Unsupported(
+                "DASH manifest has no downloadable track fragments".into(),
+            ));
+        }
+
+        let tracker = ProgressTracker::new(total_planned);
         let ticker = tracker.spawn_ticker(progress_tx.clone());
 
-        let result = match (video, audio) {
-            (Some(v), Some(a)) => {
-                let v_path = work_dir.join("video.fmp4");
-                let a_path = work_dir.join("audio.fmp4");
-                let mut total_segs = self
-                    .fetch_url_list_to_file(
-                        v.init_url.as_deref(),
-                        &v.segment_urls,
-                        &v_path,
-                        opts,
-                        headers,
-                        cancel_flag.clone(),
-                        &tracker,
-                        0,
-                        limiter,
-                    )
-                    .await?;
-                total_segs += self
-                    .fetch_url_list_to_file(
-                        a.init_url.as_deref(),
-                        &a.segment_urls,
-                        &a_path,
-                        opts,
-                        headers,
-                        cancel_flag,
-                        &tracker,
-                        v_count,
-                        limiter,
-                    )
-                    .await?;
-                tracker.stop_flag.store(true, Ordering::Relaxed);
-                let _ = ticker.await;
-                if let Some(tx) = &progress_tx {
-                    let _ = tx.send(tracker.snapshot(0, "remuxing".into()));
-                }
-                let remux_res =
-                    remux_video_audio(&v_path, &a_path, &opts.output_path, opts.remux_backend)
+        let v_path = store.work_dir().join("video.fmp4");
+        let a_path = store.work_dir().join("audio.fmp4");
+        let s_path = store.work_dir().join("sub.vtt");
+        let mut total_segs = 0usize;
+
+        let fetch_res: Result<(Option<&Path>, Option<&Path>, Option<&Path>), MediaPipelineError> =
+            async {
+                let v_out = if !v_jobs.is_empty() {
+                    total_segs += self
+                        .fetch_jobs_to_disk(
+                            &v_jobs,
+                            &v_path,
+                            &store,
+                            opts,
+                            headers,
+                            cancel_flag.clone(),
+                            &tracker,
+                            0,
+                            limiter,
+                        )
                         .await?;
-                Ok(MediaDownloadSummary {
-                    protocol: "DASH".to_string(),
-                    output_path: opts.output_path.clone(),
-                    segments_downloaded: total_segs,
-                    remux_backend: remux_res.backend_used,
-                    output_bytes: remux_res.output_bytes,
-                })
+                    Some(v_path.as_path())
+                } else {
+                    None
+                };
+                let a_out = if !a_jobs.is_empty() {
+                    total_segs += self
+                        .fetch_jobs_to_disk(
+                            &a_jobs,
+                            &a_path,
+                            &store,
+                            opts,
+                            headers,
+                            cancel_flag.clone(),
+                            &tracker,
+                            v_jobs.len(),
+                            limiter,
+                        )
+                        .await?;
+                    Some(a_path.as_path())
+                } else {
+                    None
+                };
+                let s_out = if !s_jobs.is_empty() {
+                    total_segs += self
+                        .fetch_jobs_to_disk(
+                            &s_jobs,
+                            &s_path,
+                            &store,
+                            opts,
+                            headers,
+                            cancel_flag.clone(),
+                            &tracker,
+                            v_jobs.len() + a_jobs.len(),
+                            limiter,
+                        )
+                        .await?;
+                    Some(s_path.as_path())
+                } else {
+                    None
+                };
+                Ok((v_out, a_out, s_out))
             }
-            (Some(single), None) | (None, Some(single)) => {
-                let s_path = work_dir.join("stream.fmp4");
-                let total_segs = self
-                    .fetch_url_list_to_file(
-                        single.init_url.as_deref(),
-                        &single.segment_urls,
-                        &s_path,
-                        opts,
-                        headers,
-                        cancel_flag,
-                        &tracker,
-                        0,
-                        limiter,
-                    )
-                    .await?;
-                tracker.stop_flag.store(true, Ordering::Relaxed);
-                let _ = ticker.await;
-                let remux_res =
-                    remux_single_stream(&s_path, &opts.output_path, opts.remux_backend).await?;
-                Ok(MediaDownloadSummary {
-                    protocol: "DASH".to_string(),
-                    output_path: opts.output_path.clone(),
-                    segments_downloaded: total_segs,
-                    remux_backend: remux_res.backend_used,
-                    output_bytes: remux_res.output_bytes,
-                })
+            .await;
+
+        tracker.stop_flag.store(true, Ordering::Relaxed);
+        let _ = ticker.await;
+
+        let (v_opt, a_opt, s_opt) = fetch_res?;
+
+        if let Some(tx) = &progress_tx {
+            let _ = tx.send(tracker.snapshot(0, "remuxing".into()));
+        }
+
+        if let Some(parent) = opts.output_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let part_path = part_path_for(&opts.output_path);
+        let sub_slice: Vec<&Path> = s_opt.into_iter().collect();
+
+        let remux_res = match (v_opt, a_opt) {
+            (Some(vp), Some(ap)) => {
+                remux_video_audio_with_options(
+                    vp,
+                    ap,
+                    &part_path,
+                    opts.remux_backend,
+                    opts.ffmpeg_path.as_deref(),
+                    &sub_slice,
+                )
+                .await?
+            }
+            (Some(sp), None) | (None, Some(sp)) => {
+                remux_single_stream_with_options(
+                    sp,
+                    &part_path,
+                    opts.remux_backend,
+                    opts.ffmpeg_path.as_deref(),
+                    &sub_slice,
+                )
+                .await?
             }
             (None, None) => {
-                tracker.stop_flag.store(true, Ordering::Relaxed);
-                let _ = ticker.await;
-                Err(MediaPipelineError::Unsupported(
+                return Err(MediaPipelineError::Unsupported(
                     "DASH manifest has neither video nor audio track".into(),
-                ))
+                ));
             }
         };
 
-        let _ = std::fs::remove_dir_all(&work_dir);
-        result
+        let finalized = finalize_part_file(&part_path, &opts.output_path, opts.conflict_policy)?;
+        if let Ok(owned) = Arc::try_unwrap(store) {
+            owned.cleanup();
+        } else {
+            let _ = std::fs::remove_dir_all(opts.effective_work_dir());
+        }
+
+        Ok(MediaDownloadSummary {
+            protocol: "DASH".to_string(),
+            output_path: finalized.final_path,
+            segments_downloaded: total_segs,
+            remux_backend: remux_res.backend_used,
+            output_bytes: remux_res.output_bytes,
+            skipped: finalized.skipped,
+        })
+    }
+
+    async fn expand_dash_track_jobs(
+        &self,
+        track: &DashTrack,
+        prefix: &str,
+        store: &Arc<FragmentStore>,
+        opts: &MediaDownloadOptions,
+        headers: &HeaderMap,
+        cancel_flag: Option<&Arc<AtomicBool>>,
+    ) -> Result<Vec<DashFragmentJob>, MediaPipelineError> {
+        if let Some(sb) = &track.segment_base {
+            let mut jobs = Vec::new();
+            let init_url = track.init_url.as_deref().unwrap_or(&sb.base_url);
+            if let Some(init_range) = sb.init_range {
+                jobs.push(DashFragmentJob {
+                    key: format!("{prefix}_init"),
+                    url: init_url.to_string(),
+                    byte_range: Some(init_range),
+                });
+            }
+            if let Some((idx_off, idx_len)) = sb.index_range {
+                let sidx_key = format!("{prefix}_sidx");
+                let sidx_bytes = if store.completed_fragment_len(&sidx_key).is_some() {
+                    std::fs::read(store.fragment_path(&sidx_key))?
+                } else {
+                    let b = fetch_bytes_retry(
+                        &self.client,
+                        &sb.base_url,
+                        headers,
+                        Some((idx_off, idx_len)),
+                        opts.max_segment_retries,
+                        None,
+                        cancel_flag,
+                        None,
+                    )
+                    .await?;
+                    store.write_fragment(&sidx_key, &b)?;
+                    b
+                };
+                let end_incl = idx_off.saturating_add(idx_len).saturating_sub(1);
+                let sub_ranges = parse_sidx_subsegment_ranges(&sidx_bytes, end_incl);
+                if !sub_ranges.is_empty() {
+                    for (i, r) in sub_ranges.into_iter().enumerate() {
+                        jobs.push(DashFragmentJob {
+                            key: format!("{prefix}_{i:06}"),
+                            url: sb.base_url.clone(),
+                            byte_range: Some(r),
+                        });
+                    }
+                    return Ok(jobs);
+                }
+            }
+            // Fallback when `SegmentBase` has no parseable `sidx`: fetch entire base file as single range/body.
+            jobs.clear();
+            jobs.push(DashFragmentJob {
+                key: format!("{prefix}_000000"),
+                url: sb.base_url.clone(),
+                byte_range: None,
+            });
+            return Ok(jobs);
+        }
+
+        let mut jobs = Vec::with_capacity(track.segment_urls.len() + 1);
+        if let Some(init) = &track.init_url {
+            jobs.push(DashFragmentJob {
+                key: format!("{prefix}_init"),
+                url: init.clone(),
+                byte_range: None,
+            });
+        }
+        for (i, url) in track.segment_urls.iter().enumerate() {
+            jobs.push(DashFragmentJob {
+                key: format!("{prefix}_{i:06}"),
+                url: url.clone(),
+                byte_range: None,
+            });
+        }
+        Ok(jobs)
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn fetch_url_list_to_file(
+    async fn fetch_jobs_to_disk(
         &self,
-        init_url: Option<&str>,
-        segment_urls: &[String],
+        jobs: &[DashFragmentJob],
         dest: &Path,
+        store: &Arc<FragmentStore>,
         opts: &MediaDownloadOptions,
         headers: &HeaderMap,
         cancel_flag: Option<Arc<AtomicBool>>,
@@ -137,15 +327,20 @@ impl MediaDownloader {
         base_index: usize,
         limiter: &TwoTierLimiter,
     ) -> Result<usize, MediaPipelineError> {
-        let mut urls = Vec::with_capacity(segment_urls.len() + 1);
-        if let Some(init) = init_url {
-            urls.push(init.to_string());
-        }
-        urls.extend_from_slice(segment_urls);
-
         let sem = Arc::new(Semaphore::new(opts.concurrency.max(1)));
-        let mut tasks = AbortOnDrop(Vec::with_capacity(urls.len()));
-        for (i, url) in urls.into_iter().enumerate() {
+        let mut tasks = AbortOnDrop(Vec::new());
+        let mut concat_keys = Vec::with_capacity(jobs.len());
+
+        for (i, job) in jobs.iter().cloned().enumerate() {
+            concat_keys.push(job.key.clone());
+            let seg_idx = base_index + i;
+
+            if let Some(existing_len) = store.completed_fragment_len(&job.key) {
+                tracker.live_bytes.fetch_add(existing_len, Ordering::Relaxed);
+                tracker.mark_done(seg_idx, existing_len);
+                continue;
+            }
+
             if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
                 return Err(MediaPipelineError::Cancelled);
             }
@@ -153,13 +348,14 @@ impl MediaDownloader {
             if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
                 return Err(MediaPipelineError::Cancelled);
             }
+
             let client = self.client.clone();
             let hdrs = headers.clone();
             let retries = opts.max_segment_retries;
             let cancel = cancel_flag.clone();
             let trk = tracker.clone();
             let seg_limiter = limiter.clone();
-            let seg_idx = base_index + i;
+            let frag_store = store.clone();
 
             tasks.0.push(tokio::spawn(async move {
                 let _permit = permit;
@@ -169,9 +365,9 @@ impl MediaDownloader {
                 trk.mark_active(seg_idx);
                 let bytes = match fetch_bytes_retry(
                     &client,
-                    &url,
+                    &job.url,
                     &hdrs,
-                    None,
+                    job.byte_range,
                     retries,
                     Some(&trk.live_bytes),
                     cancel.as_ref(),
@@ -185,21 +381,19 @@ impl MediaDownloader {
                         return Err(e);
                     }
                 };
+                frag_store.write_fragment(&job.key, &bytes)?;
                 trk.mark_done(seg_idx, bytes.len() as u64);
-                Ok::<Vec<u8>, MediaPipelineError>(bytes)
+                Ok::<(), MediaPipelineError>(())
             }));
         }
 
-        let mut out = Vec::new();
         let handles = std::mem::take(&mut tasks.0);
-        let count = handles.len();
         for t in handles {
-            let chunk = t.await.map_err(|e| {
+            t.await.map_err(|e| {
                 MediaPipelineError::Unsupported(format!("segment task panicked: {e}"))
             })??;
-            out.extend_from_slice(&chunk);
         }
-        std::fs::write(dest, out)?;
-        Ok(count)
+        store.concat_fragments_to_file(&concat_keys, dest)?;
+        Ok(jobs.len())
     }
 }
