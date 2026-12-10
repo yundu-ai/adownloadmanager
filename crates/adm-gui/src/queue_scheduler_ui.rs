@@ -233,35 +233,56 @@ impl QueueSchedulerUiState {
                         q_tasks.sort_by_key(|t| t.queue_order);
                         let ids: Vec<String> = q_tasks.iter().map(|t| t.task_id.clone()).collect();
 
+                        let mut drag_swap: Option<(usize, usize)> = None;
                         egui::ScrollArea::vertical()
                             .id_salt("sched_task_order")
                             .max_height(130.0)
                             .show(ui, |ui| {
                                 for (idx, t) in q_tasks.iter().enumerate() {
-                                    ui.horizontal(|ui| {
-                                        if ui.add_enabled(idx > 0, egui::Button::new("▲").small()).clicked() {
-                                            let mut next = ids.clone();
-                                            next.swap(idx, idx - 1);
-                                            client.send(MessageBody::ReorderQueueTasks {
-                                                queue_id: self.selected_queue_id.clone(),
-                                                task_ids: next,
+                                    let row_id = egui::Id::new(("sched_dnd", &self.selected_queue_id, idx));
+                                    let row_resp = ui
+                                        .horizontal(|ui| {
+                                            ui.dnd_drag_source(row_id, idx, |ui| {
+                                                ui.small("☰");
                                             });
+                                            if ui.add_enabled(idx > 0, egui::Button::new("▲").small()).clicked() {
+                                                let mut next = ids.clone();
+                                                next.swap(idx, idx - 1);
+                                                client.send(MessageBody::ReorderQueueTasks {
+                                                    queue_id: self.selected_queue_id.clone(),
+                                                    task_ids: next,
+                                                });
+                                            }
+                                            if ui
+                                                .add_enabled(idx + 1 < ids.len(), egui::Button::new("▼").small())
+                                                .clicked()
+                                            {
+                                                let mut next = ids.clone();
+                                                next.swap(idx, idx + 1);
+                                                client.send(MessageBody::ReorderQueueTasks {
+                                                    queue_id: self.selected_queue_id.clone(),
+                                                    task_ids: next,
+                                                });
+                                            }
+                                            ui.label(format!("{}. {}", idx + 1, t.filename));
+                                        })
+                                        .response;
+                                    if let Some(src_idx) = row_resp.dnd_release_payload::<usize>() {
+                                        if *src_idx != idx {
+                                            drag_swap = Some((*src_idx, idx));
                                         }
-                                        if ui
-                                            .add_enabled(idx + 1 < ids.len(), egui::Button::new("▼").small())
-                                            .clicked()
-                                        {
-                                            let mut next = ids.clone();
-                                            next.swap(idx, idx + 1);
-                                            client.send(MessageBody::ReorderQueueTasks {
-                                                queue_id: self.selected_queue_id.clone(),
-                                                task_ids: next,
-                                            });
-                                        }
-                                        ui.label(format!("{}. {}", idx + 1, t.filename));
-                                    });
+                                    }
                                 }
                             });
+                        if let Some((from, to)) = drag_swap {
+                            let mut next = ids.clone();
+                            let moved = next.remove(from);
+                            next.insert(to.min(next.len()), moved);
+                            client.send(MessageBody::ReorderQueueTasks {
+                                queue_id: self.selected_queue_id.clone(),
+                                task_ids: next,
+                            });
+                        }
                     });
                 });
             });

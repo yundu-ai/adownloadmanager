@@ -36,12 +36,12 @@ pub use host_rules::{
 };
 pub use pac::{
     detect_system_pac_url, eval_pac_directive, evaluate_pac_script, is_in_net,
-    load_pac_script_blocking, parse_pac_directive, sh_exp_match,
+    load_pac_script_async, load_pac_script_blocking, parse_pac_directive, sh_exp_match,
 };
 pub use probe::{probe_request, probe_url, ProbeInfo, ProbeOutcome};
 pub use proxy::{
-    apply_proxy, apply_proxy_with_bypass, is_host_bypassed, normalize_proxy_url, resolve_proxy,
-    select_proxy_for_url, ProxyConfig, ResolvedProxy,
+    apply_proxy, apply_proxy_with_bypass, is_host_bypassed, normalize_proxy_url, redact_proxy_url,
+    resolve_proxy, select_proxy_for_url, ProxyConfig, ResolvedProxy,
 };
 pub use rate_limiter::{TokenBucketLimiter, TwoTierLimiter};
 pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};

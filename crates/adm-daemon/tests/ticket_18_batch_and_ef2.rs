@@ -40,6 +40,8 @@ async fn batch_pattern_submission_and_ef2_txt_export_roundtrip() {
             referer: Some("https://gallery.example.com/set/1".into()),
             cookies: Some("auth=tok18".into()),
             user_agent: Some("ADM-Test/1.0".into()),
+            username: Some("ef2user".into()),
+            password: Some("ef2secret".into()),
             description: Some(format!("Volume {}", i + 1)),
             headers: HashMap::new(),
         })
@@ -95,6 +97,8 @@ async fn batch_pattern_submission_and_ef2_txt_export_roundtrip() {
     );
     assert_eq!(parsed[0].cookies.as_deref(), Some("auth=tok18"));
     assert_eq!(parsed[0].user_agent.as_deref(), Some("ADM-Test/1.0"));
+    assert_eq!(parsed[0].username.as_deref(), Some("ef2user"));
+    assert_eq!(parsed[0].password.as_deref(), Some("ef2secret"));
     assert_eq!(parsed[0].description.as_deref(), Some("Volume 1"));
 
     // 3. Export entire Main Queue to `.txt` URL list.

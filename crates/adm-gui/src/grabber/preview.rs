@@ -20,7 +20,7 @@ impl GrabberWizardState {
     ) {
         let Some(proj) = active_proj else {
             ui.label(if zh {
-                "请先在步骤 1 创建并启动一个抓取工程。"
+                "请先在步骤 1 创建并启动一个抓取项目。"
             } else {
                 "Create and start a Grabber Project in Step 1 first."
             });

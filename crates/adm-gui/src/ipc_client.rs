@@ -42,6 +42,7 @@ pub struct ClientSnapshot {
     pub settings: AppSettings,
     pub settings_version: u64,
     pub focus_counter: u64,
+    pub exit_requested: bool,
     pub resolved_proxy: String,
     pub status_msg: String,
 }
@@ -75,6 +76,7 @@ impl Default for ClientSnapshot {
             settings: AppSettings::default(),
             settings_version: 0,
             focus_counter: 0,
+            exit_requested: false,
             resolved_proxy: "connecting...".into(),
             status_msg: "Connecting to adm-daemon...".into(),
         }
@@ -337,6 +339,9 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
         } => {
             if remaining_secs == 0 {
                 g.power_countdown = None;
+                if action == QueueCompletionAction::ExitApp {
+                    g.exit_requested = true;
+                }
             } else {
                 g.power_countdown = Some(PowerCountdownSnapshot {
                     countdown_id,

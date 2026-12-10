@@ -3,10 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fmt;
 
 pub const DEFAULT_MAX_BATCH_ITEMS: usize = 10_000;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BatchTransferEntry {
     pub url: String,
     #[serde(default)]
@@ -25,6 +26,28 @@ pub struct BatchTransferEntry {
     pub description: Option<String>,
     #[serde(default)]
     pub headers: HashMap<String, String>,
+}
+
+impl fmt::Debug for BatchTransferEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BatchTransferEntry")
+            .field("url", &self.url)
+            .field("filename", &self.filename)
+            .field("referer", &self.referer)
+            .field(
+                "cookies",
+                &self.cookies.as_deref().map(|c| if c.is_empty() { "" } else { "[REDACTED]" }),
+            )
+            .field("user_agent", &self.user_agent)
+            .field("username", &self.username)
+            .field(
+                "password",
+                &self.password.as_deref().map(|p| if p.is_empty() { "" } else { "[REDACTED]" }),
+            )
+            .field("description", &self.description)
+            .field("headers_count", &self.headers.len())
+            .finish()
+    }
 }
 
 enum TemplatePart {
@@ -148,8 +171,8 @@ fn parse_range_spec(spec: &str, max_items: usize) -> Result<Vec<String>, String>
                 "reversed numeric range '[{trimmed}]': start ({start}) > end ({end})"
             ));
         }
-        let count = ((end - start) / step as u64) + 1;
-        if count as usize > max_items {
+        let count: u128 = ((end as u128 - start as u128) / step as u128) + 1;
+        if count > max_items as u128 {
             return Err(format!(
                 "range '[{trimmed}]' expands to {count} items, exceeding limit {max_items}"
             ));
@@ -186,11 +209,12 @@ fn parse_range_spec(spec: &str, max_items: usize) -> Result<Vec<String>, String>
                 return Err(format!("reversed letter range '[{trimmed}]'"));
             }
             let mut out = Vec::new();
-            let mut cur = sc;
+            let mut cur = sc as usize;
+            let end_u = ec as usize;
             loop {
-                out.push((cur as char).to_string());
-                match cur.checked_add(step as u8) {
-                    Some(next) if next <= ec => cur = next,
+                out.push((cur as u8 as char).to_string());
+                match cur.checked_add(step) {
+                    Some(next) if next <= end_u => cur = next,
                     _ => break,
                 }
             }

@@ -298,7 +298,7 @@ pub struct SiteRule {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BatchDownloadItem {
     pub url: String,
     #[serde(default)]
@@ -310,7 +310,33 @@ pub struct BatchDownloadItem {
     #[serde(default)]
     pub user_agent: Option<String>,
     #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
     pub headers: std::collections::HashMap<String, String>,
+}
+
+impl std::fmt::Debug for BatchDownloadItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BatchDownloadItem")
+            .field("url", &self.url)
+            .field("filename", &self.filename)
+            .field("referer", &self.referer)
+            .field(
+                "cookies",
+                &self.cookies.as_deref().map(|c| if c.is_empty() { "" } else { "[REDACTED]" }),
+            )
+            .field("user_agent", &self.user_agent)
+            .field("username", &self.username)
+            .field(
+                "password",
+                &self.password.as_deref().map(|p| if p.is_empty() { "" } else { "[REDACTED]" }),
+            )
+            .field("description", &self.description)
+            .field("headers_count", &self.headers.len())
+            .finish()
+    }
 }

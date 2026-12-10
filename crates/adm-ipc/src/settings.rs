@@ -263,7 +263,11 @@ impl AppSettings {
             _ => "http",
         };
         let auth = if !self.proxy_username.trim().is_empty() {
-            format!("{}:{}@", self.proxy_username.trim(), self.proxy_password)
+            format!(
+                "{}:{}@",
+                percent_encode_userinfo(self.proxy_username.trim()),
+                percent_encode_userinfo(&self.proxy_password)
+            )
         } else {
             String::new()
         };
@@ -273,6 +277,19 @@ impl AppSettings {
             Some(format!("{scheme}://{auth}{host}:{port}"))
         }
     }
+}
+
+fn percent_encode_userinfo(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        let safe = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~');
+        if safe {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 pub fn default_download_dir() -> PathBuf {

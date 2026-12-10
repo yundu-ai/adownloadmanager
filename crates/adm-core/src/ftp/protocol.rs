@@ -25,8 +25,13 @@ impl FtpStream {
     }
 }
 
+enum ControlStream {
+    Plain(BufReader<TcpStream>),
+    Tls(Box<BufReader<TlsStream<TcpStream>>>),
+}
+
 pub struct FtpControl {
-    stream: FtpStream,
+    stream: ControlStream,
     host: String,
     use_tls: bool,
     tls_config: Option<Arc<ClientConfig>>,
@@ -39,6 +44,17 @@ impl FtpControl {
         host: &str,
         port: u16,
         use_tls: bool,
+        io_timeout: Duration,
+    ) -> Result<Self> {
+        Self::connect_with_tls(host, port, use_tls, None, io_timeout).await
+    }
+
+    /// Connect with an optional custom `rustls::ClientConfig` (used for custom roots / FTPS tests).
+    pub async fn connect_with_tls(
+        host: &str,
+        port: u16,
+        use_tls: bool,
+        custom_tls: Option<Arc<ClientConfig>>,
         io_timeout: Duration,
     ) -> Result<Self> {
         let tcp = timeout(io_timeout, TcpStream::connect((host, port)))
@@ -55,17 +71,20 @@ impl FtpControl {
         }
 
         if use_tls {
-            let mut tcp = reader.into_inner();
-            write_ftp_line(&mut tcp, "AUTH TLS", io_timeout).await?;
-            let mut reader = BufReader::new(tcp);
+            write_ftp_line(reader.get_mut(), "AUTH TLS", io_timeout).await?;
             let (auth_code, auth_msg) = read_ftp_response(&mut reader, io_timeout).await?;
             if auth_code != 234 {
                 return Err(AdmError::Protocol(format!(
                     "FTPS AUTH TLS rejected ({auth_code}): {auth_msg}"
                 )));
             }
+            if !reader.buffer().is_empty() {
+                return Err(AdmError::Protocol(
+                    "unexpected trailing bytes before FTPS TLS upgrade".into(),
+                ));
+            }
             let tcp = reader.into_inner();
-            let cfg = build_tls_client_config();
+            let cfg = custom_tls.unwrap_or_else(build_tls_client_config);
             let connector = TlsConnector::from(cfg.clone());
             let server_name = ServerName::try_from(host.to_string())
                 .map_err(|_| AdmError::Protocol(format!("invalid TLS server name '{host}'")))?;
@@ -74,7 +93,7 @@ impl FtpControl {
                 .map_err(|_| AdmError::Protocol("FTPS TLS handshake timed out".into()))?
                 .map_err(AdmError::Io)?;
             let mut ctrl = Self {
-                stream: FtpStream::Tls(Box::new(tls)),
+                stream: ControlStream::Tls(Box::new(BufReader::new(tls))),
                 host: host.to_string(),
                 use_tls: true,
                 tls_config: Some(cfg),
@@ -90,7 +109,7 @@ impl FtpControl {
             Ok(ctrl)
         } else {
             Ok(Self {
-                stream: FtpStream::Plain(reader.into_inner()),
+                stream: ControlStream::Plain(reader),
                 host: host.to_string(),
                 use_tls: false,
                 tls_config: None,
@@ -146,7 +165,13 @@ impl FtpControl {
         Ok(code == 350)
     }
 
-    pub async fn open_passive_data(&mut self) -> Result<FtpStream> {
+    /// Open passive data TCP socket, send optional `REST` + `RETR` (expecting `125`/`150`),
+    /// and perform RFC 4217 TLS handshake on the data channel AFTER `RETR` starts.
+    pub async fn open_retr_stream(
+        &mut self,
+        remote_path: &str,
+        start_offset: u64,
+    ) -> Result<FtpStream> {
         let (data_host, data_port) = match self.command("EPSV").await {
             Ok((229, msg)) => parse_epsv_port(&msg)
                 .map(|p| (self.host.clone(), p))
@@ -161,10 +186,20 @@ impl FtpControl {
             }
         };
 
-        let tcp = timeout(self.io_timeout, TcpStream::connect((data_host.as_str(), data_port)))
-            .await
-            .map_err(|_| AdmError::Protocol("FTP data connect timed out".into()))?
-            .map_err(AdmError::Io)?;
+        let tcp = timeout(
+            self.io_timeout,
+            TcpStream::connect((data_host.as_str(), data_port)),
+        )
+        .await
+        .map_err(|_| AdmError::Protocol("FTP data connect timed out".into()))?
+        .map_err(AdmError::Io)?;
+
+        if start_offset > 0 && !self.rest(start_offset).await? {
+            return Err(AdmError::Protocol(format!(
+                "FTP REST {start_offset} rejected"
+            )));
+        }
+        self.start_retr(remote_path).await?;
 
         if self.use_tls {
             let cfg = self
@@ -201,22 +236,16 @@ impl FtpControl {
 
     pub async fn command(&mut self, cmd: &str) -> Result<(u16, String)> {
         match &mut self.stream {
-            FtpStream::Plain(s) => write_ftp_line(s, cmd, self.io_timeout).await?,
-            FtpStream::Tls(s) => write_ftp_line(s, cmd, self.io_timeout).await?,
+            ControlStream::Plain(r) => write_ftp_line(r.get_mut(), cmd, self.io_timeout).await?,
+            ControlStream::Tls(r) => write_ftp_line(r.get_mut(), cmd, self.io_timeout).await?,
         }
         self.read_response().await
     }
 
     pub async fn read_response(&mut self) -> Result<(u16, String)> {
         match &mut self.stream {
-            FtpStream::Plain(s) => {
-                let mut reader = BufReader::new(s);
-                read_ftp_response(&mut reader, self.io_timeout).await
-            }
-            FtpStream::Tls(s) => {
-                let mut reader = BufReader::new(s);
-                read_ftp_response(&mut reader, self.io_timeout).await
-            }
+            ControlStream::Plain(r) => read_ftp_response(r, self.io_timeout).await,
+            ControlStream::Tls(r) => read_ftp_response(r, self.io_timeout).await,
         }
     }
 }
@@ -236,6 +265,11 @@ async fn write_ftp_line<W: AsyncWrite + Unpin>(
     cmd: &str,
     io_timeout: Duration,
 ) -> Result<()> {
+    if cmd.contains('\r') || cmd.contains('\n') {
+        return Err(AdmError::Protocol(
+            "FTP command contains illegal CR/LF characters".into(),
+        ));
+    }
     let line = format!("{cmd}\r\n");
     timeout(io_timeout, writer.write_all(line.as_bytes()))
         .await

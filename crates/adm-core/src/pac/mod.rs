@@ -43,64 +43,35 @@ pub fn load_pac_script_blocking(source: &str) -> Option<String> {
     }
 }
 
-/// Detect OS-configured PAC URL (Windows `AutoConfigURL` registry or macOS `scutil --proxy`).
-pub fn detect_system_pac_url() -> Option<String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        let out = std::process::Command::new("reg")
-            .args([
-                "query",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-                "/v",
-                "AutoConfigURL",
-            ])
-            .creation_flags(0x0800_0000)
-            .output()
+/// Async PAC script loader for use inside Tokio tasks without blocking executor threads.
+pub async fn load_pac_script_async(source: &str) -> Option<String> {
+    let trimmed = source.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix("file://") {
+        let decoded = rest.trim_start_matches("localhost").to_string();
+        return tokio::fs::read_to_string(decoded).await.ok();
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
             .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 3 && parts[0].eq_ignore_ascii_case("AutoConfigURL") {
-                return Some(parts[2..].join(" "));
-            }
-        }
+        return client.get(trimmed).send().await.ok()?.text().await.ok();
+    }
+    let path = Path::new(trimmed);
+    if path.exists() {
+        tokio::fs::read_to_string(path).await.ok()
+    } else {
         None
     }
-    #[cfg(target_os = "macos")]
-    {
-        let out = std::process::Command::new("scutil")
-            .arg("--proxy")
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&out.stdout);
-        let mut enabled = false;
-        let mut pac_url = None;
-        for line in text.lines() {
-            if let Some((k, v)) = line.split_once(':') {
-                let key = k.trim();
-                let val = v.trim();
-                if key == "ProxyAutoConfigEnable" && val == "1" {
-                    enabled = true;
-                } else if key == "ProxyAutoConfigURLString" && !val.is_empty() {
-                    pac_url = Some(val.to_string());
-                }
-            }
-        }
-        enabled.then_some(pac_url).flatten()
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::env::var("ADM_PAC_URL")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-    }
+}
+
+/// Detect OS-configured PAC URL via `adm-platform` (Windows / macOS / Linux GNOME & KDE).
+pub fn detect_system_pac_url() -> Option<String> {
+    adm_platform::detect_system_pac_url()
 }
 
 /// Parse a PAC directive string (e.g. `"PROXY 127.0.0.1:8080; DIRECT"` or `"SOCKS5 10.0.0.1:1080"`)

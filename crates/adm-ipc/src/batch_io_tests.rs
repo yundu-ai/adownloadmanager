@@ -95,4 +95,19 @@ fn roundtrips_ef2_and_txt_formats_with_full_metadata() {
     assert_eq!(parsed_txt[1].url, entries[1].url);
 
     assert!(parse_ef2("<\nhttps://broken.example/file.bin\n").is_err());
+
+    // ADR-0005: BatchTransferEntry Debug must redact password & cookies.
+    let dbg = format!("{:?}", entries[0]);
+    assert!(!dbg.contains("s3cr3t"), "password leaked in Debug: {dbg}");
+    assert!(!dbg.contains("xyz123"), "cookies leaked in Debug: {dbg}");
+}
+
+#[test]
+fn handles_large_letter_step_and_u64_max_numeric_overflow_safely() {
+    // Regression: step=256 previously truncated to u8=0 causing an infinite loop.
+    let stepped = expand_batch_pattern("https://ex.com/[a-z:256].bin", 100).unwrap();
+    assert_eq!(stepped, vec!["https://ex.com/a.bin"]);
+
+    // Regression: u64::MAX range must return a clean limit error rather than overflowing.
+    assert!(expand_batch_pattern("https://ex.com/[0-18446744073709551615].bin", 100).is_err());
 }

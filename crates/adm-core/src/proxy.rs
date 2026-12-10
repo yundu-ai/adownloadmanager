@@ -144,6 +144,17 @@ pub fn apply_proxy(
     apply_proxy_with_bypass(builder, config, &[])
 }
 
+/// Redact any embedded password from a proxy URL before logging or broadcasting (ADR-0005).
+pub fn redact_proxy_url(raw: &str) -> String {
+    if let Ok(mut parsed) = Url::parse(raw) {
+        if parsed.password().is_some() {
+            let _ = parsed.set_password(Some("***"));
+            return parsed.to_string();
+        }
+    }
+    raw.to_string()
+}
+
 /// Apply `ProxyConfig` and domain bypass list onto a `reqwest::ClientBuilder`.
 pub fn apply_proxy_with_bypass(
     mut builder: reqwest::ClientBuilder,
@@ -159,8 +170,9 @@ pub fn apply_proxy_with_bypass(
             let resolved_clone = resolved.clone();
             let bypass_owned: Vec<String> = bypass_list.to_vec();
             let p = Proxy::custom(move |url| select_proxy_for_url(&resolved_clone, &bypass_owned, url));
+            let safe_proxy = resolved.url.as_deref().map(redact_proxy_url);
             info!(
-                proxy = ?resolved.url,
+                proxy = ?safe_proxy,
                 source = resolved.source,
                 bypass_rules = bypass_list.len(),
                 "configured HTTP/HTTPS/PAC proxy"

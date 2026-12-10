@@ -115,11 +115,42 @@ async fn site_login_redacts_in_ipc_and_auto_authenticates_ftp_and_loads_pac() {
     settings.proxy_bypass_list = vec!["*.internal.local".into()];
     settings.site_logins.push(SiteLogin {
         pattern: "127.0.0.1".into(),
+        protocol: "http".into(),
+        username: "ftpuser".into(),
+        password: "different_http_pw".into(),
+        domain: None,
+    });
+    settings.site_logins.push(SiteLogin {
+        pattern: "127.0.0.1".into(),
         protocol: "ftp".into(),
         username: "ftpuser".into(),
         password: "super_secret_ftp_pw".into(),
         domain: None,
     });
+
+    // Also verify manual proxy password is redacted in SettingsUpdated.resolved_proxy (ADR-0005).
+    let mut manual_check = settings.clone();
+    manual_check.proxy_mode = "manual".into();
+    manual_check.proxy_host = "127.0.0.1".into();
+    manual_check.proxy_port = "7890".into();
+    manual_check.proxy_username = "puser".into();
+    manual_check.proxy_password = "proxy_plain_secret".into();
+    let m_upd = send_req(&mut ws, 20, MessageBody::UpdateSettings { settings: manual_check }).await;
+    let MessageBody::SettingsUpdated {
+        resolved_proxy: m_label,
+        ..
+    } = m_upd.body
+    else {
+        panic!("expected SettingsUpdated for manual proxy check");
+    };
+    assert!(
+        !m_label.contains("proxy_plain_secret"),
+        "proxy password must be redacted in resolved_proxy label (ADR-0005): {m_label}"
+    );
+
+    // Send back redacted SiteLogin placeholders in PAC mode to verify protocol-aware secret preservation.
+    settings.site_logins[0].password = REDACTED_SECRET.into();
+    settings.site_logins[1].password = REDACTED_SECRET.into();
 
     let upd = send_req(&mut ws, 2, MessageBody::UpdateSettings { settings }).await;
     let MessageBody::SettingsUpdated {

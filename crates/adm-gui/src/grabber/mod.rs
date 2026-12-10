@@ -263,9 +263,9 @@ impl GrabberWizardState {
     ) {
         ui.vertical(|ui| {
             ui.set_width(185.0);
-            ui.strong(if zh { "已保存工程" } else { "Saved Projects" });
+            ui.strong(if zh { "已保存抓取项目" } else { "Saved Projects" });
             if ui
-                .button(if zh { "+ 新建工程" } else { "+ New Project" })
+                .button(if zh { "+ 新建抓取项目" } else { "+ New Project" })
                 .clicked()
             {
                 self.reset_new(default_dir);
@@ -286,7 +286,7 @@ impl GrabberWizardState {
                 });
             if !self.project_id.is_empty()
                 && ui
-                    .button(if zh { "删除当前工程" } else { "Delete Project" })
+                    .button(if zh { "删除当前抓取项目" } else { "Delete Project" })
                     .clicked()
             {
                 client.send(MessageBody::DeleteGrabberProject {
@@ -310,7 +310,7 @@ impl GrabberWizardState {
             .num_columns(2)
             .spacing([10.0, 6.0])
             .show(ui, |ui| {
-                ui.label(if zh { "工程名称:" } else { "Project Name:" });
+                ui.label(if zh { "项目名称:" } else { "Project Name:" });
                 ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(420.0));
                 ui.end_row();
 
@@ -434,7 +434,7 @@ impl GrabberWizardState {
             if ui.button(if zh { "保存配置" } else { "Save Project" }).clicked() {
                 let cfg = self.build_config(default_dir);
                 client.send(MessageBody::SaveGrabberProject { config: cfg });
-                self.status_hint = if zh { "已保存工程" } else { "Project saved" }.into();
+                self.status_hint = if zh { "已保存抓取项目" } else { "Project saved" }.into();
             }
             if ui
                 .add_enabled(
@@ -455,7 +455,7 @@ impl GrabberWizardState {
                 client.send(MessageBody::StartGrabberProject { project_id: pid });
                 self.step = GrabberStep::Preview;
                 self.status_hint = if zh {
-                    "抓取任务已启动..."
+                    "抓取项目已启动..."
                 } else {
                     "Crawl started..."
                 }

@@ -19,6 +19,7 @@ use super::DownloadManager;
 pub struct GrabberEntry {
     pub status: GrabberProjectStatusDto,
     pub cancel: Option<Arc<AtomicBool>>,
+    pub run_id: u64,
 }
 
 impl DownloadManager {
@@ -88,6 +89,7 @@ impl DownloadManager {
                         resources: Vec::new(),
                     },
                     cancel: None,
+                    run_id: 0,
                 });
             entry.status.config = config;
             entry.status.clone()
@@ -135,7 +137,7 @@ impl DownloadManager {
     }
 
     pub async fn start_grabber_project(&self, project_id: &str) -> Result<(), String> {
-        let (config, cancel_flag) = {
+        let (config, cancel_flag, run_id) = {
             let mut guard = self.grabber_projects.write().await;
             let entry = guard
                 .get_mut(project_id)
@@ -143,6 +145,8 @@ impl DownloadManager {
             if let Some(old) = entry.cancel.take() {
                 old.store(true, Ordering::SeqCst);
             }
+            entry.run_id = entry.run_id.wrapping_add(1);
+            let run_id = entry.run_id;
             let flag = Arc::new(AtomicBool::new(false));
             entry.cancel = Some(flag.clone());
             entry.status.state = "crawling".into();
@@ -150,13 +154,13 @@ impl DownloadManager {
             entry.status.resources.clear();
             let snapshot = entry.status.redacted();
             self.broadcast_grabber_update(&snapshot);
-            (entry.status.config.clone(), flag)
+            (entry.status.config.clone(), flag, run_id)
         };
 
         let mgr = self.clone();
         let pid = project_id.to_string();
         tokio::spawn(async move {
-            mgr.run_grabber_crawl(pid, config, cancel_flag).await;
+            mgr.run_grabber_crawl(pid, run_id, config, cancel_flag).await;
         });
         Ok(())
     }
@@ -196,6 +200,7 @@ impl DownloadManager {
             .filter(|q| !q.trim().is_empty())
             .unwrap_or(config.queue_id);
 
+        let start_url_parsed = Url::parse(&config.start_url).ok();
         let mut task_ids = Vec::with_capacity(selected.len());
         for res in selected {
             let save_dir = match layout {
@@ -210,12 +215,21 @@ impl DownloadManager {
             };
             let mut headers = HashMap::new();
             headers.insert("Referer".into(), config.start_url.clone());
-            if let Some(c) = config
-                .cookie_header
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-            {
-                headers.insert("Cookie".into(), c.to_string());
+            // Never leak project Cookie to third-party external domains (AllowExternalResources).
+            if let (Some(c), Some(start_u), Ok(res_u)) = (
+                config
+                    .cookie_header
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty()),
+                start_url_parsed.as_ref(),
+                Url::parse(&res.url),
+            ) {
+                if crawler::should_attach_cookie(&res_u, start_u, config.domain_scope) {
+                    headers.insert("Cookie".into(), c.to_string());
+                }
+            }
+            if !config.use_site_logins {
+                headers.insert("X-ADM-Skip-Site-Login".into(), "1".into());
             }
             let tid = self
                 .spawn_file_download_params(FileDownloadParams {
@@ -244,6 +258,7 @@ impl DownloadManager {
     pub(super) async fn update_grabber_progress(
         &self,
         project_id: &str,
+        run_id: u64,
         pages_crawled: usize,
         resources: Vec<GrabberResourceDto>,
     ) {
@@ -252,6 +267,9 @@ impl DownloadManager {
             let Some(entry) = guard.get_mut(project_id) else {
                 return;
             };
+            if entry.run_id != run_id {
+                return;
+            }
             entry.status.pages_crawled = pages_crawled;
             entry.status.resources = resources;
             entry.status.redacted()
@@ -262,6 +280,7 @@ impl DownloadManager {
     pub(super) async fn finish_grabber(
         &self,
         project_id: &str,
+        run_id: u64,
         state: String,
         pages_crawled: usize,
         resources: Vec<GrabberResourceDto>,
@@ -271,6 +290,9 @@ impl DownloadManager {
             let Some(entry) = guard.get_mut(project_id) else {
                 return;
             };
+            if entry.run_id != run_id {
+                return;
+            }
             entry.cancel = None;
             entry.status.state = state;
             entry.status.pages_crawled = pages_crawled;

@@ -2,24 +2,16 @@ use adm_ipc::{
     Envelope, MessageBody, QueueCompletionAction, QueueDto, QueueScheduleDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
-use adm_platform::PowerAction;
+use adm_platform::{local_wall_clock, utc_wall_clock_from_unix_secs, PowerAction};
+pub use adm_platform::LocalWallClock as ClockTime;
 use adm_store::{unix_now, StoredQueue};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::queue::is_active_status;
 use super::DownloadManager;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClockTime {
-    /// Day of week: 0 = Monday .. 6 = Sunday.
-    pub weekday: u8,
-    pub hour: u8,
-    pub minute: u8,
-    pub minute_epoch: i64,
-}
 
 pub trait Clock: Send + Sync {
     fn now(&self) -> ClockTime;
@@ -30,11 +22,7 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> ClockTime {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-        clock_time_from_unix_secs(secs)
+        local_wall_clock()
     }
 }
 
@@ -73,18 +61,7 @@ impl Clock for FakeClock {
 }
 
 pub fn clock_time_from_unix_secs(epoch_secs: i64) -> ClockTime {
-    let days = epoch_secs.div_euclid(86_400);
-    // 1970-01-01 was Thursday (index 3 when Mon=0..Sun=6).
-    let weekday = (days + 3).rem_euclid(7) as u8;
-    let secs_of_day = epoch_secs.rem_euclid(86_400);
-    let hour = (secs_of_day / 3600) as u8;
-    let minute = ((secs_of_day % 3600) / 60) as u8;
-    ClockTime {
-        weekday,
-        hour,
-        minute,
-        minute_epoch: epoch_secs.div_euclid(60),
-    }
+    utc_wall_clock_from_unix_secs(epoch_secs)
 }
 
 pub fn parse_hhmm(raw: &str) -> Option<(u8, u8)> {
@@ -317,61 +294,48 @@ impl DownloadManager {
 
         for q in queues {
             if q.schedule.start_enabled
-                && schedule_matches(&q.schedule.start_time, q.schedule.days_mask, now)
+                && self.try_fire_schedule_edge(&q.queue_id, "start", &q.schedule.start_time, q.schedule.days_mask, now)
             {
-                let key = format!("start:{}", q.queue_id);
-                let already_fired = self
-                    .schedule_last_fired
-                    .lock()
-                    .unwrap()
-                    .get(&key)
-                    .copied()
-                    == Some(now.minute_epoch);
-                if !already_fired {
-                    self.schedule_last_fired
-                        .lock()
-                        .unwrap()
-                        .insert(key, now.minute_epoch);
-                    info!(queue_id = %q.queue_id, "scheduled start triggered");
-                    if !q.schedule.recurring {
-                        let mut sched = q.schedule.clone();
-                        sched.start_enabled = false;
-                        let _ = self
-                            .configure_queue(&q.queue_id, None, None, Some(sched), None)
-                            .await;
-                    }
-                    let _ = self.start_queue(&q.queue_id).await;
+                info!(queue_id = %q.queue_id, "scheduled start triggered");
+                if !q.schedule.recurring {
+                    let mut sched = q.schedule.clone();
+                    sched.start_enabled = false;
+                    let _ = self.configure_queue(&q.queue_id, None, None, Some(sched), None).await;
                 }
+                let _ = self.start_queue(&q.queue_id).await;
             }
-
             if q.schedule.stop_enabled
-                && schedule_matches(&q.schedule.stop_time, q.schedule.days_mask, now)
+                && self.try_fire_schedule_edge(&q.queue_id, "stop", &q.schedule.stop_time, q.schedule.days_mask, now)
             {
-                let key = format!("stop:{}", q.queue_id);
-                let already_fired = self
-                    .schedule_last_fired
-                    .lock()
-                    .unwrap()
-                    .get(&key)
-                    .copied()
-                    == Some(now.minute_epoch);
-                if !already_fired {
-                    self.schedule_last_fired
-                        .lock()
-                        .unwrap()
-                        .insert(key, now.minute_epoch);
-                    info!(queue_id = %q.queue_id, "scheduled stop triggered");
-                    if !q.schedule.recurring {
-                        let mut sched = q.schedule.clone();
-                        sched.stop_enabled = false;
-                        let _ = self
-                            .configure_queue(&q.queue_id, None, None, Some(sched), None)
-                            .await;
-                    }
-                    let _ = self.stop_queue(&q.queue_id).await;
+                info!(queue_id = %q.queue_id, "scheduled stop triggered");
+                if !q.schedule.recurring {
+                    let mut sched = q.schedule.clone();
+                    sched.stop_enabled = false;
+                    let _ = self.configure_queue(&q.queue_id, None, None, Some(sched), None).await;
                 }
+                let _ = self.stop_queue(&q.queue_id).await;
             }
         }
+    }
+
+    fn try_fire_schedule_edge(
+        &self,
+        queue_id: &str,
+        kind: &str,
+        time_str: &str,
+        days_mask: u8,
+        now: ClockTime,
+    ) -> bool {
+        if !schedule_matches(time_str, days_mask, now) {
+            return false;
+        }
+        let key = format!("{kind}:{queue_id}");
+        let mut guard = self.schedule_last_fired.lock().unwrap();
+        if guard.get(&key).copied() == Some(now.minute_epoch) {
+            return false;
+        }
+        guard.insert(key, now.minute_epoch);
+        true
     }
 
     /// Check if all tasks in `queue_id` are finished and trigger its configured post-completion power action.
@@ -390,20 +354,21 @@ impl DownloadManager {
         let all_done = {
             let tasks = self.tasks.read().await;
             let mut completed_any = false;
-            let mut pending_or_active = false;
+            let mut unfinished = false;
             for entry in tasks.values() {
                 if entry.status.queue_id != queue_id {
                     continue;
                 }
-                if is_active_status(&entry.status.status) || entry.status.status == "queued" {
-                    pending_or_active = true;
+                let st = entry.status.status.as_str();
+                if is_active_status(st) || matches!(st, "queued" | "paused" | "conflict") {
+                    unfinished = true;
                     break;
                 }
-                if entry.status.status.starts_with("completed") {
+                if st.starts_with("completed") {
                     completed_any = true;
                 }
             }
-            completed_any && !pending_or_active
+            completed_any && !unfinished
         };
 
         if all_done {
@@ -426,10 +391,13 @@ impl DownloadManager {
             .load(std::sync::atomic::Ordering::SeqCst);
 
         let cancel_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.pending_power_actions
-            .lock()
-            .unwrap()
-            .insert(countdown_id.clone(), cancel_flag.clone());
+        {
+            let mut pending = self.pending_power_actions.lock().unwrap();
+            if !pending.is_empty() {
+                return;
+            }
+            pending.insert(countdown_id.clone(), cancel_flag.clone());
+        }
 
         let _ = self.events_tx.send(Envelope::request(
             self.next_seq(),
@@ -471,9 +439,22 @@ impl DownloadManager {
             if removed.is_none() || cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
                 return;
             }
+            // Clear GUI countdown modal (and notify GUI to exit when action == ExitApp).
+            let _ = mgr.events_tx.send(Envelope::request(
+                mgr.next_seq(),
+                MessageBody::PowerActionCountdown {
+                    countdown_id: countdown_id.clone(),
+                    source: source.clone(),
+                    action,
+                    remaining_secs: 0,
+                },
+            ));
             info!(%source, ?platform_action, "executing post-completion power action");
             if let Err(e) = mgr.platform.power_action(platform_action) {
                 warn!(error = %e, "power action failed");
+            }
+            if platform_action == PowerAction::ExitApp {
+                mgr.shutdown_notify.notify_waiters();
             }
         });
     }

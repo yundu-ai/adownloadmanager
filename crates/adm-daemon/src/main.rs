@@ -142,12 +142,17 @@ async fn main() {
                     sched_mgr.tick_queue_schedules().await;
                 }
             });
+            let shutdown_notify = mgr.shutdown_notified();
             tokio::select! {
                 res = run_ws_server(port, ws_mgr) => {
                     if let Err(e) = res { error!(error = %e, "WS server exited"); }
                 }
                 res = run_local_ipc_server(local_mgr) => {
                     if let Err(e) = res { error!(error = %e, "local IPC server exited"); }
+                }
+                _ = shutdown_notify.notified() => {
+                    info!("post-completion ExitApp triggered; flushing IPC broadcasts and exiting adm-daemon");
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                 }
             }
         }

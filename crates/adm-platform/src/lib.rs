@@ -4,6 +4,7 @@ pub mod os;
 pub mod paths;
 pub mod process;
 pub mod setup;
+pub mod system;
 
 pub use fake_os::FakeOsPlatform;
 pub use instance_lock::{LockError, SingleInstanceLock};
@@ -15,6 +16,9 @@ pub use paths::{
     local_socket_endpoint,
 };
 pub use process::{spawn_sibling_daemon, spawn_sibling_gui};
+pub use system::{
+    detect_system_pac_url, local_wall_clock, utc_wall_clock_from_unix_secs, LocalWallClock,
+};
 pub use setup::{
     all_browsers, autostart_file_path, browser_slug, build_linux_autostart_desktop,
     build_macos_launch_agent_plist, build_native_host_manifest_json,

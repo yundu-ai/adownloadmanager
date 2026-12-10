@@ -219,6 +219,11 @@ impl eframe::App for AdmGuiApp {
             self.seen_focus_counter = snap.focus_counter;
             self.show_main_window(ctx);
         }
+        if snap.exit_requested {
+            self.allow_exit = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
 
         if !snap.connected
             || self

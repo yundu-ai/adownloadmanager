@@ -192,6 +192,8 @@ impl BatchDialogState {
                             referer: ref_opt.clone(),
                             cookies: None,
                             user_agent: None,
+                            username: None,
+                            password: None,
                             description: None,
                             headers: HashMap::new(),
                         })
@@ -276,6 +278,8 @@ impl BatchDialogState {
                         referer: e.referer.clone(),
                         cookies: e.cookies.clone(),
                         user_agent: e.user_agent.clone(),
+                        username: e.username.clone(),
+                        password: e.password.clone(),
                         description: e.description.clone(),
                         headers: e.headers.clone(),
                     })
@@ -327,7 +331,22 @@ impl BatchDialogState {
             ui.radio_value(&mut self.export_format, "txt".into(), "Plain URLs (.txt)");
         });
         ui.add_space(6.0);
-        if ui.button(s.batch_btn_export).clicked() {
+        let can_export =
+            self.export_scope != ExportScope::Selected || !selected_task_ids.is_empty();
+        if !can_export {
+            ui.colored_label(
+                egui::Color32::from_rgb(250, 204, 21),
+                if lang == Language::ZhCn {
+                    "请先在主任务列表中选中至少 1 个任务再导出。"
+                } else {
+                    "Select at least one task in the main list before exporting selected tasks."
+                },
+            );
+        }
+        if ui
+            .add_enabled(can_export, egui::Button::new(s.batch_btn_export))
+            .clicked()
+        {
             let ext = self.export_format.as_str();
             if let Some(dest) = pick_save_batch_file(&format!("adm_tasks.{ext}"), ext) {
                 self.pending_export_path = Some(dest);

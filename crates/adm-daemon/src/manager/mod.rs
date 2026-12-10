@@ -1,3 +1,4 @@
+mod batch_ops;
 mod categories;
 mod diagnostics;
 mod dispatch;
@@ -72,6 +73,7 @@ pub struct DownloadManager {
     pub(crate) schedule_last_fired: Arc<std::sync::Mutex<HashMap<String, i64>>>,
     pub(crate) pending_power_actions: Arc<std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub(crate) power_countdown_secs: Arc<AtomicU64>,
+    pub(crate) shutdown_notify: Arc<tokio::sync::Notify>,
     gui_clients: Arc<AtomicUsize>,
     ws_listening: Arc<AtomicBool>,
     pub(crate) events_tx: broadcast::Sender<Envelope>,
@@ -229,6 +231,7 @@ impl DownloadManager {
                     grabber::GrabberEntry {
                         status: p,
                         cancel: None,
+                        run_id: 0,
                     },
                 );
             }
@@ -252,6 +255,7 @@ impl DownloadManager {
             schedule_last_fired: Arc::new(std::sync::Mutex::new(HashMap::new())),
             pending_power_actions: Arc::new(std::sync::Mutex::new(HashMap::new())),
             power_countdown_secs: Arc::new(AtomicU64::new(30)),
+            shutdown_notify: Arc::new(tokio::sync::Notify::new()),
             gui_clients: Arc::new(AtomicUsize::new(0)),
             ws_listening: Arc::new(AtomicBool::new(false)),
             events_tx,
@@ -283,10 +287,14 @@ impl DownloadManager {
         &self.platform
     }
 
+    pub fn shutdown_notified(&self) -> Arc<tokio::sync::Notify> {
+        self.shutdown_notify.clone()
+    }
+
     pub async fn resolved_proxy_label(&self) -> String {
         let r = self.resolved_proxy().await;
         match r.url {
-            Some(u) => format!("{u} ({})", r.source),
+            Some(u) => format!("{} ({})", adm_core::redact_proxy_url(&u), r.source),
             None => r.source.to_string(),
         }
     }
@@ -306,6 +314,7 @@ impl DownloadManager {
                 if login.password == REDACTED_SECRET {
                     if let Some(old) = prev.site_logins.iter().find(|o| {
                         o.pattern.eq_ignore_ascii_case(&login.pattern)
+                            && o.protocol.eq_ignore_ascii_case(&login.protocol)
                             && o.username == login.username
                     }) {
                         login.password = old.password.clone();
@@ -316,7 +325,16 @@ impl DownloadManager {
         if !next.download_dir.trim().is_empty() {
             let _ = std::fs::create_dir_all(&next.download_dir);
         }
-        let proxy = proxy_config_from_settings(&next);
+        let mut proxy = proxy_config_from_settings(&next);
+        if let ProxyConfig::Pac {
+            ref source,
+            ref mut script,
+        } = proxy
+        {
+            if script.is_none() {
+                *script = adm_core::load_pac_script_async(source).await;
+            }
+        }
         let new_engine = Arc::new(DownloadEngine::with_proxy_bypass_and_ua(
             &proxy,
             &next.proxy_bypass_list,

@@ -1,7 +1,7 @@
 //! Bounded concurrent BFS static site crawler for Grabber Projects.
 
 use adm_core::send_with_auth;
-use adm_ipc::{GrabberProjectConfigDto, GrabberResourceDto};
+use adm_ipc::{GrabberDomainScope, GrabberProjectConfigDto, GrabberResourceDto};
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_LENGTH, CONTENT_TYPE, COOKIE};
 use reqwest::Method;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -20,6 +20,7 @@ use super::parser::{
 use crate::manager::DownloadManager;
 
 const MAX_CRAWL_PAGES: usize = 500;
+const MAX_CRAWL_PAGE_BYTES: usize = 10 * 1024 * 1024;
 
 struct FetchedPage {
     url: Url,
@@ -27,33 +28,91 @@ struct FetchedPage {
     is_css: bool,
     mime: Option<String>,
     body: Vec<u8>,
+    size_bytes: Option<u64>,
+}
+
+struct ProbeContext<'a> {
+    start_url: &'a Url,
+    config: &'a GrabberProjectConfigDto,
+    client: &'a reqwest::Client,
+    cookie_val: &'a Option<HeaderValue>,
+    sem: &'a Arc<Semaphore>,
+    cancel: &'a Arc<AtomicBool>,
+    need_head_probe: bool,
+}
+
+/// Only send project cookies to the starting host (or its subdomains when `IncludeSubdomains` is set).
+pub(super) fn should_attach_cookie(
+    target: &Url,
+    start: &Url,
+    scope: GrabberDomainScope,
+) -> bool {
+    let cookie_scope = match scope {
+        GrabberDomainScope::IncludeSubdomains => GrabberDomainScope::IncludeSubdomains,
+        GrabberDomainScope::SameHost | GrabberDomainScope::AllowExternalResources => {
+            GrabberDomainScope::SameHost
+        }
+    };
+    is_within_domain_scope(target, start, cookie_scope, false)
+}
+
+fn headers_for_url(
+    target: &Url,
+    start: &Url,
+    cookie_val: &Option<HeaderValue>,
+    scope: GrabberDomainScope,
+) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if let Some(cv) = cookie_val {
+        if should_attach_cookie(target, start, scope) {
+            headers.insert(COOKIE, cv.clone());
+        }
+    }
+    headers
+}
+
+async fn read_bounded_body(mut resp: reqwest::Response) -> Option<Vec<u8>> {
+    if let Some(len) = resp.content_length() {
+        if len as usize > MAX_CRAWL_PAGE_BYTES {
+            return None;
+        }
+    }
+    let mut out = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if out.len().saturating_add(chunk.len()) > MAX_CRAWL_PAGE_BYTES {
+            return None;
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Some(out)
 }
 
 impl DownloadManager {
     pub(super) async fn run_grabber_crawl(
         &self,
         project_id: String,
+        run_id: u64,
         config: GrabberProjectConfigDto,
         cancel: Arc<AtomicBool>,
     ) {
         let Ok(start_url) = Url::parse(&config.start_url) else {
-            self.finish_grabber(&project_id, "failed: invalid start_url".into(), 0, vec![])
-                .await;
+            self.finish_grabber(
+                &project_id,
+                run_id,
+                "failed: invalid start_url".into(),
+                0,
+                vec![],
+            )
+            .await;
             return;
         };
 
         let client = self.current_engine().await.client().clone();
-        let mut base_headers = HeaderMap::new();
-        if let Some(c) = config
+        let cookie_val = config
             .cookie_header
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-        {
-            if let Ok(hv) = HeaderValue::from_str(c) {
-                base_headers.insert(COOKIE, hv);
-            }
-        }
-        let base_headers = Arc::new(base_headers);
+            .and_then(|c| HeaderValue::from_str(c).ok());
 
         let concurrency = config.max_concurrency.clamp(1, 8);
         let sem = Arc::new(Semaphore::new(concurrency));
@@ -63,8 +122,7 @@ impl DownloadManager {
         let mut resources_map: HashMap<String, GrabberResourceDto> = HashMap::new();
         let mut pages_crawled = 0usize;
 
-        let start_norm = normalize_crawl_url(&start_url);
-        visited_crawl.insert(start_norm);
+        visited_crawl.insert(normalize_crawl_url(&start_url));
         frontier.push_back((start_url.clone(), 0, false));
 
         let need_head_probe = config.min_size_bytes.is_some()
@@ -74,7 +132,7 @@ impl DownloadManager {
         while !frontier.is_empty() && pages_crawled < MAX_CRAWL_PAGES {
             if cancel.load(Ordering::SeqCst) {
                 let res_list = sorted_resources(&resources_map);
-                self.finish_grabber(&project_id, "stopped".into(), pages_crawled, res_list)
+                self.finish_grabber(&project_id, run_id, "stopped".into(), pages_crawled, res_list)
                     .await;
                 return;
             }
@@ -93,7 +151,8 @@ impl DownloadManager {
             for (idx, (cur_url, depth, is_css)) in batch.into_iter().enumerate() {
                 let mgr = self.clone();
                 let client = client.clone();
-                let headers = base_headers.clone();
+                let headers =
+                    headers_for_url(&cur_url, &start_url, &cookie_val, config.domain_scope);
                 let sem = sem.clone();
                 let cancel_flag = cancel.clone();
                 let use_site_logins = config.use_site_logins;
@@ -130,13 +189,28 @@ impl DownloadManager {
                         return None;
                     }
                     let mime = extract_mime(resp.headers());
-                    let body = resp.bytes().await.ok()?.to_vec();
+                    let content_len = resp.content_length();
+                    let is_text_like = is_css
+                        || mime.as_deref().is_some_and(|m| {
+                            m.contains("html") || m.contains("xhtml") || m.contains("css")
+                        });
+                    let body = if is_text_like {
+                        read_bounded_body(resp).await?
+                    } else {
+                        Vec::new()
+                    };
+                    let size_bytes = if is_text_like {
+                        Some(body.len() as u64)
+                    } else {
+                        content_len
+                    };
                     Some(FetchedPage {
                         url: cur_url,
                         depth,
                         is_css,
                         mime,
                         body,
+                        size_bytes,
                     })
                 });
             }
@@ -152,7 +226,6 @@ impl DownloadManager {
                     continue;
                 };
 
-                let size = Some(page.body.len() as u64);
                 let is_html_resp = page
                     .mime
                     .as_deref()
@@ -177,7 +250,7 @@ impl DownloadManager {
                     filename: fname,
                     resource_kind: kind,
                     mime: page.mime.clone(),
-                    size_bytes: size,
+                    size_bytes: page.size_bytes,
                     depth: page.depth,
                 };
                 if resource_matches_filters(&self_res, &page.url, &config) {
@@ -198,8 +271,6 @@ impl DownloadManager {
                             continue;
                         }
                         let norm = normalize_crawl_url(&link.url);
-                        // Stylesheets directly linked by an HTML page share its depth so their
-                        // `url(...)` assets are discovered even at `max_depth = 1`.
                         let next_depth = if link.is_css && !is_css_resp {
                             page.depth
                         } else {
@@ -220,22 +291,21 @@ impl DownloadManager {
             }
 
             if !pending_assets.is_empty() && !cancel.load(Ordering::SeqCst) {
-                self.probe_and_record_assets(
-                    pending_assets,
-                    &start_url,
-                    &config,
-                    &client,
-                    &base_headers,
-                    &sem,
-                    &cancel,
+                let pctx = ProbeContext {
+                    start_url: &start_url,
+                    config: &config,
+                    client: &client,
+                    cookie_val: &cookie_val,
+                    sem: &sem,
+                    cancel: &cancel,
                     need_head_probe,
-                    &mut resources_map,
-                )
-                .await;
+                };
+                self.probe_and_record_assets(pending_assets, &pctx, &mut resources_map)
+                    .await;
             }
 
             let partial = sorted_resources(&resources_map);
-            self.update_grabber_progress(&project_id, pages_crawled, partial)
+            self.update_grabber_progress(&project_id, run_id, pages_crawled, partial)
                 .await;
         }
 
@@ -252,27 +322,26 @@ impl DownloadManager {
             state = final_state,
             "grabber project finished"
         );
-        self.finish_grabber(&project_id, final_state.into(), pages_crawled, final_resources)
-            .await;
+        self.finish_grabber(
+            &project_id,
+            run_id,
+            final_state.into(),
+            pages_crawled,
+            final_resources,
+        )
+        .await;
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn probe_and_record_assets(
         &self,
         pending: Vec<(ExtractedLink, String, u8)>,
-        start_url: &Url,
-        config: &GrabberProjectConfigDto,
-        client: &reqwest::Client,
-        base_headers: &Arc<HeaderMap>,
-        sem: &Arc<Semaphore>,
-        cancel: &Arc<AtomicBool>,
-        need_head_probe: bool,
+        pctx: &ProbeContext<'_>,
         resources_map: &mut HashMap<String, GrabberResourceDto>,
     ) {
-        if !need_head_probe {
+        if !pctx.need_head_probe {
             for (link, norm, depth) in pending {
                 let kind = classify_resource_kind(&link.url, None, link.hint_kind);
-                let (rel, fname) = safe_relative_path_and_filename(&link.url, start_url, false);
+                let (rel, fname) = safe_relative_path_and_filename(&link.url, pctx.start_url, false);
                 let item = GrabberResourceDto {
                     url: norm.clone(),
                     relative_path: rel,
@@ -282,7 +351,7 @@ impl DownloadManager {
                     size_bytes: None,
                     depth,
                 };
-                if resource_matches_filters(&item, &link.url, config) {
+                if resource_matches_filters(&item, &link.url, pctx.config) {
                     resources_map.insert(norm, item);
                 }
             }
@@ -292,12 +361,17 @@ impl DownloadManager {
         let mut head_set: JoinSet<Option<(String, Url, GrabberResourceDto)>> = JoinSet::new();
         for (link, norm, depth) in pending {
             let mgr = self.clone();
-            let client = client.clone();
-            let headers = base_headers.clone();
-            let sem = sem.clone();
-            let cancel_flag = cancel.clone();
-            let start = start_url.clone();
-            let use_site_logins = config.use_site_logins;
+            let client = pctx.client.clone();
+            let headers = headers_for_url(
+                &link.url,
+                pctx.start_url,
+                pctx.cookie_val,
+                pctx.config.domain_scope,
+            );
+            let sem = pctx.sem.clone();
+            let cancel_flag = pctx.cancel.clone();
+            let start = pctx.start_url.clone();
+            let use_site_logins = pctx.config.use_site_logins;
 
             head_set.spawn(async move {
                 if cancel_flag.load(Ordering::SeqCst) {
@@ -346,12 +420,12 @@ impl DownloadManager {
         }
 
         while let Some(joined) = head_set.join_next().await {
-            if cancel.load(Ordering::SeqCst) {
+            if pctx.cancel.load(Ordering::SeqCst) {
                 head_set.abort_all();
                 break;
             }
             if let Ok(Some((norm, url, item))) = joined {
-                if resource_matches_filters(&item, &url, config) {
+                if resource_matches_filters(&item, &url, pctx.config) {
                     resources_map.insert(norm, item);
                 }
             }

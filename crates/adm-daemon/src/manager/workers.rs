@@ -45,7 +45,13 @@ impl DownloadManager {
     ) {
         let output_path_str = output_path.display().to_string();
         let mut req = DownloadRequest::new(url.clone(), output_path);
-        req.headers = headers;
+        let skip_site_login = headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("x-adm-skip-site-login"));
+        req.headers = headers
+            .into_iter()
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("x-adm-skip-site-login"))
+            .collect();
         req.method = method;
         req.body = post_body_b64
             .as_deref()
@@ -137,7 +143,7 @@ impl DownloadManager {
         let tid = task_id;
         tokio::spawn(async move {
             let engine = mgr.current_engine().await;
-            if req.auth.is_none() {
+            if req.auth.is_none() && !skip_site_login {
                 req.auth = mgr.resolve_site_auth(&req.url).await;
             }
             let res = engine.download(req, control, Some(prog_tx)).await;

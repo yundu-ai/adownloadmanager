@@ -15,36 +15,39 @@ pub fn eval_pac_directive(script: &str, url: &str, host: &str) -> Option<String>
 
 fn strip_js_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
-    let bytes = src.as_bytes();
-    let mut i = 0;
-    let mut in_quote: Option<u8> = None;
-    while i < bytes.len() {
+    let mut chars = src.chars().peekable();
+    let mut in_quote: Option<char> = None;
+    while let Some(c) = chars.next() {
         if let Some(q) = in_quote {
-            out.push(bytes[i] as char);
-            if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                i += 1;
-                out.push(bytes[i] as char);
-            } else if bytes[i] == q {
+            out.push(c);
+            if c == '\\' {
+                if let Some(esc) = chars.next() {
+                    out.push(esc);
+                }
+            } else if c == q {
                 in_quote = None;
             }
-            i += 1;
-        } else if bytes[i] == b'"' || bytes[i] == b'\'' {
-            in_quote = Some(bytes[i]);
-            out.push(bytes[i] as char);
-            i += 1;
-        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
+        } else if c == '"' || c == '\'' {
+            in_quote = Some(c);
+            out.push(c);
+        } else if c == '/' && chars.peek() == Some(&'/') {
+            chars.next();
+            while let Some(&nc) = chars.peek() {
+                if nc == '\n' {
+                    break;
+                }
+                chars.next();
             }
-        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
+        } else if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(nc) = chars.next() {
+                if nc == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
             }
-            i = (i + 2).min(bytes.len());
         } else {
-            out.push(bytes[i] as char);
-            i += 1;
+            out.push(c);
         }
     }
     out
@@ -266,6 +269,15 @@ fn eval_string_expr(
     vars: &HashMap<String, String>,
 ) -> Option<String> {
     let e = expr.trim();
+    // Handle string concatenation (`"PROXY " + host + ":8080"`) before single-literal check.
+    let concat_parts = split_unquoted_plus(e);
+    if concat_parts.len() > 1 {
+        let mut combined = String::new();
+        for part in concat_parts {
+            combined.push_str(&eval_string_expr(part, url, host, vars)?);
+        }
+        return Some(combined);
+    }
     if e.len() >= 2
         && ((e.starts_with('"') && e.ends_with('"')) || (e.starts_with('\'') && e.ends_with('\'')))
     {
@@ -287,6 +299,31 @@ fn eval_string_expr(
         return Some(parsed.to_string());
     }
     None
+}
+
+fn split_unquoted_plus(expr: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut start = 0usize;
+    for (idx, ch) in expr.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == '+' {
+            parts.push(expr[start..idx].trim());
+            start = idx + 1;
+        }
+    }
+    parts.push(expr[start..].trim());
+    parts
 }
 
 fn parse_call(e: &str) -> Option<(&str, &str)> {

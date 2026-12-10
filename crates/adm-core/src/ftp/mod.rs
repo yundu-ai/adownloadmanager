@@ -25,6 +25,7 @@ struct FtpEndpoint {
     host: String,
     port: u16,
     use_tls: bool,
+    tls_config: Option<Arc<rustls::ClientConfig>>,
     remote_path: String,
     username: String,
     password: String,
@@ -43,6 +44,16 @@ pub async fn download_ftp(
     req: DownloadRequest,
     control: DownloadControl,
     progress_tx: Option<broadcast::Sender<ProgressEvent>>,
+) -> Result<DownloadSummary> {
+    download_ftp_with_tls(req, control, progress_tx, None).await
+}
+
+/// Download `ftp://` or `ftps://` with an optional custom `rustls::ClientConfig`.
+pub async fn download_ftp_with_tls(
+    req: DownloadRequest,
+    control: DownloadControl,
+    progress_tx: Option<broadcast::Sender<ProgressEvent>>,
+    tls_config: Option<Arc<rustls::ClientConfig>>,
 ) -> Result<DownloadSummary> {
     let started = Instant::now();
     let parsed = Url::parse(&req.url)?;
@@ -71,6 +82,7 @@ pub async fn download_ftp(
         host,
         port,
         use_tls,
+        tls_config,
         remote_path,
         username,
         password,
@@ -79,17 +91,7 @@ pub async fn download_ftp(
     });
 
     // Probe file size and REST resume support via initial FTP control connection.
-    let mut probe_ctrl = FtpControl::connect_clean(
-        &endpoint.host,
-        endpoint.port,
-        endpoint.use_tls,
-        endpoint.stall_timeout,
-    )
-    .await?;
-    probe_ctrl
-        .login(&endpoint.username, &endpoint.password)
-        .await?;
-    probe_ctrl.set_binary().await?;
+    let mut probe_ctrl = connect_logged_in(&endpoint).await?;
     let total_size = probe_ctrl.size(&endpoint.remote_path).await?;
     let supports_rest = probe_ctrl.rest(0).await.unwrap_or(false);
     probe_ctrl.quit().await;
@@ -344,6 +346,20 @@ async fn ftp_worker_loop(
     }
 }
 
+async fn connect_logged_in(ep: &FtpEndpoint) -> Result<FtpControl> {
+    let mut ctrl = FtpControl::connect_with_tls(
+        &ep.host,
+        ep.port,
+        ep.use_tls,
+        ep.tls_config.clone(),
+        ep.stall_timeout,
+    )
+    .await?;
+    ctrl.login(&ep.username, &ep.password).await?;
+    ctrl.set_binary().await?;
+    Ok(ctrl)
+}
+
 async fn fetch_ftp_segment(
     ep: &FtpEndpoint,
     segment_id: u64,
@@ -352,14 +368,8 @@ async fn fetch_ftp_segment(
     file: &RandomAccessFile,
     control: &DownloadControl,
 ) -> Result<()> {
-    let mut ctrl = FtpControl::connect_clean(&ep.host, ep.port, ep.use_tls, ep.stall_timeout).await?;
-    ctrl.login(&ep.username, &ep.password).await?;
-    ctrl.set_binary().await?;
-    let mut data = ctrl.open_passive_data().await?;
-    if start_offset > 0 && !ctrl.rest(start_offset).await? {
-        return Err(AdmError::Protocol(format!("FTP REST {start_offset} rejected")));
-    }
-    ctrl.start_retr(&ep.remote_path).await?;
+    let mut ctrl = connect_logged_in(ep).await?;
+    let mut data = ctrl.open_retr_stream(&ep.remote_path, start_offset).await?;
 
     let mut buf = vec![0u8; 32 * 1024];
     loop {
@@ -409,11 +419,8 @@ async fn download_ftp_single(
     progress_tx: Option<broadcast::Sender<ProgressEvent>>,
     started: Instant,
 ) -> Result<DownloadSummary> {
-    let mut ctrl = FtpControl::connect_clean(&ep.host, ep.port, ep.use_tls, ep.stall_timeout).await?;
-    ctrl.login(&ep.username, &ep.password).await?;
-    ctrl.set_binary().await?;
-    let mut data = ctrl.open_passive_data().await?;
-    ctrl.start_retr(&ep.remote_path).await?;
+    let mut ctrl = connect_logged_in(&ep).await?;
+    let mut data = ctrl.open_retr_stream(&ep.remote_path, 0).await?;
 
     let file = RandomAccessFile::open_or_create(&part_path, total_size, true)?;
     let mut buf = vec![0u8; 32 * 1024];
