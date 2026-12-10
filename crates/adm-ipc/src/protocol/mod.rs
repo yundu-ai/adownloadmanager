@@ -1,19 +1,22 @@
 pub mod dto;
 pub mod grabber;
+pub mod media;
 pub mod messages;
 
 use serde::{Deserialize, Serialize};
 
 pub use dto::{
-    default_queue_id, BatchDownloadItem, CategoryRule, DownloadOfferDto, HealthDiagnosticsDto,
-    MediaProbeResultDto, MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction,
-    QueueCompletionAction, QueueDto, QueueScheduleDto, RemuxBackendPreference, SegmentDto,
-    SiteRule, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    MAIN_QUEUE_ID,
+    default_max_retries, default_queue_id, default_retry_interval_secs, default_sync_interval_mins,
+    filter_non_sensitive_headers, is_sensitive_header_name, BatchDownloadItem, CategoryRule,
+    DownloadOfferDto, HealthDiagnosticsDto, MediaProbeResultDto, MediaSelectionDto,
+    MediaVariantDto, NativeHostStatusDto, OfferAction, QueueCompletionAction, QueueDto,
+    QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
+    TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
+    DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
 };
 pub use grabber::{
     GrabberDomainScope, GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto,
-    GrabberResourceDto,
+    GrabberResourceDto, GrabberTemplateDto,
 };
 pub use messages::MessageBody;
 
@@ -54,7 +57,12 @@ impl Envelope {
     }
 }
 
-/// Returns true if a task status string represents an actively running download or remux stage.
+/// Returns true if a task status string represents an actively running download, probe, recording, or remux stage.
 pub fn is_active_task_status(status: &str) -> bool {
-    status.starts_with("downloading") || status == "remuxing" || status == "fetching manifest"
+    status.starts_with("downloading")
+        || status.starts_with("probing")
+        || status.starts_with("recording")
+        || status == "active"
+        || status == "remuxing"
+        || status == "fetching manifest"
 }

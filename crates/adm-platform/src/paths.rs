@@ -1,9 +1,28 @@
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 pub const WINDOWS_PIPE_NAME: &str = r"\\.\pipe\adm-ipc-v1";
+pub const ENV_DATA_DIR: &str = "ADM_DATA_DIR";
+pub const PORTABLE_FLAG_FILE: &str = "portable.flag";
+pub const PORTABLE_DATA_SUBDIR: &str = "data";
 
-/// Per-user application data directory across Windows, macOS, and Linux.
-pub fn data_dir() -> PathBuf {
+static DATA_DIR_OVERRIDE: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// Configure a process-wide data directory override (e.g. from `--data-dir`).
+/// Passing `None` (or an empty path) clears the explicit override.
+pub fn init_data_dir_override(dir: Option<PathBuf>) {
+    let normalized = dir.filter(|p| !p.as_os_str().is_empty());
+    *DATA_DIR_OVERRIDE.write().unwrap() = normalized;
+}
+
+/// Read the currently configured process-wide data directory override, if any.
+pub fn data_dir_override() -> Option<PathBuf> {
+    DATA_DIR_OVERRIDE.read().unwrap().clone()
+}
+
+/// Default per-user OS application data directory (non-portable fallback).
+pub fn os_default_data_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
@@ -29,6 +48,53 @@ pub fn data_dir() -> PathBuf {
         }
     }
     std::env::temp_dir().join("ADM")
+}
+
+/// Pure resolver returning `(resolved_data_dir, is_portable)`.
+///
+/// Precedence:
+/// 1. Explicit process override (`--data-dir` / `init_data_dir_override`)
+/// 2. `ADM_DATA_DIR` environment variable
+/// 3. `portable.flag` placed next to the executable -> `<exe_dir>/data`
+/// 4. Standard OS user application data directory
+pub fn resolve_data_dir_with(
+    explicit_override: Option<&Path>,
+    env_data_dir: Option<&OsStr>,
+    exe_path: Option<&Path>,
+) -> (PathBuf, bool) {
+    if let Some(dir) = explicit_override.filter(|p| !p.as_os_str().is_empty()) {
+        return (dir.to_path_buf(), true);
+    }
+    if let Some(env_val) = env_data_dir.filter(|v| !v.is_empty()) {
+        return (PathBuf::from(env_val), true);
+    }
+    if let Some(exe_dir) = exe_path.and_then(Path::parent) {
+        if exe_dir.join(PORTABLE_FLAG_FILE).exists() {
+            return (exe_dir.join(PORTABLE_DATA_SUBDIR), true);
+        }
+    }
+    (os_default_data_dir(), false)
+}
+
+fn resolve_current_data_dir() -> (PathBuf, bool) {
+    let explicit = data_dir_override();
+    let env_val = std::env::var_os(ENV_DATA_DIR);
+    let exe_path = std::env::current_exe().ok();
+    resolve_data_dir_with(
+        explicit.as_deref(),
+        env_val.as_deref(),
+        exe_path.as_deref(),
+    )
+}
+
+/// Returns true if ADM is currently operating in Portable Mode (explicit override, `ADM_DATA_DIR`, or `portable.flag`).
+pub fn is_portable_mode() -> bool {
+    resolve_current_data_dir().1
+}
+
+/// Effective application data directory across Windows, macOS, and Linux (respects Portable Mode).
+pub fn data_dir() -> PathBuf {
+    resolve_current_data_dir().0
 }
 
 /// Default download directory across Windows, macOS, and Linux.
@@ -74,20 +140,40 @@ pub fn exe_name(stem: &str) -> String {
     }
 }
 
+#[cfg(windows)]
+fn fnv1a_64_hex(input: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in input.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
 /// Cross-platform local IPC socket endpoint:
-/// - Windows: Named Pipe (`\\.\pipe\adm-ipc-v1`)
-/// - macOS / Linux: Unix Domain Socket (`adm-ipc-v1.sock`)
+/// - Windows: Named Pipe (`\\.\pipe\adm-ipc-v1`, or scoped per portable `data_dir`)
+/// - macOS / Linux: Unix Domain Socket (`adm-ipc-v1.sock`, always under `data_dir()` in Portable Mode)
 pub fn local_socket_endpoint() -> String {
+    let (dir, portable) = resolve_current_data_dir();
     #[cfg(windows)]
     {
-        WINDOWS_PIPE_NAME.to_string()
+        if portable {
+            let hash = fnv1a_64_hex(&dir.to_string_lossy().to_ascii_lowercase());
+            format!("{WINDOWS_PIPE_NAME}-{hash}")
+        } else {
+            WINDOWS_PIPE_NAME.to_string()
+        }
     }
     #[cfg(unix)]
     {
-        let base = std::env::var_os("XDG_RUNTIME_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(data_dir);
+        let base = if portable {
+            dir
+        } else {
+            std::env::var_os("XDG_RUNTIME_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or(dir)
+        };
         base.join("adm-ipc-v1.sock").display().to_string()
     }
 }

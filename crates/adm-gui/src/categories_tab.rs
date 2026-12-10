@@ -118,11 +118,17 @@ impl CategoriesEditorState {
                         } else {
                             self.edit_save_dir.trim().to_string()
                         };
+                        let existing_domains = categories
+                            .iter()
+                            .find(|c| c.id == self.edit_id.trim())
+                            .map(|c| c.domain_patterns.clone())
+                            .unwrap_or_default();
                         client.send(MessageBody::UpsertCategory {
                             category: CategoryRule {
                                 id: self.edit_id.trim().to_string(),
                                 name: self.edit_name.trim().to_string(),
                                 extensions: exts,
+                                domain_patterns: existing_domains,
                                 save_dir,
                                 sort_order: self.edit_sort_order,
                             },

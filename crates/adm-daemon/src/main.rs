@@ -18,6 +18,9 @@ use tracing::{error, info};
     about = "ADM - High-Performance Download Manager Daemon & Thin IPC CLI"
 )]
 struct Cli {
+    /// Override ADM data directory (enables Portable Mode for DB, settings, token, locks, socket, and locales).
+    #[arg(long, global = true)]
+    data_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Commands,
 }
@@ -109,6 +112,9 @@ async fn main() {
         .init();
 
     let cli = Cli::parse();
+    if let Some(data_dir) = cli.data_dir {
+        adm_platform::init_data_dir_override(Some(data_dir));
+    }
     match cli.command {
         Commands::Serve { port, download_dir } => {
             let lock_path = daemon_lock_path();
@@ -337,4 +343,36 @@ async fn submit_and_optionally_wait(body: MessageBody, detach: bool) {
 fn exit_err<E: std::fmt::Display>(ctx: &str, err: E) -> ! {
     error!("{ctx}: {err}");
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_accepts_global_data_dir_across_subcommands() {
+        let before = Cli::try_parse_from(["adm-daemon", "--data-dir", "/tmp/adm-p", "serve"])
+            .expect("global --data-dir before subcommand should parse");
+        assert_eq!(before.data_dir, Some(PathBuf::from("/tmp/adm-p")));
+
+        let after_list =
+            Cli::try_parse_from(["adm-daemon", "list", "--data-dir", "/tmp/adm-p2"])
+                .expect("global --data-dir after list subcommand should parse");
+        assert_eq!(after_list.data_dir, Some(PathBuf::from("/tmp/adm-p2")));
+
+        let after_dl = Cli::try_parse_from([
+            "adm-daemon",
+            "download",
+            "https://example.com/file.zip",
+            "--data-dir",
+            "/tmp/adm-p3",
+        ])
+        .expect("global --data-dir after download subcommand should parse");
+        assert_eq!(after_dl.data_dir, Some(PathBuf::from("/tmp/adm-p3")));
+
+        let after_diag =
+            Cli::try_parse_from(["adm-daemon", "diagnose", "--data-dir", "/tmp/adm-p4"])
+                .expect("global --data-dir after diagnose subcommand should parse");
+        assert_eq!(after_diag.data_dir, Some(PathBuf::from("/tmp/adm-p4")));
+    }
 }

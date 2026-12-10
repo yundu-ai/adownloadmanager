@@ -22,6 +22,12 @@ fn sample_task(id: &str, name: &str, total: u64, speed: u64, created: i64) -> Ta
         speed_limit_bps: None,
         completion_action: adm_ipc::TaskCompletionAction::None,
         created_at: created,
+        last_attempt_at: None,
+        retry_count: 0,
+        ignore_quota: false,
+        force_sync_without_validator: false,
+        is_live_recording: false,
+        recorded_duration_secs: 0,
         referer: None,
         description: None,
         expected_checksum: None,
@@ -29,6 +35,7 @@ fn sample_task(id: &str, name: &str, total: u64, speed: u64, created: i64) -> Ta
         checksum_status: None,
         post_process_result: None,
         awaiting_address_refresh: false,
+        headers: std::collections::HashMap::new(),
         segments: vec![],
     }
 }

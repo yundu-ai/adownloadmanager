@@ -16,6 +16,7 @@ pub fn default_categories() -> Vec<CategoryRule> {
             .into_iter()
             .map(String::from)
             .collect(),
+            domain_patterns: vec![],
             save_dir: "Video".into(),
             sort_order: 10,
         },
@@ -26,6 +27,7 @@ pub fn default_categories() -> Vec<CategoryRule> {
                 .into_iter()
                 .map(String::from)
                 .collect(),
+            domain_patterns: vec![],
             save_dir: "Music".into(),
             sort_order: 20,
         },
@@ -36,6 +38,7 @@ pub fn default_categories() -> Vec<CategoryRule> {
                 .into_iter()
                 .map(String::from)
                 .collect(),
+            domain_patterns: vec![],
             save_dir: "Compressed".into(),
             sort_order: 30,
         },
@@ -46,6 +49,7 @@ pub fn default_categories() -> Vec<CategoryRule> {
                 .into_iter()
                 .map(String::from)
                 .collect(),
+            domain_patterns: vec![],
             save_dir: "Programs".into(),
             sort_order: 40,
         },
@@ -58,6 +62,7 @@ pub fn default_categories() -> Vec<CategoryRule> {
             .into_iter()
             .map(String::from)
             .collect(),
+            domain_patterns: vec![],
             save_dir: "Documents".into(),
             sort_order: 50,
         },
@@ -65,6 +70,7 @@ pub fn default_categories() -> Vec<CategoryRule> {
             id: "general".into(),
             name: "General".into(),
             extensions: vec![],
+            domain_patterns: vec![],
             save_dir: "General".into(),
             sort_order: 100,
         },
@@ -77,6 +83,7 @@ pub(crate) fn init_categories_table(conn: &Connection) -> Result<()> {
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             extensions_json TEXT NOT NULL DEFAULT '[]',
+            domain_patterns_json TEXT NOT NULL DEFAULT '[]',
             save_dir TEXT NOT NULL DEFAULT '',
             sort_order INTEGER NOT NULL DEFAULT 0
         );",
@@ -107,21 +114,35 @@ pub fn normalize_extensions(exts: &[String]) -> Vec<String> {
     out
 }
 
+pub fn normalize_domain_patterns(patterns: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in patterns {
+        let cleaned = raw.trim().to_ascii_lowercase();
+        if !cleaned.is_empty() && !out.contains(&cleaned) {
+            out.push(cleaned);
+        }
+    }
+    out
+}
+
 pub(crate) fn list_categories_from_conn(conn: &Connection) -> Result<Vec<CategoryRule>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, extensions_json, save_dir, sort_order
+        "SELECT id, name, extensions_json, domain_patterns_json, save_dir, sort_order
          FROM categories
          ORDER BY sort_order ASC, name ASC",
     )?;
     let rows = stmt.query_map([], |row| {
         let exts_json: String = row.get(2)?;
         let extensions: Vec<String> = serde_json::from_str(&exts_json).unwrap_or_default();
+        let dom_json: String = row.get(3)?;
+        let domain_patterns: Vec<String> = serde_json::from_str(&dom_json).unwrap_or_default();
         Ok(CategoryRule {
             id: row.get(0)?,
             name: row.get(1)?,
             extensions,
-            save_dir: row.get(3)?,
-            sort_order: row.get(4)?,
+            domain_patterns,
+            save_dir: row.get(4)?,
+            sort_order: row.get(5)?,
         })
     })?;
     let mut out = Vec::new();
@@ -134,18 +155,22 @@ pub(crate) fn list_categories_from_conn(conn: &Connection) -> Result<Vec<Categor
 pub(crate) fn upsert_category_to_conn(conn: &Connection, cat: &CategoryRule) -> Result<()> {
     let norm_exts = normalize_extensions(&cat.extensions);
     let exts_json = serde_json::to_string(&norm_exts)?;
+    let norm_doms = normalize_domain_patterns(&cat.domain_patterns);
+    let doms_json = serde_json::to_string(&norm_doms)?;
     conn.execute(
-        "INSERT INTO categories (id, name, extensions_json, save_dir, sort_order)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO categories (id, name, extensions_json, domain_patterns_json, save_dir, sort_order)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             extensions_json = excluded.extensions_json,
+            domain_patterns_json = excluded.domain_patterns_json,
             save_dir = excluded.save_dir,
             sort_order = excluded.sort_order",
         params![
             cat.id.trim(),
             cat.name.trim(),
             exts_json,
+            doms_json,
             cat.save_dir.trim(),
             cat.sort_order,
         ],
@@ -247,6 +272,7 @@ mod tests {
                 id: "iso".into(),
                 name: "ISO".into(),
                 extensions: vec![".ISO".into(), "img".into(), "iso".into()],
+                domain_patterns: vec!["*.Ubuntu.com".into(), "*.ubuntu.com".into()],
                 save_dir: "Images".into(),
                 sort_order: 5,
             })
@@ -254,6 +280,7 @@ mod tests {
         let cats2 = store.list_categories().unwrap();
         assert_eq!(cats2[0].id, "iso");
         assert_eq!(cats2[0].extensions, vec!["iso", "img"]);
+        assert_eq!(cats2[0].domain_patterns, vec!["*.ubuntu.com"]);
 
         let iso_match = match_category(&cats2, "ubuntu.iso", "file").unwrap();
         assert_eq!(

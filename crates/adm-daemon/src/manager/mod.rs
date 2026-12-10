@@ -7,6 +7,7 @@ pub mod grabber;
 mod lifecycle;
 mod offers;
 pub mod post_process;
+mod power;
 mod queue;
 mod refresh;
 pub mod scheduler;
@@ -18,8 +19,9 @@ mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{
-    ConflictPolicy, Envelope, MediaSelectionDto, QueueCompletionAction, QueueDto, QueueScheduleDto,
-    TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    filter_non_sensitive_headers, ConflictPolicy, Envelope, MediaSelectionDto, QueueCompletionAction,
+    QueueDto, QueueScheduleDto, QueueType, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
     REDACTED_SECRET,
 };
 use adm_media::{MediaDownloader, RemuxBackend};
@@ -47,6 +49,7 @@ pub struct TaskEntry {
     pub conflict_policy: Option<ConflictPolicy>,
     pub remux_backend: RemuxBackend,
     pub media_selection: Option<MediaSelectionDto>,
+    pub server_last_modified: Option<String>,
     pub created_at: i64,
     pub launch_id: u64,
     pub control: Option<DownloadControl>,
@@ -71,7 +74,7 @@ pub struct DownloadManager {
     pub(crate) active_refresh: Arc<RwLock<Option<refresh::AddressRefreshSession>>>,
     pub(crate) clock: Arc<std::sync::RwLock<Arc<dyn scheduler::Clock>>>,
     pub(crate) schedule_last_fired: Arc<std::sync::Mutex<HashMap<String, i64>>>,
-    pub(crate) pending_power_actions: Arc<std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    pub(crate) pending_power_actions: Arc<std::sync::Mutex<HashMap<String, power::PendingPowerAction>>>,
     pub(crate) power_countdown_secs: Arc<AtomicU64>,
     pub(crate) shutdown_notify: Arc<tokio::sync::Notify>,
     gui_clients: Arc<AtomicUsize>,
@@ -140,10 +143,16 @@ impl DownloadManager {
                     QueueDto {
                         queue_id: q.queue_id,
                         name: q.name,
+                        queue_type: q.queue_type,
                         max_concurrent: q.max_concurrent.max(1),
                         running: q.running,
+                        sync_interval_mins: q.sync_interval_mins,
+                        retry_interval_secs: q.retry_interval_secs,
+                        max_retries: q.max_retries,
                         schedule: q.schedule,
                         completion_action: q.completion_action,
+                        completion_command: q.completion_command,
+                        force_shutdown: q.force_shutdown,
                     },
                 );
             }
@@ -153,15 +162,22 @@ impl DownloadManager {
             .or_insert_with(|| QueueDto {
                 queue_id: MAIN_QUEUE_ID.to_string(),
                 name: MAIN_QUEUE_NAME.to_string(),
+                queue_type: QueueType::Download,
                 max_concurrent: DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
                 running: true,
+                sync_interval_mins: DEFAULT_SYNC_INTERVAL_MINS,
+                retry_interval_secs: DEFAULT_RETRY_INTERVAL_SECS,
+                max_retries: DEFAULT_MAX_RETRIES,
                 schedule: QueueScheduleDto::default(),
                 completion_action: QueueCompletionAction::None,
+                completion_command: None,
+                force_shutdown: false,
             });
 
         let mut initial = HashMap::new();
         if let Ok(rows) = store.list_tasks() {
             for r in rows {
+                let safe_headers = filter_non_sensitive_headers(&r.headers);
                 let dto = TaskStatusDto {
                     task_id: r.task_id.clone(),
                     url: r.url.clone(),
@@ -178,8 +194,14 @@ impl DownloadManager {
                     total_splits: r.total_splits,
                     status: r.status.clone(),
                     speed_limit_bps: r.speed_limit_bps,
-                    completion_action: TaskCompletionAction::None,
+                    completion_action: r.completion_action,
                     created_at: r.created_at,
+                    last_attempt_at: r.last_attempt_at,
+                    retry_count: r.retry_count,
+                    ignore_quota: r.ignore_quota,
+                    force_sync_without_validator: r.force_sync_without_validator,
+                    is_live_recording: r.is_live_recording,
+                    recorded_duration_secs: r.recorded_duration_secs,
                     referer: r.referer.clone().or_else(|| {
                         r.headers
                             .iter()
@@ -192,6 +214,7 @@ impl DownloadManager {
                     checksum_status: r.checksum_status.clone(),
                     post_process_result: r.post_process_result.clone(),
                     awaiting_address_refresh: false,
+                    headers: safe_headers,
                     segments: vec![],
                 };
                 initial.insert(
@@ -210,6 +233,7 @@ impl DownloadManager {
                             .media_selection_json
                             .as_deref()
                             .and_then(|s| serde_json::from_str::<MediaSelectionDto>(s).ok()),
+                        server_last_modified: r.server_last_modified,
                         created_at: r.created_at,
                         launch_id: 0,
                         control: None,
@@ -310,10 +334,23 @@ impl DownloadManager {
             if next.proxy_password == REDACTED_SECRET {
                 next.proxy_password = prev.proxy_password.clone();
             }
+            for (next_spec, prev_spec) in [
+                (&mut next.per_protocol_proxies.http, &prev.per_protocol_proxies.http),
+                (&mut next.per_protocol_proxies.https, &prev.per_protocol_proxies.https),
+                (&mut next.per_protocol_proxies.ftp, &prev.per_protocol_proxies.ftp),
+                (&mut next.per_protocol_proxies.socks5, &prev.per_protocol_proxies.socks5),
+            ] {
+                if let (Some(n), Some(p)) = (next_spec.as_mut(), prev_spec.as_ref()) {
+                    if n.password == REDACTED_SECRET {
+                        n.password = p.password.clone();
+                    }
+                }
+            }
             for login in &mut next.site_logins {
                 if login.password == REDACTED_SECRET {
                     if let Some(old) = prev.site_logins.iter().find(|o| {
                         o.pattern.eq_ignore_ascii_case(&login.pattern)
+                            && o.path_prefix == login.path_prefix
                             && o.protocol.eq_ignore_ascii_case(&login.protocol)
                             && o.username == login.username
                     }) {

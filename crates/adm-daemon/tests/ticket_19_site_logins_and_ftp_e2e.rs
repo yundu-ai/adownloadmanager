@@ -115,6 +115,7 @@ async fn site_login_redacts_in_ipc_and_auto_authenticates_ftp_and_loads_pac() {
     settings.proxy_bypass_list = vec!["*.internal.local".into()];
     settings.site_logins.push(SiteLogin {
         pattern: "127.0.0.1".into(),
+        path_prefix: String::new(),
         protocol: "http".into(),
         username: "ftpuser".into(),
         password: "different_http_pw".into(),
@@ -122,6 +123,7 @@ async fn site_login_redacts_in_ipc_and_auto_authenticates_ftp_and_loads_pac() {
     });
     settings.site_logins.push(SiteLogin {
         pattern: "127.0.0.1".into(),
+        path_prefix: String::new(),
         protocol: "ftp".into(),
         username: "ftpuser".into(),
         password: "super_secret_ftp_pw".into(),

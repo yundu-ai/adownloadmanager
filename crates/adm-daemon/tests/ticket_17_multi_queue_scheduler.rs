@@ -153,6 +153,7 @@ async fn custom_queue_crud_reordering_and_scheduled_start_stop_windows() {
                 stop_time: "06:00".into(),
                 recurring: false,
                 days_mask: weekday_mask,
+                ..QueueScheduleDto::default()
             }),
             completion_action: None,
         },

@@ -8,6 +8,12 @@ use crate::pac::{
     detect_system_pac_url, evaluate_pac_script, load_pac_script_blocking, sh_exp_match,
 };
 
+mod system;
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;
+
 /// Proxy configuration mode for `DownloadEngine` and `MediaDownloader`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ProxyConfig {
@@ -33,7 +39,7 @@ pub struct ResolvedProxy {
     pub pac_script: Option<String>,
 }
 
-/// Check if `host` matches any entry in the user-configured proxy bypass list (exact, `*.domain`, or glob `*`).
+/// Check if `host` matches any entry in the user-configured proxy bypass list (exact, `*.domain`, `.domain`, or glob `*`).
 pub fn is_host_bypassed(host: &str, bypass_list: &[String]) -> bool {
     let h = host.trim().to_ascii_lowercase();
     if matches!(h.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]") {
@@ -41,7 +47,17 @@ pub fn is_host_bypassed(host: &str, bypass_list: &[String]) -> bool {
     }
     bypass_list.iter().any(|pat| {
         let p = pat.trim();
-        !p.is_empty() && (matches_host_pattern(&h, p) || sh_exp_match(&h, p))
+        if p.is_empty() {
+            return false;
+        }
+        if let Some(rest) = p.strip_prefix('.') {
+            if rest.is_empty() {
+                return false;
+            }
+            let wildcard = format!("*.{rest}");
+            return matches_host_pattern(&wildcard, &h) || matches_host_pattern(rest, &h);
+        }
+        matches_host_pattern(p, &h) || sh_exp_match(&h, p)
     })
 }
 
@@ -105,10 +121,10 @@ pub fn resolve_proxy(config: &ProxyConfig) -> ResolvedProxy {
                     };
                 }
             }
-            if let Some(win_proxy) = read_windows_system_proxy() {
+            if let Some((proxy_url, source)) = system::detect_os_manual_proxy() {
                 return ResolvedProxy {
-                    url: Some(win_proxy),
-                    source: "windows-registry",
+                    url: Some(proxy_url),
+                    source,
                     pac_script: None,
                 };
             }
@@ -168,8 +184,16 @@ pub fn apply_proxy_with_bypass(
         }
         (_, _, Some(_)) | (_, Some(_), _) => {
             let resolved_clone = resolved.clone();
-            let bypass_owned: Vec<String> = bypass_list.to_vec();
-            let p = Proxy::custom(move |url| select_proxy_for_url(&resolved_clone, &bypass_owned, url));
+            let mut bypass_owned: Vec<String> = bypass_list.to_vec();
+            if matches!(config, ProxyConfig::System) {
+                for entry in system::env_no_proxy_entries() {
+                    if !bypass_owned.iter().any(|b| b.eq_ignore_ascii_case(&entry)) {
+                        bypass_owned.push(entry);
+                    }
+                }
+            }
+            let p =
+                Proxy::custom(move |url| select_proxy_for_url(&resolved_clone, &bypass_owned, url));
             let safe_proxy = resolved.url.as_deref().map(redact_proxy_url);
             info!(
                 proxy = ?safe_proxy,
@@ -179,7 +203,11 @@ pub fn apply_proxy_with_bypass(
             );
             builder = builder.no_proxy().proxy(p);
         }
-        _ => {}
+        // System proxy resolution already inspected env vars, PAC, and OS settings.
+        // Disable reqwest's implicit system-proxy fallback so bypassed hosts never ignore `bypass_list`.
+        _ => {
+            builder = builder.no_proxy();
+        }
     }
     (builder, resolved)
 }
@@ -223,79 +251,10 @@ pub fn normalize_proxy_url(raw: &str) -> Option<String> {
     Some(ensure_scheme(trimmed, "http"))
 }
 
-fn ensure_scheme(host_or_url: &str, default_scheme: &str) -> String {
+pub(super) fn ensure_scheme(host_or_url: &str, default_scheme: &str) -> String {
     if host_or_url.contains("://") {
         host_or_url.to_string()
     } else {
         format!("{default_scheme}://{host_or_url}")
-    }
-}
-
-#[cfg(windows)]
-fn read_windows_system_proxy() -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    let out = Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut enabled = false;
-    let mut server: Option<String> = None;
-
-    for line in text.lines() {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() >= 3 {
-            if parts[0].eq_ignore_ascii_case("ProxyEnable") && parts[2] == "0x1" {
-                enabled = true;
-            } else if parts[0].eq_ignore_ascii_case("ProxyServer") {
-                server = Some(parts[2..].join(" "));
-            }
-        }
-    }
-
-    if enabled {
-        server.as_deref().and_then(normalize_proxy_url)
-    } else {
-        None
-    }
-}
-
-#[cfg(not(windows))]
-fn read_windows_system_proxy() -> Option<String> {
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalizes_windows_proxy_formats() {
-        assert_eq!(
-            normalize_proxy_url("127.0.0.1:7897"),
-            Some("http://127.0.0.1:7897".into())
-        );
-        assert_eq!(
-            normalize_proxy_url("http=127.0.0.1:7890;https=127.0.0.1:7897"),
-            Some("http://127.0.0.1:7897".into())
-        );
-        assert_eq!(
-            normalize_proxy_url("socks5h://127.0.0.1:1080"),
-            Some("socks5h://127.0.0.1:1080".into())
-        );
-        assert_eq!(
-            normalize_proxy_url("socks=127.0.0.1:1080"),
-            Some("socks5h://127.0.0.1:1080".into())
-        );
     }
 }

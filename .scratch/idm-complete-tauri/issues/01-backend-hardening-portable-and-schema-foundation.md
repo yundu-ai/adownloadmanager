@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 修复代理绕过列表中主机模式匹配的参数倒置问题，并确保系统代理（含 macOS/Linux 非 PAC 手动代理）与手动代理统一应用用户绕过列表
-- [ ] 修复队列完成电源动作判定：当队列中仍存在 `failed`、`queued`、`active`、`paused`、`quota_paused` 或 `conflict` 状态的 **Download Task** 时不触发关机或睡眠；手动停止队列时同步取消挂起中的电源倒计时
-- [ ] 数据目录解析优先识别同目录 `portable.flag` 或 `--data-dir` 启动参数以启用便携模式（数据库、配置、本地 Token 与扩展语言包均落盘于指定目录），未启用时保持原 OS 用户目录行为
-- [ ] 将单任务 `completion_action` 等运行时关键状态升级为 SQLite 持久化，并完成新阶段所需的顺序 `schema_version` 迁移表与字段扩展（保留损坏库自动 `.bak` 备份机制）
-- [ ] 在 `adm-ipc` 中扩展新阶段核心协议类型与配置字段（脱敏规则覆盖全部新增敏感字段），并通过全仓既有自动化测试与新增回归测试
+- [x] 修复代理绕过列表中主机模式匹配的参数倒置问题，并确保系统代理（含 macOS/Linux 非 PAC 手动代理）与手动代理统一应用用户绕过列表
+- [x] 修复队列完成电源动作判定：当队列中仍存在 `failed`、`queued`、`active`、`paused`、`quota_paused` 或 `conflict` 状态的 **Download Task** 时不触发关机或睡眠；手动停止队列时同步取消挂起中的电源倒计时
+- [x] 数据目录解析优先识别同目录 `portable.flag` 或 `--data-dir` 启动参数以启用便携模式（数据库、配置、本地 Token 与扩展语言包均落盘于指定目录），未启用时保持原 OS 用户目录行为
+- [x] 将单任务 `completion_action` 等运行时关键状态升级为 SQLite 持久化，并完成新阶段所需的顺序 `schema_version` 迁移表与字段扩展（保留损坏库自动 `.bak` 备份机制）
+- [x] 在 `adm-ipc` 中扩展新阶段核心协议类型与配置字段（脱敏规则覆盖全部新增敏感字段），并通过全仓既有自动化测试与新增回归测试

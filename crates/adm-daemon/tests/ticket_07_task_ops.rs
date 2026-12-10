@@ -213,10 +213,16 @@ async fn move_task_across_category_and_queue_and_delete_with_local_file() {
         .upsert_queue(&StoredQueue {
             queue_id: "night".into(),
             name: "Night Queue".into(),
+            queue_type: Default::default(),
             max_concurrent: 2,
             running: true,
+            sync_interval_mins: adm_ipc::DEFAULT_SYNC_INTERVAL_MINS,
+            retry_interval_secs: adm_ipc::DEFAULT_RETRY_INTERVAL_SECS,
+            max_retries: adm_ipc::DEFAULT_MAX_RETRIES,
             schedule: Default::default(),
             completion_action: Default::default(),
+            completion_command: None,
+            force_shutdown: false,
             created_at: 0,
             updated_at: 0,
         })

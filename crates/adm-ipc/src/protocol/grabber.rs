@@ -140,3 +140,15 @@ impl GrabberProjectStatusDto {
         }
     }
 }
+
+/// Persisted built-in or user-created Grabber Project preset template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrabberTemplateDto {
+    pub template_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub is_builtin: bool,
+    pub config_json: String,
+    #[serde(default)]
+    pub updated_at: i64,
+}

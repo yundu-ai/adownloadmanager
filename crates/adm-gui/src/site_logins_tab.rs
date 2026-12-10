@@ -104,8 +104,10 @@ impl SiteLoginsEditorState {
                     } else {
                         self.password.clone()
                     };
+                    let existing_prefix = draft.site_logins[idx].path_prefix.clone();
                     draft.site_logins[idx] = SiteLogin {
                         pattern: pat,
+                        path_prefix: existing_prefix,
                         protocol: proto,
                         username: user,
                         password: next_pass,
@@ -123,6 +125,7 @@ impl SiteLoginsEditorState {
                 } else {
                     draft.site_logins.push(SiteLogin {
                         pattern: pat,
+                        path_prefix: String::new(),
                         protocol: proto,
                         username: user,
                         password: self.password.clone(),

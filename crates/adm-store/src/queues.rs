@@ -1,5 +1,7 @@
 use adm_ipc::{
-    QueueCompletionAction, QueueScheduleDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    default_max_retries, default_retry_interval_secs, default_sync_interval_mins,
+    QueueCompletionAction, QueueScheduleDto, QueueType, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    MAIN_QUEUE_ID,
 };
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -16,18 +18,33 @@ pub fn default_queue_id() -> String {
 pub struct StoredQueue {
     pub queue_id: String,
     pub name: String,
+    #[serde(default)]
+    pub queue_type: QueueType,
     pub max_concurrent: usize,
     pub running: bool,
+    #[serde(default = "default_sync_interval_mins")]
+    pub sync_interval_mins: u32,
+    #[serde(default = "default_retry_interval_secs")]
+    pub retry_interval_secs: u64,
+    #[serde(default = "default_max_retries")]
+    pub max_retries: u32,
     #[serde(default)]
     pub schedule: QueueScheduleDto,
     #[serde(default)]
     pub completion_action: QueueCompletionAction,
+    #[serde(default)]
+    pub completion_command: Option<String>,
+    #[serde(default)]
+    pub force_shutdown: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
 
 const SELECT_QUEUE_COLS: &str =
-    "queue_id, name, max_concurrent, running, schedule_json, completion_action, created_at, updated_at";
+    "queue_id, name, queue_type, max_concurrent, running, sync_interval_mins,
+     start_on_startup, one_time_date, retry_interval_secs, max_retries,
+     schedule_json, completion_action, completion_command, force_shutdown,
+     wake_from_sleep, created_at, updated_at";
 
 pub(crate) fn init_queues_table(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -87,23 +104,55 @@ pub(crate) fn get_queue_from_conn(
 pub(crate) fn upsert_queue_in_conn(conn: &Connection, queue: &StoredQueue) -> Result<()> {
     let sched_json = serde_json::to_string(&queue.schedule)?;
     let action_str = completion_action_to_str(queue.completion_action);
+    let queue_type_str = queue_type_to_str(queue.queue_type);
     conn.execute(
-        "INSERT INTO queues (queue_id, name, max_concurrent, running, schedule_json, completion_action, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO queues (
+            queue_id, name, queue_type, max_concurrent, running, sync_interval_mins,
+            start_on_startup, one_time_date, retry_interval_secs, max_retries,
+            schedule_json, completion_action, completion_command, force_shutdown,
+            wake_from_sleep, created_at, updated_at
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT(queue_id) DO UPDATE SET
             name = excluded.name,
+            queue_type = excluded.queue_type,
             max_concurrent = excluded.max_concurrent,
             running = excluded.running,
+            sync_interval_mins = excluded.sync_interval_mins,
+            start_on_startup = excluded.start_on_startup,
+            one_time_date = excluded.one_time_date,
+            retry_interval_secs = excluded.retry_interval_secs,
+            max_retries = excluded.max_retries,
             schedule_json = excluded.schedule_json,
             completion_action = excluded.completion_action,
+            completion_command = excluded.completion_command,
+            force_shutdown = excluded.force_shutdown,
+            wake_from_sleep = excluded.wake_from_sleep,
             updated_at = excluded.updated_at",
         params![
             queue.queue_id,
             queue.name,
+            queue_type_str,
             queue.max_concurrent.max(1) as i64,
             if queue.running { 1i64 } else { 0i64 },
+            queue.sync_interval_mins.max(1) as i64,
+            if queue.schedule.start_on_startup {
+                1i64
+            } else {
+                0i64
+            },
+            queue.schedule.one_time_date,
+            queue.retry_interval_secs as i64,
+            queue.max_retries as i64,
             sched_json,
             action_str,
+            queue.completion_command,
+            if queue.force_shutdown { 1i64 } else { 0i64 },
+            if queue.schedule.wake_from_sleep {
+                1i64
+            } else {
+                0i64
+            },
             queue.created_at,
             queue.updated_at,
         ],
@@ -168,6 +217,20 @@ pub(crate) fn update_task_queue_order_in_conn(
     Ok(())
 }
 
+fn queue_type_to_str(qt: QueueType) -> &'static str {
+    match qt {
+        QueueType::Download => "download",
+        QueueType::Sync => "sync",
+    }
+}
+
+fn parse_queue_type(raw: &str) -> QueueType {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "sync" => QueueType::Sync,
+        _ => QueueType::Download,
+    }
+}
+
 fn completion_action_to_str(action: QueueCompletionAction) -> &'static str {
     match action {
         QueueCompletionAction::None => "none",
@@ -187,12 +250,26 @@ fn parse_completion_action(raw: &str) -> QueueCompletionAction {
 }
 
 fn row_to_queue(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredQueue> {
-    let sched_raw: Option<String> = row.get(4)?;
-    let schedule = sched_raw
+    let queue_type_raw: Option<String> = row.get(2)?;
+    let queue_type = queue_type_raw
+        .as_deref()
+        .map(parse_queue_type)
+        .unwrap_or_default();
+    let start_on_startup = row.get::<_, i64>(6)? != 0;
+    let one_time_date: Option<String> = row.get(7)?;
+    let wake_from_sleep = row.get::<_, i64>(14)? != 0;
+    let sched_raw: Option<String> = row.get(10)?;
+    let mut schedule = sched_raw
         .as_deref()
         .and_then(|s| serde_json::from_str::<QueueScheduleDto>(s).ok())
         .unwrap_or_default();
-    let action_raw: Option<String> = row.get(5)?;
+    schedule.start_on_startup = start_on_startup || schedule.start_on_startup;
+    if one_time_date.is_some() {
+        schedule.one_time_date = one_time_date;
+    }
+    schedule.wake_from_sleep = wake_from_sleep || schedule.wake_from_sleep;
+
+    let action_raw: Option<String> = row.get(11)?;
     let completion_action = action_raw
         .as_deref()
         .map(parse_completion_action)
@@ -200,11 +277,17 @@ fn row_to_queue(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredQueue> {
     Ok(StoredQueue {
         queue_id: row.get(0)?,
         name: row.get(1)?,
-        max_concurrent: row.get::<_, i64>(2)?.max(1) as usize,
-        running: row.get::<_, i64>(3)? != 0,
+        queue_type,
+        max_concurrent: row.get::<_, i64>(3)?.max(1) as usize,
+        running: row.get::<_, i64>(4)? != 0,
+        sync_interval_mins: row.get::<_, i64>(5)?.max(1) as u32,
+        retry_interval_secs: row.get::<_, i64>(8)?.max(0) as u64,
+        max_retries: row.get::<_, i64>(9)?.max(0) as u32,
         schedule,
         completion_action,
-        created_at: row.get(6)?,
-        updated_at: row.get(7)?,
+        completion_command: row.get(12)?,
+        force_shutdown: row.get::<_, i64>(13)? != 0,
+        created_at: row.get(15)?,
+        updated_at: row.get(16)?,
     })
 }

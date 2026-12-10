@@ -277,11 +277,13 @@ impl DownloadManager {
     }
 
     pub async fn stop_queue(&self, queue_id: &str) -> Option<Vec<QueueDto>> {
-        {
+        let queue_name = {
             let mut queues_guard = self.queues.write().await;
             let queue = queues_guard.get_mut(queue_id)?;
             queue.running = false;
-        }
+            queue.name.clone()
+        };
+        self.cancel_power_actions_for_queue(queue_id, Some(&queue_name));
         let _ = self.store.set_queue_running(queue_id, false);
 
         let active_ids: Vec<String> = {

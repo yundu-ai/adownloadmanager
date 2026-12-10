@@ -1,34 +1,49 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 use crate::settings::ConflictPolicy;
 
+pub use super::media::{
+    BatchDownloadItem, HealthDiagnosticsDto, MediaProbeResultDto, MediaSelectionDto,
+    MediaVariantDto, NativeHostStatusDto, RemuxBackendPreference, SiteRule,
+};
+
 pub const MAIN_QUEUE_ID: &str = "main";
 pub const DEFAULT_MAIN_QUEUE_MAX_CONCURRENT: usize = 4;
+pub const DEFAULT_SYNC_INTERVAL_MINS: u32 = 60;
+pub const DEFAULT_RETRY_INTERVAL_SECS: u64 = 30;
+pub const DEFAULT_MAX_RETRIES: u32 = 5;
 
 pub fn default_queue_id() -> String {
     MAIN_QUEUE_ID.to_string()
 }
 
-/// Persistent download category rule mapping file extensions to a save directory.
+pub fn default_sync_interval_mins() -> u32 {
+    DEFAULT_SYNC_INTERVAL_MINS
+}
+
+pub fn default_retry_interval_secs() -> u64 {
+    DEFAULT_RETRY_INTERVAL_SECS
+}
+
+pub fn default_max_retries() -> u32 {
+    DEFAULT_MAX_RETRIES
+}
+
+/// Persistent download category rule mapping file extensions / source domains to a save directory.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CategoryRule {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub extensions: Vec<String>,
+    /// Optional source domain wildcard patterns (e.g. `*.googlevideo.com`); matched before extension rules.
+    #[serde(default)]
+    pub domain_patterns: Vec<String>,
     #[serde(default)]
     pub save_dir: String,
     #[serde(default)]
     pub sort_order: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RemuxBackendPreference {
-    #[default]
-    Auto,
-    Native,
-    Ffmpeg,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +103,14 @@ pub enum QueueCompletionAction {
     Shutdown,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueType {
+    #[default]
+    Download,
+    Sync,
+}
+
 fn default_schedule_recurring() -> bool {
     true
 }
@@ -110,6 +133,13 @@ pub struct QueueScheduleDto {
     pub recurring: bool,
     #[serde(default = "default_schedule_days_mask")]
     pub days_mask: u8,
+    #[serde(default)]
+    pub start_on_startup: bool,
+    /// Optional ISO date (`YYYY-MM-DD`) for one-shot scheduled execution.
+    #[serde(default)]
+    pub one_time_date: Option<String>,
+    #[serde(default)]
+    pub wake_from_sleep: bool,
 }
 
 impl Default for QueueScheduleDto {
@@ -121,6 +151,9 @@ impl Default for QueueScheduleDto {
             stop_time: String::new(),
             recurring: true,
             days_mask: 0x7F,
+            start_on_startup: false,
+            one_time_date: None,
+            wake_from_sleep: false,
         }
     }
 }
@@ -145,12 +178,24 @@ pub struct QueueDto {
     #[serde(default = "default_queue_id")]
     pub queue_id: String,
     pub name: String,
+    #[serde(default)]
+    pub queue_type: QueueType,
     pub max_concurrent: usize,
     pub running: bool,
+    #[serde(default = "default_sync_interval_mins")]
+    pub sync_interval_mins: u32,
+    #[serde(default = "default_retry_interval_secs")]
+    pub retry_interval_secs: u64,
+    #[serde(default = "default_max_retries")]
+    pub max_retries: u32,
     #[serde(default)]
     pub schedule: QueueScheduleDto,
     #[serde(default)]
     pub completion_action: QueueCompletionAction,
+    #[serde(default)]
+    pub completion_command: Option<String>,
+    #[serde(default)]
+    pub force_shutdown: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +225,18 @@ pub struct TaskStatusDto {
     #[serde(default)]
     pub created_at: i64,
     #[serde(default)]
+    pub last_attempt_at: Option<i64>,
+    #[serde(default)]
+    pub retry_count: u32,
+    #[serde(default)]
+    pub ignore_quota: bool,
+    #[serde(default)]
+    pub force_sync_without_validator: bool,
+    #[serde(default)]
+    pub is_live_recording: bool,
+    #[serde(default)]
+    pub recorded_duration_secs: u64,
+    #[serde(default)]
     pub referer: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
@@ -193,150 +250,82 @@ pub struct TaskStatusDto {
     pub post_process_result: Option<String>,
     #[serde(default)]
     pub awaiting_address_refresh: bool,
+    /// Non-sensitive custom HTTP headers exposed for task properties editing (ADR-0005).
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
     #[serde(default)]
     pub segments: Vec<SegmentDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct NativeHostStatusDto {
-    pub browser: String,
-    pub installed: bool,
-    pub manifest_path: String,
+/// Filter out sensitive HTTP headers (cookies, auth tokens, API keys) before exposing
+/// task headers over IPC broadcasts or properties queries (ADR-0005).
+pub fn filter_non_sensitive_headers(
+    headers: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    headers
+        .iter()
+        .filter(|(k, _)| !is_sensitive_header_name(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct HealthDiagnosticsDto {
-    pub daemon_ok: bool,
-    pub daemon_version: String,
-    pub ws_ok: bool,
-    pub ws_url: String,
-    pub autostart_enabled: bool,
-    pub native_hosts: Vec<NativeHostStatusDto>,
-    pub ffmpeg_available: bool,
-    pub ffmpeg_path: Option<String>,
-    pub ffmpeg_version: Option<String>,
-    pub ffmpeg_capability_note: String,
+pub fn is_sensitive_header_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "cookie"
+            | "set-cookie"
+            | "x-api-key"
+            | "x-auth-token"
+            | "x-access-token"
+            | "x-csrf-token"
+            | "x-xsrf-token"
+    )
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MediaVariantDto {
-    pub id: String,
-    /// `"video"` | `"audio"` | `"subtitle"`
-    pub kind: String,
-    pub label: String,
-    #[serde(default)]
-    pub width: Option<u32>,
-    #[serde(default)]
-    pub height: Option<u32>,
-    #[serde(default)]
-    pub frame_rate: Option<String>,
-    #[serde(default)]
-    pub bandwidth_bps: u64,
-    #[serde(default)]
-    pub codecs: Option<String>,
-    #[serde(default)]
-    pub language: Option<String>,
-    #[serde(default)]
-    pub estimated_bytes: Option<u64>,
-    #[serde(default)]
-    pub is_default: bool,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MediaProbeResultDto {
-    pub protocol: String,
-    pub manifest_url: String,
-    pub suggested_title: String,
-    #[serde(default)]
-    pub duration_secs: Option<f64>,
-    #[serde(default)]
-    pub video_variants: Vec<MediaVariantDto>,
-    #[serde(default)]
-    pub audio_tracks: Vec<MediaVariantDto>,
-    #[serde(default)]
-    pub subtitle_tracks: Vec<MediaVariantDto>,
-    #[serde(default)]
-    pub is_drm_protected: bool,
-    #[serde(default)]
-    pub drm_systems: Vec<String>,
-    #[serde(default)]
-    pub drm_message: Option<String>,
-}
+    #[test]
+    fn filters_sensitive_headers_preserving_safe_headers() {
+        let headers = HashMap::from([
+            ("Authorization".into(), "Bearer secret".into()),
+            ("Proxy-Authorization".into(), "Basic abc".into()),
+            ("Cookie".into(), "sid=123".into()),
+            ("Set-Cookie".into(), "a=b".into()),
+            ("X-Api-Key".into(), "k-999".into()),
+            ("Referer".into(), "https://example.com/page".into()),
+            ("User-Agent".into(), "ADM/1.0".into()),
+            ("Accept-Language".into(), "en-US".into()),
+        ]);
+        let safe = filter_non_sensitive_headers(&headers);
+        assert_eq!(safe.len(), 3);
+        assert_eq!(safe.get("Referer").map(String::as_str), Some("https://example.com/page"));
+        assert_eq!(safe.get("User-Agent").map(String::as_str), Some("ADM/1.0"));
+        assert_eq!(safe.get("Accept-Language").map(String::as_str), Some("en-US"));
+    }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MediaSelectionDto {
-    #[serde(default)]
-    pub video_id: Option<String>,
-    #[serde(default)]
-    pub audio_id: Option<String>,
-    #[serde(default)]
-    pub subtitle_id: Option<String>,
-    #[serde(default)]
-    pub audio_only: bool,
-}
+    #[test]
+    fn legacy_queue_and_category_json_deserialize_with_new_defaults() {
+        let cat: CategoryRule =
+            serde_json::from_str(r#"{"id":"vid","name":"Video","extensions":["mp4"]}"#).unwrap();
+        assert!(cat.domain_patterns.is_empty());
 
-fn default_site_rule_enabled() -> bool {
-    true
-}
-
-/// Hot-updatable declarative JSON Site Rule for extracting video titles and Media Streams (ADR-0006).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SiteRule {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub host_patterns: Vec<String>,
-    #[serde(default)]
-    pub title_selector: Option<String>,
-    #[serde(default)]
-    pub response_url_patterns: Vec<String>,
-    #[serde(default)]
-    pub media_json_paths: Vec<String>,
-    #[serde(default)]
-    pub media_regexes: Vec<String>,
-    #[serde(default = "default_site_rule_enabled")]
-    pub enabled: bool,
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BatchDownloadItem {
-    pub url: String,
-    #[serde(default)]
-    pub filename: Option<String>,
-    #[serde(default)]
-    pub referer: Option<String>,
-    #[serde(default)]
-    pub cookies: Option<String>,
-    #[serde(default)]
-    pub user_agent: Option<String>,
-    #[serde(default)]
-    pub username: Option<String>,
-    #[serde(default)]
-    pub password: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub headers: std::collections::HashMap<String, String>,
-}
-
-impl std::fmt::Debug for BatchDownloadItem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("BatchDownloadItem")
-            .field("url", &self.url)
-            .field("filename", &self.filename)
-            .field("referer", &self.referer)
-            .field(
-                "cookies",
-                &self.cookies.as_deref().map(|c| if c.is_empty() { "" } else { "[REDACTED]" }),
-            )
-            .field("user_agent", &self.user_agent)
-            .field("username", &self.username)
-            .field(
-                "password",
-                &self.password.as_deref().map(|p| if p.is_empty() { "" } else { "[REDACTED]" }),
-            )
-            .field("description", &self.description)
-            .field("headers_count", &self.headers.len())
-            .finish()
+        let q: QueueDto = serde_json::from_str(
+            r#"{"queue_id":"main","name":"Main Queue","max_concurrent":4,"running":true}"#,
+        )
+        .unwrap();
+        assert_eq!(q.queue_type, QueueType::Download);
+        assert_eq!(q.sync_interval_mins, DEFAULT_SYNC_INTERVAL_MINS);
+        assert_eq!(q.retry_interval_secs, DEFAULT_RETRY_INTERVAL_SECS);
+        assert_eq!(q.max_retries, DEFAULT_MAX_RETRIES);
+        assert!(!q.schedule.start_on_startup);
+        assert!(q.schedule.one_time_date.is_none());
+        assert!(!q.schedule.wake_from_sleep);
+        assert!(q.completion_command.is_none());
+        assert!(!q.force_shutdown);
     }
 }

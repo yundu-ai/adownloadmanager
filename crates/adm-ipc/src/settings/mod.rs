@@ -1,61 +1,19 @@
+pub mod types;
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::PathBuf;
 
-/// Placeholder used when redacting secrets in broadcast IPC payloads and debug logs (ADR-0005).
-pub const REDACTED_SECRET: &str = "***";
-
-/// Strategy when a downloaded file's target path already exists on disk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ConflictPolicy {
-    #[default]
-    AutoRename,
-    Overwrite,
-    Skip,
-    Ask,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct HostConnectionRule {
-    pub pattern: String,
-    pub max_connections: usize,
-}
-
-fn default_site_login_protocol() -> String {
-    "all".to_string()
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SiteLogin {
-    pub pattern: String,
-    /// `"http"` | `"ftp"` | `"all"`
-    #[serde(default = "default_site_login_protocol")]
-    pub protocol: String,
-    pub username: String,
-    pub password: String,
-    #[serde(default)]
-    pub domain: Option<String>,
-}
-
-impl fmt::Debug for SiteLogin {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SiteLogin")
-            .field("pattern", &self.pattern)
-            .field("protocol", &self.protocol)
-            .field("username", &self.username)
-            .field(
-                "password",
-                &if self.password.is_empty() {
-                    ""
-                } else {
-                    "[REDACTED]"
-                },
-            )
-            .field("domain", &self.domain)
-            .finish()
-    }
-}
+pub use types::{
+    default_media_panel_extensions, ConflictPolicy, DownloadQuotaConfig, DuplicateUrlPolicy,
+    HostConnectionRule, ManualProxySpec, MediaPanelSettings, PerProtocolProxies, SiteLogin,
+    SoundEventConfig, SoundEventsSettings, UiPreferences, REDACTED_SECRET,
+};
+use types::percent_encode_userinfo;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -73,7 +31,7 @@ pub struct AppSettings {
     /// Per-domain max concurrent connection overrides (exact or `*.example.com`).
     #[serde(default)]
     pub host_connection_rules: Vec<HostConnectionRule>,
-    /// Site credentials matched by host pattern for HTTP Basic / Digest / NTLM authentication.
+    /// Site credentials matched by host pattern + path prefix for HTTP/FTP authentication.
     #[serde(default)]
     pub site_logins: Vec<SiteLogin>,
     /// `"system"` | `"direct"` | `"manual"` | `"pac"`
@@ -90,8 +48,31 @@ pub struct AppSettings {
     /// Domain patterns bypassing proxies (exact or wildcard, e.g. `*.internal.corp`, `localhost`).
     #[serde(default)]
     pub proxy_bypass_list: Vec<String>,
+    /// Optional independent proxy settings per protocol (HTTP, HTTPS, FTP, SOCKS5).
+    #[serde(default)]
+    pub per_protocol_proxies: PerProtocolProxies,
     #[serde(default)]
     pub conflict_policy: ConflictPolicy,
+    #[serde(default)]
+    pub duplicate_url_policy: DuplicateUrlPolicy,
+    /// Optional dedicated temporary directory for `.admpart` / checkpoint / Media Fragments.
+    #[serde(default)]
+    pub temp_download_dir: String,
+    /// When true, allow resuming even if server `Last-Modified` changed while size matches.
+    #[serde(default)]
+    pub ignore_server_mtime_on_resume: bool,
+    /// When true, set finalized local file modification time from server `Last-Modified`.
+    #[serde(default)]
+    pub set_file_mtime_from_server: bool,
+    /// When true, updating save directory in Download Offer updates that Category's default dir.
+    #[serde(default)]
+    pub remember_last_category_dir: bool,
+    /// When true, start a bounded background prefetch while a Download Offer awaits confirmation.
+    #[serde(default)]
+    pub offer_prefetch_enabled: bool,
+    /// Maximum buffer size (MiB) for background Download Offer prefetch (default 32).
+    #[serde(default = "default_offer_prefetch_max_mb")]
+    pub offer_prefetch_max_mb: u64,
     /// When true, browser-captured Download Offers skip the confirmation dialog and start immediately.
     #[serde(default)]
     pub silent_download_mode: bool,
@@ -113,10 +94,13 @@ pub struct AppSettings {
     /// Play a sound with completion notifications.
     #[serde(default = "default_true")]
     pub notification_sound: bool,
+    /// Per-event sound notification configuration.
+    #[serde(default)]
+    pub sound_events: SoundEventsSettings,
     /// Enable running a custom post-processing command after each task finishes.
     #[serde(default)]
     pub post_process_enabled: bool,
-    /// Command template supporting `{file}`, `{dir}`, and `{category}` placeholders.
+    /// Command template supporting `{file}`, `{dir}`, `{category}`, and `[File]` placeholders.
     #[serde(default)]
     pub post_process_command: String,
     /// Launch `adm-daemon` automatically when the user logs in.
@@ -134,6 +118,30 @@ pub struct AppSettings {
     /// Modifier hotkey combo held when clicking a link to force ADM capture (default `"Alt+Shift"`).
     #[serde(default = "default_force_capture_hotkey")]
     pub force_capture_hotkey: String,
+    /// Modifier hotkey combo held when clicking a link to bypass ADM capture (default `"Alt"`).
+    #[serde(default = "default_bypass_capture_hotkey")]
+    pub bypass_capture_hotkey: String,
+    /// Global sliding-window Download Quota configuration.
+    #[serde(default)]
+    pub download_quota: DownloadQuotaConfig,
+    /// Browser floating media panel & selection bubble customization.
+    #[serde(default)]
+    pub media_panel: MediaPanelSettings,
+    /// Safety cap for Live Recording duration in hours (default 6).
+    #[serde(default = "default_live_recording_max_hours")]
+    pub live_recording_max_hours: u64,
+    /// Safety cap for Live Recording size in GiB (default 20).
+    #[serde(default = "default_live_recording_max_gb")]
+    pub live_recording_max_gb: u64,
+    /// Desktop UI theme, preset, density, typography, and reduced-motion preferences.
+    #[serde(default)]
+    pub ui_preferences: UiPreferences,
+    /// Enable periodic Quick Update checks against GitHub Releases.
+    #[serde(default = "default_true")]
+    pub quick_update_enabled: bool,
+    /// Interval in days between automatic Quick Update checks (default 7).
+    #[serde(default = "default_quick_update_interval_days")]
+    pub quick_update_interval_days: u32,
 }
 
 fn default_close_to_tray() -> bool {
@@ -146,6 +154,26 @@ fn default_true() -> bool {
 
 fn default_force_capture_hotkey() -> String {
     "Alt+Shift".to_string()
+}
+
+fn default_bypass_capture_hotkey() -> String {
+    "Alt".to_string()
+}
+
+fn default_offer_prefetch_max_mb() -> u64 {
+    32
+}
+
+fn default_live_recording_max_hours() -> u64 {
+    6
+}
+
+fn default_live_recording_max_gb() -> u64 {
+    20
+}
+
+fn default_quick_update_interval_days() -> u32 {
+    7
 }
 
 impl Default for AppSettings {
@@ -169,7 +197,15 @@ impl Default for AppSettings {
             proxy_password: String::new(),
             proxy_pac_url: String::new(),
             proxy_bypass_list: Vec::new(),
+            per_protocol_proxies: PerProtocolProxies::default(),
             conflict_policy: ConflictPolicy::default(),
+            duplicate_url_policy: DuplicateUrlPolicy::default(),
+            temp_download_dir: String::new(),
+            ignore_server_mtime_on_resume: false,
+            set_file_mtime_from_server: false,
+            remember_last_category_dir: false,
+            offer_prefetch_enabled: false,
+            offer_prefetch_max_mb: default_offer_prefetch_max_mb(),
             silent_download_mode: false,
             close_to_tray: true,
             auto_open_progress_window: false,
@@ -177,6 +213,7 @@ impl Default for AppSettings {
             drop_target_enabled: false,
             notifications_enabled: true,
             notification_sound: true,
+            sound_events: SoundEventsSettings::default(),
             post_process_enabled: false,
             post_process_command: String::new(),
             autostart_enabled: false,
@@ -184,6 +221,14 @@ impl Default for AppSettings {
             chrome_extension_id: String::new(),
             media_auto_best_quality: false,
             force_capture_hotkey: default_force_capture_hotkey(),
+            bypass_capture_hotkey: default_bypass_capture_hotkey(),
+            download_quota: DownloadQuotaConfig::default(),
+            media_panel: MediaPanelSettings::default(),
+            live_recording_max_hours: default_live_recording_max_hours(),
+            live_recording_max_gb: default_live_recording_max_gb(),
+            ui_preferences: UiPreferences::default(),
+            quick_update_enabled: true,
+            quick_update_interval_days: default_quick_update_interval_days(),
         }
     }
 }
@@ -216,7 +261,24 @@ impl fmt::Debug for AppSettings {
             )
             .field("proxy_pac_url", &self.proxy_pac_url)
             .field("proxy_bypass_list", &self.proxy_bypass_list)
+            .field("per_protocol_proxies", &self.per_protocol_proxies)
             .field("conflict_policy", &self.conflict_policy)
+            .field("duplicate_url_policy", &self.duplicate_url_policy)
+            .field("temp_download_dir", &self.temp_download_dir)
+            .field(
+                "ignore_server_mtime_on_resume",
+                &self.ignore_server_mtime_on_resume,
+            )
+            .field(
+                "set_file_mtime_from_server",
+                &self.set_file_mtime_from_server,
+            )
+            .field(
+                "remember_last_category_dir",
+                &self.remember_last_category_dir,
+            )
+            .field("offer_prefetch_enabled", &self.offer_prefetch_enabled)
+            .field("offer_prefetch_max_mb", &self.offer_prefetch_max_mb)
             .field("silent_download_mode", &self.silent_download_mode)
             .field("close_to_tray", &self.close_to_tray)
             .field("auto_open_progress_window", &self.auto_open_progress_window)
@@ -224,6 +286,7 @@ impl fmt::Debug for AppSettings {
             .field("drop_target_enabled", &self.drop_target_enabled)
             .field("notifications_enabled", &self.notifications_enabled)
             .field("notification_sound", &self.notification_sound)
+            .field("sound_events", &self.sound_events)
             .field("post_process_enabled", &self.post_process_enabled)
             .field("post_process_command", &self.post_process_command)
             .field("autostart_enabled", &self.autostart_enabled)
@@ -231,6 +294,17 @@ impl fmt::Debug for AppSettings {
             .field("chrome_extension_id", &self.chrome_extension_id)
             .field("media_auto_best_quality", &self.media_auto_best_quality)
             .field("force_capture_hotkey", &self.force_capture_hotkey)
+            .field("bypass_capture_hotkey", &self.bypass_capture_hotkey)
+            .field("download_quota", &self.download_quota)
+            .field("media_panel", &self.media_panel)
+            .field("live_recording_max_hours", &self.live_recording_max_hours)
+            .field("live_recording_max_gb", &self.live_recording_max_gb)
+            .field("ui_preferences", &self.ui_preferences)
+            .field("quick_update_enabled", &self.quick_update_enabled)
+            .field(
+                "quick_update_interval_days",
+                &self.quick_update_interval_days,
+            )
             .finish()
     }
 }
@@ -242,6 +316,7 @@ impl AppSettings {
         if !copy.proxy_password.is_empty() {
             copy.proxy_password = REDACTED_SECRET.to_string();
         }
+        copy.per_protocol_proxies = copy.per_protocol_proxies.redacted();
         for login in &mut copy.site_logins {
             if !login.password.is_empty() {
                 login.password = REDACTED_SECRET.to_string();
@@ -279,19 +354,6 @@ impl AppSettings {
     }
 }
 
-fn percent_encode_userinfo(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for b in raw.bytes() {
-        let safe = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~');
-        if safe {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 pub fn default_download_dir() -> PathBuf {
     adm_platform::default_download_dir()
 }
@@ -321,32 +383,4 @@ pub fn default_excluded_domains() -> Vec<String> {
     .into_iter()
     .map(String::from)
     .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn redacts_passwords_in_debug_and_broadcast_copy() {
-        let mut settings = AppSettings::default();
-        settings.proxy_password = "super-secret-proxy-pw".into();
-        settings.site_logins.push(SiteLogin {
-            pattern: "*.example.com".into(),
-            protocol: "all".into(),
-            username: "alice".into(),
-            password: "super-secret-site-pw".into(),
-            domain: None,
-        });
-
-        let dbg = format!("{settings:?}");
-        assert!(!dbg.contains("super-secret-proxy-pw"));
-        assert!(!dbg.contains("super-secret-site-pw"));
-        assert!(dbg.contains("[REDACTED]"));
-
-        let safe = settings.redacted();
-        assert_eq!(safe.proxy_password, REDACTED_SECRET);
-        assert_eq!(safe.site_logins[0].password, REDACTED_SECRET);
-        assert_eq!(settings.proxy_password, "super-secret-proxy-pw");
-    }
 }

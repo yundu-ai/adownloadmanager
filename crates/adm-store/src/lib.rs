@@ -2,18 +2,22 @@ pub mod categories;
 pub mod grabber;
 mod migrations;
 pub mod queues;
+pub mod quota;
 pub mod settings;
 pub mod site_rules;
 pub mod tasks;
 
-use adm_ipc::{CategoryRule, GrabberProjectStatusDto, SiteRule};
+use adm_ipc::{
+    CategoryRule, GrabberProjectStatusDto, GrabberTemplateDto, SiteRule, TaskCompletionAction,
+};
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 pub use categories::{
-    default_categories, match_category, normalize_extensions, resolve_category_dir,
+    default_categories, match_category, normalize_domain_patterns, normalize_extensions,
+    resolve_category_dir,
 };
 pub use migrations::CURRENT_SCHEMA_VERSION;
 pub use queues::{default_queue_id, StoredQueue, MAIN_QUEUE_NAME};
@@ -22,7 +26,7 @@ pub use settings::{
     AppSettings, HostConnectionRule, SiteLogin,
 };
 pub use site_rules::default_site_rules;
-pub use tasks::StoredTask;
+pub use tasks::{parse_task_completion_action, task_completion_action_to_str, StoredTask};
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -144,6 +148,15 @@ impl TaskStore {
         Ok(n > 0)
     }
 
+    pub fn update_task_completion_action(
+        &self,
+        task_id: &str,
+        action: TaskCompletionAction,
+    ) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        tasks::update_task_completion_action_in_conn(&conn, task_id, action)
+    }
+
     pub fn list_tasks(&self) -> Result<Vec<StoredTask>> {
         let conn = self.conn.lock().unwrap();
         tasks::list_tasks_from_conn(&conn)
@@ -160,13 +173,13 @@ impl TaskStore {
         Ok(n > 0)
     }
 
-    /// On daemon startup, mark any previously interrupted `"downloading"` / `"remuxing"` /
-    /// `"fetching manifest"` tasks as `"paused"` while preserving `"queued"` tasks intact.
+    /// On daemon startup, mark any previously interrupted active tasks as `"paused"`
+    /// while preserving `"queued"` tasks intact.
     pub fn recover_interrupted_tasks(&self) -> Result<usize> {
         let conn = self.conn.lock().unwrap();
         let n = conn.execute(
             "UPDATE tasks SET status = 'paused', updated_at = ?1
-             WHERE status IN ('downloading', 'remuxing', 'fetching manifest')",
+             WHERE status IN ('downloading', 'remuxing', 'fetching manifest', 'probing', 'recording')",
             params![unix_now()],
         )?;
         Ok(n)
@@ -270,6 +283,36 @@ impl TaskStore {
         let conn = self.conn.lock().unwrap();
         grabber::delete_grabber_project_from_conn(&conn, project_id)
     }
+
+    pub fn list_grabber_templates(&self) -> Result<Vec<GrabberTemplateDto>> {
+        let conn = self.conn.lock().unwrap();
+        grabber::list_grabber_templates_from_conn(&conn)
+    }
+
+    pub fn upsert_grabber_template(&self, template: &GrabberTemplateDto) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        grabber::upsert_grabber_template_in_conn(&conn, template)
+    }
+
+    pub fn delete_grabber_template(&self, template_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        grabber::delete_grabber_template_from_conn(&conn, template_id)
+    }
+
+    pub fn record_quota_bytes(&self, bucket_minute: i64, bytes: u64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        quota::record_quota_bytes_in_conn(&conn, bucket_minute, bytes)
+    }
+
+    pub fn sum_quota_bytes_since(&self, min_bucket_minute: i64) -> Result<u64> {
+        let conn = self.conn.lock().unwrap();
+        quota::sum_quota_bytes_since_in_conn(&conn, min_bucket_minute)
+    }
+
+    pub fn prune_quota_before(&self, min_bucket_minute: i64) -> Result<usize> {
+        let conn = self.conn.lock().unwrap();
+        quota::prune_quota_before_in_conn(&conn, min_bucket_minute)
+    }
 }
 
 fn open_and_migrate_file(path: &Path) -> Result<Connection> {
@@ -343,6 +386,14 @@ mod tests {
             checksum_status: None,
             post_process_result: None,
             media_selection_json: None,
+            last_attempt_at: None,
+            retry_count: 0,
+            ignore_quota: false,
+            force_sync_without_validator: false,
+            completion_action: TaskCompletionAction::None,
+            is_live_recording: false,
+            recorded_duration_secs: 0,
+            server_last_modified: None,
             created_at: now,
             updated_at: now,
         };

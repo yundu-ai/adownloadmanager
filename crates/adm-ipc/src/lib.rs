@@ -16,15 +16,21 @@ pub use framing::{
     MAX_NATIVE_MESSAGE_BYTES,
 };
 pub use protocol::{
-    default_queue_id, is_active_task_status, BatchDownloadItem, CategoryRule, DownloadOfferDto,
-    Envelope, GrabberDomainScope, GrabberLayoutMode, GrabberProjectConfigDto,
-    GrabberProjectStatusDto, GrabberResourceDto, HealthDiagnosticsDto, MediaProbeResultDto,
-    MediaSelectionDto, MediaVariantDto, MessageBody, NativeHostStatusDto, OfferAction,
-    QueueCompletionAction, QueueDto, QueueScheduleDto, RemuxBackendPreference, SegmentDto,
-    SiteRule, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    DEFAULT_WS_PORT, MAIN_QUEUE_ID, NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
+    default_max_retries, default_queue_id, default_retry_interval_secs, default_sync_interval_mins,
+    filter_non_sensitive_headers, is_active_task_status, is_sensitive_header_name,
+    BatchDownloadItem, CategoryRule, DownloadOfferDto, Envelope, GrabberDomainScope,
+    GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto, GrabberResourceDto,
+    GrabberTemplateDto, HealthDiagnosticsDto, MediaProbeResultDto, MediaSelectionDto,
+    MediaVariantDto, MessageBody, NativeHostStatusDto, OfferAction, QueueCompletionAction,
+    QueueDto, QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
+    TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
+    DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, DEFAULT_WS_PORT, MAIN_QUEUE_ID,
+    NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };
 pub use settings::{
-    default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,
-    AppSettings, ConflictPolicy, HostConnectionRule, SiteLogin, REDACTED_SECRET,
+    default_capture_extensions, default_download_dir, default_excluded_domains,
+    default_media_panel_extensions, default_user_agent, AppSettings, ConflictPolicy,
+    DownloadQuotaConfig, DuplicateUrlPolicy, HostConnectionRule, ManualProxySpec,
+    MediaPanelSettings, PerProtocolProxies, SiteLogin, SoundEventConfig, SoundEventsSettings,
+    UiPreferences, REDACTED_SECRET,
 };

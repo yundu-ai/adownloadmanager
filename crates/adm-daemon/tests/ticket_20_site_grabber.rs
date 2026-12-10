@@ -211,6 +211,7 @@ async fn grabber_depth_cycles_filters_auth_stop_and_mirror_enqueue_e2e() {
     };
     settings.site_logins.push(SiteLogin {
         pattern: "127.0.0.1".into(),
+        path_prefix: String::new(),
         protocol: "http".into(),
         username: "admin".into(),
         password: "pass123".into(),

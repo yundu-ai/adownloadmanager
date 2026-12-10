@@ -1,10 +1,10 @@
 use rusqlite::{Connection, ErrorCode};
 use std::path::{Path, PathBuf};
 
-use crate::{categories, grabber, queues, settings, site_rules, Result, StoreError};
+use crate::{categories, grabber, queues, quota, settings, site_rules, Result, StoreError};
 
 /// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 10;
+pub const CURRENT_SCHEMA_VERSION: u32 = 11;
 
 pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
     let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -110,6 +110,96 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
         grabber::init_grabber_table(conn)?;
         conn.pragma_update(None, "user_version", 10u32)?;
         version = 10;
+    }
+
+    if version < 11 {
+        ensure_column(conn, "tasks", "last_attempt_at", "INTEGER")?;
+        ensure_column(conn, "tasks", "retry_count", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(conn, "tasks", "ignore_quota", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(
+            conn,
+            "tasks",
+            "force_sync_without_validator",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            conn,
+            "tasks",
+            "completion_action",
+            "TEXT NOT NULL DEFAULT 'none'",
+        )?;
+        ensure_column(
+            conn,
+            "tasks",
+            "is_live_recording",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            conn,
+            "tasks",
+            "recorded_duration_secs",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(conn, "tasks", "server_last_modified", "TEXT")?;
+
+        ensure_column(
+            conn,
+            "queues",
+            "queue_type",
+            "TEXT NOT NULL DEFAULT 'download'",
+        )?;
+        ensure_column(
+            conn,
+            "queues",
+            "sync_interval_mins",
+            "INTEGER NOT NULL DEFAULT 60",
+        )?;
+        ensure_column(
+            conn,
+            "queues",
+            "start_on_startup",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(conn, "queues", "one_time_date", "TEXT")?;
+        ensure_column(
+            conn,
+            "queues",
+            "retry_interval_secs",
+            "INTEGER NOT NULL DEFAULT 30",
+        )?;
+        ensure_column(conn, "queues", "max_retries", "INTEGER NOT NULL DEFAULT 5")?;
+        ensure_column(conn, "queues", "completion_command", "TEXT")?;
+        ensure_column(
+            conn,
+            "queues",
+            "force_shutdown",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            conn,
+            "queues",
+            "wake_from_sleep",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+
+        ensure_column(
+            conn,
+            "categories",
+            "domain_patterns_json",
+            "TEXT NOT NULL DEFAULT '[]'",
+        )?;
+        ensure_column(
+            conn,
+            "grabber_projects",
+            "config_ext_json",
+            "TEXT NOT NULL DEFAULT '{}'",
+        )?;
+
+        grabber::init_grabber_templates_table(conn)?;
+        quota::init_quota_table(conn)?;
+
+        conn.pragma_update(None, "user_version", 11u32)?;
+        version = 11;
     }
 
     let _ = version;

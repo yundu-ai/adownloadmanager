@@ -1,16 +1,15 @@
 use adm_ipc::{
-    Envelope, MessageBody, QueueCompletionAction, QueueDto, QueueScheduleDto,
-    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
+    Envelope, MessageBody, QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS,
+    DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
 };
-use adm_platform::{local_wall_clock, utc_wall_clock_from_unix_secs, PowerAction};
+use adm_platform::{local_wall_clock, utc_wall_clock_from_unix_secs};
 pub use adm_platform::LocalWallClock as ClockTime;
 use adm_store::{unix_now, StoredQueue};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tracing::{info, warn};
+use tracing::info;
 use uuid::Uuid;
 
-use super::queue::is_active_status;
 use super::DownloadManager;
 
 pub trait Clock: Send + Sync {
@@ -79,23 +78,9 @@ fn schedule_matches(time_str: &str, days_mask: u8, now: ClockTime) -> bool {
     (days_mask & day_bit) != 0 && now.hour == hh && now.minute == mm
 }
 
-pub(crate) fn to_platform_power_action(action: QueueCompletionAction) -> Option<PowerAction> {
-    match action {
-        QueueCompletionAction::None => None,
-        QueueCompletionAction::ExitApp => Some(PowerAction::ExitApp),
-        QueueCompletionAction::Sleep => Some(PowerAction::Sleep),
-        QueueCompletionAction::Shutdown => Some(PowerAction::Shutdown),
-    }
-}
-
 impl DownloadManager {
     pub fn set_clock(&self, clock: Arc<dyn Clock>) {
         *self.clock.write().unwrap() = clock;
-    }
-
-    pub fn set_power_countdown_secs(&self, secs: u64) {
-        self.power_countdown_secs
-            .store(secs, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub async fn create_queue(
@@ -137,18 +122,30 @@ impl DownloadManager {
         let dto = QueueDto {
             queue_id: queue_id.clone(),
             name: trimmed.clone(),
+            queue_type: QueueType::Download,
             max_concurrent: limit,
             running: true,
+            sync_interval_mins: DEFAULT_SYNC_INTERVAL_MINS,
+            retry_interval_secs: DEFAULT_RETRY_INTERVAL_SECS,
+            max_retries: DEFAULT_MAX_RETRIES,
             schedule: QueueScheduleDto::default(),
             completion_action: QueueCompletionAction::None,
+            completion_command: None,
+            force_shutdown: false,
         };
         let stored = StoredQueue {
             queue_id: queue_id.clone(),
             name: trimmed,
+            queue_type: dto.queue_type,
             max_concurrent: limit,
             running: true,
+            sync_interval_mins: dto.sync_interval_mins,
+            retry_interval_secs: dto.retry_interval_secs,
+            max_retries: dto.max_retries,
             schedule: dto.schedule.clone(),
             completion_action: dto.completion_action,
+            completion_command: dto.completion_command.clone(),
+            force_shutdown: dto.force_shutdown,
             created_at: now,
             updated_at: now,
         };
@@ -194,10 +191,16 @@ impl DownloadManager {
                 StoredQueue {
                     queue_id: q.queue_id.clone(),
                     name: q.name.clone(),
+                    queue_type: q.queue_type,
                     max_concurrent: q.max_concurrent,
                     running: q.running,
+                    sync_interval_mins: q.sync_interval_mins,
+                    retry_interval_secs: q.retry_interval_secs,
+                    max_retries: q.max_retries,
                     schedule: q.schedule.clone(),
                     completion_action: q.completion_action,
+                    completion_command: q.completion_command.clone(),
+                    force_shutdown: q.force_shutdown,
                     created_at: now,
                     updated_at: now,
                 },
@@ -335,146 +338,6 @@ impl DownloadManager {
             return false;
         }
         guard.insert(key, now.minute_epoch);
-        true
-    }
-
-    /// Check if all tasks in `queue_id` are finished and trigger its configured post-completion power action.
-    pub(crate) async fn check_queue_completion_action(&self, queue_id: &str) {
-        let (action, q_name) = {
-            let guard = self.queues.read().await;
-            let Some(q) = guard.get(queue_id) else {
-                return;
-            };
-            if q.completion_action == QueueCompletionAction::None {
-                return;
-            }
-            (q.completion_action, q.name.clone())
-        };
-
-        let all_done = {
-            let tasks = self.tasks.read().await;
-            let mut completed_any = false;
-            let mut unfinished = false;
-            for entry in tasks.values() {
-                if entry.status.queue_id != queue_id {
-                    continue;
-                }
-                let st = entry.status.status.as_str();
-                if is_active_status(st) || matches!(st, "queued" | "paused" | "conflict") {
-                    unfinished = true;
-                    break;
-                }
-                if st.starts_with("completed") {
-                    completed_any = true;
-                }
-            }
-            completed_any && !unfinished
-        };
-
-        if all_done {
-            self.trigger_power_action_countdown(format!("queue:{q_name}"), action)
-                .await;
-        }
-    }
-
-    pub(crate) async fn trigger_power_action_countdown(
-        &self,
-        source: String,
-        action: QueueCompletionAction,
-    ) {
-        let Some(platform_action) = to_platform_power_action(action) else {
-            return;
-        };
-        let countdown_id = Uuid::new_v4().to_string();
-        let secs = self
-            .power_countdown_secs
-            .load(std::sync::atomic::Ordering::SeqCst);
-
-        let cancel_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        {
-            let mut pending = self.pending_power_actions.lock().unwrap();
-            if !pending.is_empty() {
-                return;
-            }
-            pending.insert(countdown_id.clone(), cancel_flag.clone());
-        }
-
-        let _ = self.events_tx.send(Envelope::request(
-            self.next_seq(),
-            MessageBody::PowerActionCountdown {
-                countdown_id: countdown_id.clone(),
-                source: source.clone(),
-                action,
-                remaining_secs: secs,
-            },
-        ));
-
-        let mgr = self.clone();
-        tokio::spawn(async move {
-            let mut remaining = secs;
-            while remaining > 0 {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
-                    return;
-                }
-                remaining = remaining.saturating_sub(1);
-                if remaining > 0 {
-                    let _ = mgr.events_tx.send(Envelope::request(
-                        mgr.next_seq(),
-                        MessageBody::PowerActionCountdown {
-                            countdown_id: countdown_id.clone(),
-                            source: source.clone(),
-                            action,
-                            remaining_secs: remaining,
-                        },
-                    ));
-                }
-            }
-
-            let removed = mgr
-                .pending_power_actions
-                .lock()
-                .unwrap()
-                .remove(&countdown_id);
-            if removed.is_none() || cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
-                return;
-            }
-            // Clear GUI countdown modal (and notify GUI to exit when action == ExitApp).
-            let _ = mgr.events_tx.send(Envelope::request(
-                mgr.next_seq(),
-                MessageBody::PowerActionCountdown {
-                    countdown_id: countdown_id.clone(),
-                    source: source.clone(),
-                    action,
-                    remaining_secs: 0,
-                },
-            ));
-            info!(%source, ?platform_action, "executing post-completion power action");
-            if let Err(e) = mgr.platform.power_action(platform_action) {
-                warn!(error = %e, "power action failed");
-            }
-            if platform_action == PowerAction::ExitApp {
-                mgr.shutdown_notify.notify_waiters();
-            }
-        });
-    }
-
-    pub fn cancel_power_action(&self, countdown_id: &str) -> bool {
-        let removed = self
-            .pending_power_actions
-            .lock()
-            .unwrap()
-            .remove(countdown_id);
-        let Some(flag) = removed else {
-            return false;
-        };
-        flag.store(true, std::sync::atomic::Ordering::SeqCst);
-        let _ = self.events_tx.send(Envelope::request(
-            self.next_seq(),
-            MessageBody::PowerActionCancelled {
-                countdown_id: countdown_id.to_string(),
-            },
-        ));
         true
     }
 }

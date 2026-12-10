@@ -1,3 +1,4 @@
+use adm_ipc::TaskCompletionAction;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -45,6 +46,22 @@ pub struct StoredTask {
     pub post_process_result: Option<String>,
     #[serde(default)]
     pub media_selection_json: Option<String>,
+    #[serde(default)]
+    pub last_attempt_at: Option<i64>,
+    #[serde(default)]
+    pub retry_count: u32,
+    #[serde(default)]
+    pub ignore_quota: bool,
+    #[serde(default)]
+    pub force_sync_without_validator: bool,
+    #[serde(default)]
+    pub completion_action: TaskCompletionAction,
+    #[serde(default)]
+    pub is_live_recording: bool,
+    #[serde(default)]
+    pub recorded_duration_secs: u64,
+    #[serde(default)]
+    pub server_last_modified: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -54,7 +71,32 @@ const SELECT_TASK_COLS: &str =
      task_kind, status, downloaded_bytes, total_bytes, total_splits,
      max_connections, speed_limit_bps, headers_json, method, post_body_b64,
      referer, description, expected_checksum, actual_checksum, checksum_status,
-     post_process_result, media_selection_json, created_at, updated_at";
+     post_process_result, media_selection_json,
+     last_attempt_at, retry_count, ignore_quota, force_sync_without_validator,
+     completion_action, is_live_recording, recorded_duration_secs, server_last_modified,
+     created_at, updated_at";
+
+pub fn task_completion_action_to_str(action: TaskCompletionAction) -> &'static str {
+    match action {
+        TaskCompletionAction::None => "none",
+        TaskCompletionAction::OpenFile => "open_file",
+        TaskCompletionAction::RevealInFolder => "reveal_in_folder",
+        TaskCompletionAction::ExitApp => "exit_app",
+        TaskCompletionAction::Sleep => "sleep",
+        TaskCompletionAction::Shutdown => "shutdown",
+    }
+}
+
+pub fn parse_task_completion_action(raw: &str) -> TaskCompletionAction {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "open_file" => TaskCompletionAction::OpenFile,
+        "reveal_in_folder" => TaskCompletionAction::RevealInFolder,
+        "exit_app" => TaskCompletionAction::ExitApp,
+        "sleep" => TaskCompletionAction::Sleep,
+        "shutdown" => TaskCompletionAction::Shutdown,
+        _ => TaskCompletionAction::None,
+    }
+}
 
 pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Result<()> {
     let headers_json = serde_json::to_string(&task.headers)?;
@@ -68,14 +110,21 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
     } else {
         task.method.trim()
     };
+    let completion_action = task_completion_action_to_str(task.completion_action);
     conn.execute(
         "INSERT INTO tasks (
             task_id, url, filename, output_path, category, queue_id, queue_order,
             task_kind, status, downloaded_bytes, total_bytes, total_splits,
             max_connections, speed_limit_bps, headers_json, method, post_body_b64,
             referer, description, expected_checksum, actual_checksum, checksum_status,
-            post_process_result, media_selection_json, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)
+            post_process_result, media_selection_json,
+            last_attempt_at, retry_count, ignore_quota, force_sync_without_validator,
+            completion_action, is_live_recording, recorded_duration_secs, server_last_modified,
+            created_at, updated_at
+         ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34
+         )
          ON CONFLICT(task_id) DO UPDATE SET
             url=excluded.url,
             filename=excluded.filename,
@@ -100,6 +149,14 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             checksum_status=excluded.checksum_status,
             post_process_result=excluded.post_process_result,
             media_selection_json=excluded.media_selection_json,
+            last_attempt_at=excluded.last_attempt_at,
+            retry_count=excluded.retry_count,
+            ignore_quota=excluded.ignore_quota,
+            force_sync_without_validator=excluded.force_sync_without_validator,
+            completion_action=excluded.completion_action,
+            is_live_recording=excluded.is_live_recording,
+            recorded_duration_secs=excluded.recorded_duration_secs,
+            server_last_modified=excluded.server_last_modified,
             updated_at=excluded.updated_at",
         params![
             task.task_id,
@@ -126,6 +183,18 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             task.checksum_status,
             task.post_process_result,
             task.media_selection_json,
+            task.last_attempt_at,
+            task.retry_count as i64,
+            if task.ignore_quota { 1i64 } else { 0i64 },
+            if task.force_sync_without_validator {
+                1i64
+            } else {
+                0i64
+            },
+            completion_action,
+            if task.is_live_recording { 1i64 } else { 0i64 },
+            task.recorded_duration_secs as i64,
+            task.server_last_modified,
             task.created_at,
             task.updated_at,
         ],
@@ -196,6 +265,21 @@ pub(crate) fn update_completion_in_conn(
     Ok(())
 }
 
+pub(crate) fn update_task_completion_action_in_conn(
+    conn: &Connection,
+    task_id: &str,
+    action: TaskCompletionAction,
+) -> Result<bool> {
+    let n = conn.execute(
+        "UPDATE tasks
+         SET completion_action = ?2,
+             updated_at = ?3
+         WHERE task_id = ?1",
+        params![task_id, task_completion_action_to_str(action), unix_now()],
+    )?;
+    Ok(n > 0)
+}
+
 pub(crate) fn list_tasks_from_conn(conn: &Connection) -> Result<Vec<StoredTask>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {SELECT_TASK_COLS} FROM tasks ORDER BY queue_order ASC, created_at ASC"
@@ -225,6 +309,11 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {
     let method: String = row
         .get::<_, Option<String>>(15)?
         .unwrap_or_else(default_http_method);
+    let completion_raw: Option<String> = row.get(28)?;
+    let completion_action = completion_raw
+        .as_deref()
+        .map(parse_task_completion_action)
+        .unwrap_or_default();
     Ok(StoredTask {
         task_id: row.get(0)?,
         url: row.get(1)?,
@@ -250,7 +339,15 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {
         checksum_status: row.get(21)?,
         post_process_result: row.get(22)?,
         media_selection_json: row.get(23)?,
-        created_at: row.get(24)?,
-        updated_at: row.get(25)?,
+        last_attempt_at: row.get(24)?,
+        retry_count: row.get::<_, i64>(25)?.max(0) as u32,
+        ignore_quota: row.get::<_, i64>(26)? != 0,
+        force_sync_without_validator: row.get::<_, i64>(27)? != 0,
+        completion_action,
+        is_live_recording: row.get::<_, i64>(29)? != 0,
+        recorded_duration_secs: row.get::<_, i64>(30)?.max(0) as u64,
+        server_last_modified: row.get(31)?,
+        created_at: row.get(32)?,
+        updated_at: row.get(33)?,
     })
 }

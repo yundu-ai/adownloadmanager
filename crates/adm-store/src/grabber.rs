@@ -1,4 +1,6 @@
-use adm_ipc::{GrabberProjectConfigDto, GrabberProjectStatusDto, GrabberResourceDto};
+use adm_ipc::{
+    GrabberProjectConfigDto, GrabberProjectStatusDto, GrabberResourceDto, GrabberTemplateDto,
+};
 use rusqlite::{params, Connection};
 
 use crate::{unix_now, Result};
@@ -11,6 +13,19 @@ pub(crate) fn init_grabber_table(conn: &Connection) -> Result<()> {
             state TEXT NOT NULL DEFAULT 'idle',
             pages_crawled INTEGER NOT NULL DEFAULT 0,
             resources_json TEXT NOT NULL DEFAULT '[]',
+            updated_at INTEGER NOT NULL
+        );",
+    )?;
+    Ok(())
+}
+
+pub(crate) fn init_grabber_templates_table(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS grabber_templates (
+            template_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            is_builtin INTEGER NOT NULL DEFAULT 0,
+            config_json TEXT NOT NULL,
             updated_at INTEGER NOT NULL
         );",
     )?;
@@ -83,6 +98,69 @@ pub(crate) fn delete_grabber_project_from_conn(
     let n = conn.execute(
         "DELETE FROM grabber_projects WHERE project_id = ?1",
         params![project_id],
+    )?;
+    Ok(n > 0)
+}
+
+pub(crate) fn list_grabber_templates_from_conn(
+    conn: &Connection,
+) -> Result<Vec<GrabberTemplateDto>> {
+    let mut stmt = conn.prepare(
+        "SELECT template_id, name, is_builtin, config_json, updated_at
+         FROM grabber_templates
+         ORDER BY is_builtin DESC, name ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(GrabberTemplateDto {
+            template_id: row.get(0)?,
+            name: row.get(1)?,
+            is_builtin: row.get::<_, i64>(2)? != 0,
+            config_json: row.get(3)?,
+            updated_at: row.get(4)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+pub(crate) fn upsert_grabber_template_in_conn(
+    conn: &Connection,
+    tpl: &GrabberTemplateDto,
+) -> Result<()> {
+    let updated = if tpl.updated_at > 0 {
+        tpl.updated_at
+    } else {
+        unix_now()
+    };
+    conn.execute(
+        "INSERT INTO grabber_templates (template_id, name, is_builtin, config_json, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(template_id) DO UPDATE SET
+            name = excluded.name,
+            is_builtin = excluded.is_builtin,
+            config_json = excluded.config_json,
+            updated_at = excluded.updated_at",
+        params![
+            tpl.template_id,
+            tpl.name,
+            if tpl.is_builtin { 1i64 } else { 0i64 },
+            tpl.config_json,
+            updated,
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn delete_grabber_template_from_conn(
+    conn: &Connection,
+    template_id: &str,
+) -> Result<bool> {
+    let n = conn.execute(
+        "DELETE FROM grabber_templates WHERE template_id = ?1",
+        params![template_id],
     )?;
     Ok(n > 0)
 }

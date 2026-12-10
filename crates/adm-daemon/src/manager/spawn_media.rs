@@ -268,6 +268,14 @@ impl DownloadManager {
                 media_selection_json: selection
                     .as_ref()
                     .and_then(|s| serde_json::to_string(s).ok()),
+                last_attempt_at: None,
+                retry_count: 0,
+                ignore_quota: false,
+                force_sync_without_validator: false,
+                completion_action: TaskCompletionAction::None,
+                is_live_recording: false,
+                recorded_duration_secs: 0,
+                server_last_modified: None,
                 created_at: now,
                 updated_at: now,
             };
@@ -291,6 +299,12 @@ impl DownloadManager {
                 speed_limit_bps,
                 completion_action: TaskCompletionAction::None,
                 created_at: now,
+                last_attempt_at: None,
+                retry_count: 0,
+                ignore_quota: false,
+                force_sync_without_validator: false,
+                is_live_recording: false,
+                recorded_duration_secs: 0,
                 referer: referer_val,
                 description: None,
                 expected_checksum,
@@ -298,6 +312,7 @@ impl DownloadManager {
                 checksum_status: None,
                 post_process_result: None,
                 awaiting_address_refresh: false,
+                headers: adm_ipc::filter_non_sensitive_headers(&headers),
                 segments: vec![],
             };
             tasks_guard.insert(
@@ -313,6 +328,7 @@ impl DownloadManager {
                     conflict_policy: None,
                     remux_backend: backend,
                     media_selection: selection.clone(),
+                    server_last_modified: None,
                     created_at: now,
                     launch_id,
                     control: control.clone(),

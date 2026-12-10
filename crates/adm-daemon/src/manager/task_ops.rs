@@ -1,4 +1,4 @@
-use adm_ipc::{ConflictPolicy, TaskCompletionAction};
+use adm_ipc::{filter_non_sensitive_headers, ConflictPolicy, TaskCompletionAction};
 use adm_store::{resolve_category_dir, unix_now, StoredTask};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -57,6 +57,9 @@ impl DownloadManager {
             entry.status.completion_action = action;
             entry.status.clone()
         };
+        if let Err(e) = self.store.update_task_completion_action(task_id, action) {
+            warn!(task_id, error = %e, "failed to persist task completion_action");
+        }
         self.broadcast_task_progress(&dto);
         true
     }
@@ -126,6 +129,7 @@ impl DownloadManager {
                     entry.headers.insert("Referer".into(), trimmed);
                 }
             }
+            entry.status.headers = filter_non_sensitive_headers(&entry.headers);
             if let Some(desc) = req.description {
                 let trimmed = desc.trim().to_string();
                 entry.status.description = (!trimmed.is_empty()).then_some(trimmed);
@@ -326,6 +330,14 @@ pub(crate) fn entry_to_stored_task(entry: &TaskEntry) -> StoredTask {
             .media_selection
             .as_ref()
             .and_then(|s| serde_json::to_string(s).ok()),
+        last_attempt_at: entry.status.last_attempt_at,
+        retry_count: entry.status.retry_count,
+        ignore_quota: entry.status.ignore_quota,
+        force_sync_without_validator: entry.status.force_sync_without_validator,
+        completion_action: entry.status.completion_action,
+        is_live_recording: entry.status.is_live_recording,
+        recorded_duration_secs: entry.status.recorded_duration_secs,
+        server_last_modified: entry.server_last_modified.clone(),
         created_at: entry.created_at,
         updated_at: unix_now(),
     }

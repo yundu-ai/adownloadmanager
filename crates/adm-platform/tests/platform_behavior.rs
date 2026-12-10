@@ -1,11 +1,24 @@
 use adm_platform::{
     autostart_file_path, build_linux_autostart_desktop, build_macos_launch_agent_plist,
     build_native_host_manifest_json, daemon_lock_path, data_dir, default_download_dir,
-    ipc_token_path, local_socket_endpoint, native_host_manifest_path, windows_native_host_reg_key,
-    BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction, PowerAction,
-    SingleInstanceLock, TargetOs,
+    gui_lock_path, init_data_dir_override, ipc_token_path, is_portable_mode, local_socket_endpoint,
+    locales_dir, native_host_manifest_path, os_default_data_dir, resolve_data_dir_with,
+    windows_native_host_reg_key, BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform,
+    PlatformAction, PowerAction, SingleInstanceLock, TargetOs, PORTABLE_DATA_SUBDIR,
+    PORTABLE_FLAG_FILE,
 };
+use std::ffi::OsStr;
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+static PATH_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+struct OverrideResetGuard;
+impl Drop for OverrideResetGuard {
+    fn drop(&mut self) {
+        init_data_dir_override(None);
+    }
+}
 
 #[test]
 fn single_instance_lock_blocks_second_acquirer_until_dropped() {
@@ -92,16 +105,100 @@ fn fake_os_platform_records_all_actions_without_side_effects() {
 
 #[test]
 fn cross_platform_paths_are_non_empty_and_consistent() {
+    let _guard = PATH_ENV_LOCK.lock().unwrap();
+    init_data_dir_override(None);
     assert!(!data_dir().as_os_str().is_empty());
     assert!(!default_download_dir().as_os_str().is_empty());
     assert!(ipc_token_path().starts_with(data_dir()));
     assert!(daemon_lock_path().starts_with(data_dir()));
+    assert!(gui_lock_path().starts_with(data_dir()));
+    assert!(locales_dir().starts_with(data_dir()));
     let endpoint = local_socket_endpoint();
     assert!(!endpoint.is_empty());
     #[cfg(windows)]
     assert!(endpoint.starts_with(r"\\.\pipe\"));
     #[cfg(unix)]
     assert!(endpoint.ends_with(".sock"));
+}
+
+#[test]
+fn portable_mode_resolution_honors_override_env_and_portable_flag_precedence() {
+    let tmp = std::env::temp_dir().join(format!(
+        "adm_portable_test_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let fake_exe = tmp.join("adm-daemon");
+    let explicit = tmp.join("cli_data");
+    let env_dir = tmp.join("env_data");
+
+    // 1. No override, no env, no portable.flag -> OS default (non-portable).
+    let (resolved, portable) = resolve_data_dir_with(None, None, Some(&fake_exe));
+    assert!(!portable);
+    assert_eq!(resolved, os_default_data_dir());
+
+    // 2. With portable.flag next to executable -> <exe_dir>/data (portable).
+    std::fs::write(tmp.join(PORTABLE_FLAG_FILE), b"").unwrap();
+    let (resolved, portable) = resolve_data_dir_with(None, None, Some(&fake_exe));
+    assert!(portable);
+    assert_eq!(resolved, tmp.join(PORTABLE_DATA_SUBDIR));
+
+    // 3. ADM_DATA_DIR env var takes precedence over portable.flag.
+    let (resolved, portable) = resolve_data_dir_with(None, Some(env_dir.as_os_str()), Some(&fake_exe));
+    assert!(portable);
+    assert_eq!(resolved, env_dir);
+
+    // 4. Explicit override (--data-dir) takes highest precedence over ADM_DATA_DIR and portable.flag.
+    let (resolved, portable) = resolve_data_dir_with(
+        Some(&explicit),
+        Some(env_dir.as_os_str()),
+        Some(&fake_exe),
+    );
+    assert!(portable);
+    assert_eq!(resolved, explicit);
+
+    // 5. Empty override/env strings are ignored cleanly.
+    let (resolved, portable) = resolve_data_dir_with(
+        Some(PathBuf::new().as_path()),
+        Some(OsStr::new("")),
+        Some(&fake_exe),
+    );
+    assert!(portable);
+    assert_eq!(resolved, tmp.join(PORTABLE_DATA_SUBDIR));
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn portable_override_routes_token_locks_locales_and_socket_under_data_dir() {
+    let _lock = PATH_ENV_LOCK.lock().unwrap();
+    let _reset = OverrideResetGuard;
+
+    let custom_dir = std::env::temp_dir().join(format!(
+        "adm_portable_override_{}",
+        std::process::id()
+    ));
+    init_data_dir_override(Some(custom_dir.clone()));
+
+    assert!(is_portable_mode());
+    assert_eq!(data_dir(), custom_dir);
+    assert_eq!(ipc_token_path(), custom_dir.join("ipc_token"));
+    assert_eq!(daemon_lock_path(), custom_dir.join("adm-daemon.lock"));
+    assert_eq!(gui_lock_path(), custom_dir.join("adm-gui.lock"));
+    assert_eq!(locales_dir(), custom_dir.join("locales"));
+
+    let endpoint = local_socket_endpoint();
+    #[cfg(unix)]
+    assert_eq!(
+        endpoint,
+        custom_dir.join("adm-ipc-v1.sock").display().to_string()
+    );
+    #[cfg(windows)]
+    assert!(endpoint.starts_with(r"\\.\pipe\adm-ipc-v1-"));
 }
 
 #[test]
