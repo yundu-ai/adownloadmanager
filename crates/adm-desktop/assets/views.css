@@ -1,0 +1,407 @@
+/* ADM Main Views, Sidebar Quota Footer, Task Table, Badges, Empty State & Overview Cards */
+
+/* Sidebar Bottom Footer: Quota Mini-Gauge + Settings + Connection */
+.adm-sidebar-footer {
+  flex-shrink: 0;
+  padding: 10px 8px;
+  border-top: var(--border-width) solid var(--sidebar-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adm-quota-card {
+  padding: 9px 10px;
+  border-radius: var(--radius);
+  border: var(--border-width) solid var(--border);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adm-quota-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.adm-quota-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  overflow: hidden;
+}
+
+.adm-quota-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-brand);
+  transition: width var(--transition-smooth);
+}
+
+.adm-quota-fill.is-warning {
+  background: var(--status-warning);
+}
+
+.adm-quota-fill.is-full {
+  background: var(--status-danger);
+}
+
+.adm-quota-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.adm-conn-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.adm-conn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--muted-foreground);
+}
+
+.adm-conn-dot.is-connected {
+  background: var(--status-success);
+}
+
+.adm-conn-dot.is-reconnecting {
+  background: var(--status-warning);
+}
+
+.adm-conn-dot.is-error {
+  background: var(--status-danger);
+}
+
+.adm-portable-tag {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-brand);
+}
+
+/* Main Content Pane */
+.adm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+}
+
+/* Task Table */
+.adm-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.adm-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.adm-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 36px;
+  padding: 0 12px;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  background: var(--sidebar);
+  border-bottom: var(--border-width) solid var(--border);
+  white-space: nowrap;
+}
+
+.adm-th-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.adm-th-btn:hover {
+  color: var(--foreground);
+}
+
+.adm-table tbody tr {
+  height: var(--row-height);
+  border-bottom: var(--border-width) solid var(--border);
+  transition: background var(--transition-fast);
+}
+
+.adm-table tbody tr:hover {
+  background: var(--accent);
+}
+
+.adm-table tbody tr.is-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent-brand);
+}
+
+.adm-table tbody td {
+  padding: 0 12px;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adm-file-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.adm-file-name {
+  font-weight: 500;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adm-file-host {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Status Badges */
+.adm-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.adm-status-badge.is-active,
+.adm-status-badge.is-completed {
+  background: var(--accent-soft);
+  color: var(--status-success);
+}
+
+.adm-status-badge.is-queued {
+  background: var(--info-soft);
+  color: var(--status-info);
+}
+
+.adm-status-badge.is-paused {
+  background: var(--warning-soft);
+  color: var(--status-warning);
+}
+
+.adm-status-badge.is-failed {
+  background: var(--danger-soft);
+  color: var(--status-danger);
+}
+
+/* Inline Progress Bar */
+.adm-progress-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-progress-track {
+  position: relative;
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--muted);
+  overflow: hidden;
+}
+
+.adm-progress-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-brand);
+  overflow: hidden;
+  transition: width var(--transition-fast);
+}
+
+.adm-progress-fill.is-paused {
+  background: var(--status-warning);
+}
+
+.adm-progress-fill.is-failed {
+  background: var(--status-danger);
+}
+
+.adm-progress-shimmer {
+  position: absolute;
+  inset: 0;
+  width: 50%;
+  background: linear-gradient(90deg, transparent, oklch(1 0 0 / 35%), transparent);
+}
+
+.adm-progress-pct {
+  width: 44px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+/* Empty State */
+.adm-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.adm-empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-xl);
+  background: var(--accent-soft);
+  color: var(--accent-brand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.adm-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.adm-empty-sub {
+  margin: 0;
+  max-width: 380px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+/* Secondary View Overview Cards (Scheduler / Grabber / Settings) */
+.adm-overview {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.adm-overview-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.adm-overview-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.adm-overview-desc {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.adm-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.adm-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  border: var(--border-width) solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adm-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adm-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adm-chip {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  border: var(--border-width) solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12px;
+}
+
+.adm-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-brand);
+  color: var(--accent-brand);
+  font-weight: 600;
+}
+
+.adm-footer-strip {
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0 14px;
+  border-top: var(--border-width) solid var(--border);
+  background: var(--sidebar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}

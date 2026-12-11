@@ -9,6 +9,7 @@ members = [
     "crates/adm-daemon",
     "crates/adm-native-host",
     "crates/adm-gui",
+    "crates/adm-desktop",
 ]
 exclude = ["apps/desktop/src-tauri"]
 

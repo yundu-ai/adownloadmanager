@@ -1,0 +1,267 @@
+mod reducer;
+pub mod tasks;
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;
+
+use adm_ipc::{
+    AppSettings, CategoryRule, DownloadOfferDto, GrabberProjectStatusDto, GrabberTemplateDto,
+    HealthDiagnosticsDto, QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType,
+    TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
+    DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
+};
+use std::collections::HashMap;
+
+use crate::i18n::Language;
+use crate::prefs::{DensityMode, DesktopUiPrefs, ThemeMode, VisualPreset};
+
+pub use tasks::{
+    is_completed_status, is_failed_status, is_paused_status, is_queued_status,
+    is_quota_paused_status, SidebarCounts, SortColumn, SortDirection,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ConnectionStatus {
+    #[default]
+    Connecting,
+    Connected,
+    Reconnecting,
+    Error(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionState {
+    pub status: ConnectionStatus,
+    pub daemon_version: String,
+    pub portable_mode: bool,
+    pub ws_url: String,
+}
+
+impl Default for ConnectionState {
+    fn default() -> Self {
+        Self {
+            status: ConnectionStatus::Connecting,
+            daemon_version: String::new(),
+            portable_mode: adm_platform::is_portable_mode(),
+            ws_url: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ActiveView {
+    #[default]
+    Tasks,
+    Scheduler,
+    Grabber,
+    Settings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SidebarFilter {
+    #[default]
+    All,
+    Active,
+    Queued,
+    Completed,
+    Paused,
+    Category(String),
+    Queue(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuotaStatusState {
+    pub enabled: bool,
+    pub used_bytes: u64,
+    pub limit_bytes: u64,
+    pub remaining_bytes: u64,
+    pub window_secs: u64,
+    pub reset_in_secs: u64,
+    pub quota_paused_task_ids: Vec<String>,
+}
+
+impl QuotaStatusState {
+    pub fn usage_ratio(&self) -> f64 {
+        if !self.enabled || self.limit_bytes == 0 {
+            return 0.0;
+        }
+        (self.used_bytes as f64 / self.limit_bytes as f64).clamp(0.0, 1.0)
+    }
+
+    pub fn has_paused_tasks(&self) -> bool {
+        !self.quota_paused_task_ids.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PowerCountdownState {
+    pub countdown_id: String,
+    pub source: String,
+    pub action: QueueCompletionAction,
+    pub remaining_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateUrlPending {
+    pub pending_id: String,
+    pub url: String,
+    pub existing_task_id: String,
+    pub existing_filename: String,
+    pub existing_status: String,
+    pub existing_output_path: String,
+    pub suggested_filename: String,
+    pub browser_download_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiState {
+    pub sidebar_collapsed: bool,
+    pub active_view: ActiveView,
+    pub theme: ThemeMode,
+    pub preset: VisualPreset,
+    pub density: DensityMode,
+    pub accent_color: String,
+    pub reduced_motion: bool,
+    pub language: Language,
+    pub focus_requested_seq: u64,
+    pub exit_requested: bool,
+    pub transient_notice: Option<String>,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            sidebar_collapsed: false,
+            active_view: ActiveView::Tasks,
+            theme: ThemeMode::System,
+            preset: VisualPreset::Modern,
+            density: DensityMode::Comfortable,
+            accent_color: String::new(),
+            reduced_motion: false,
+            language: Language::ZhCn,
+            focus_requested_seq: 0,
+            exit_requested: false,
+            transient_notice: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ApplyOutcome {
+    pub needs_task_list_refresh: bool,
+    pub focus_window: bool,
+    pub exit_app: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct DesktopState {
+    pub connection: ConnectionState,
+    pub tasks: HashMap<String, TaskStatusDto>,
+    pub task_order: Vec<String>,
+    pub selected_ids: Vec<String>,
+    pub active_inspector_id: Option<String>,
+    pub filter: SidebarFilter,
+    pub search_query: String,
+    pub sort_column: SortColumn,
+    pub sort_direction: SortDirection,
+    pub queues: Vec<QueueDto>,
+    pub quota: Option<QuotaStatusState>,
+    pub power_countdown: Option<PowerCountdownState>,
+    pub categories: Vec<CategoryRule>,
+    pub settings: AppSettings,
+    pub resolved_proxy: String,
+    pub diagnostics: Option<HealthDiagnosticsDto>,
+    pub grabber_projects: Vec<GrabberProjectStatusDto>,
+    pub grabber_templates: Vec<GrabberTemplateDto>,
+    pub pending_offers: Vec<DownloadOfferDto>,
+    pub pending_duplicates: Vec<DuplicateUrlPending>,
+    pub ui: UiState,
+    pub prefs: DesktopUiPrefs,
+}
+
+impl Default for DesktopState {
+    fn default() -> Self {
+        Self::from_prefs(DesktopUiPrefs::default(), adm_platform::is_portable_mode())
+    }
+}
+
+impl DesktopState {
+    pub fn from_prefs(prefs: DesktopUiPrefs, portable_mode: bool) -> Self {
+        let ui = UiState {
+            sidebar_collapsed: prefs.sidebar_collapsed,
+            active_view: ActiveView::Tasks,
+            theme: prefs.theme,
+            preset: prefs.preset,
+            density: prefs.density,
+            accent_color: prefs.accent_color.clone(),
+            reduced_motion: prefs.reduced_motion,
+            language: Language::from_code(&prefs.language),
+            focus_requested_seq: 0,
+            exit_requested: false,
+            transient_notice: None,
+        };
+        let mut settings = AppSettings::default();
+        settings.language = ui.language.code().to_string();
+
+        Self {
+            connection: ConnectionState {
+                portable_mode,
+                ..ConnectionState::default()
+            },
+            tasks: HashMap::new(),
+            task_order: Vec::new(),
+            selected_ids: Vec::new(),
+            active_inspector_id: None,
+            filter: SidebarFilter::All,
+            search_query: String::new(),
+            sort_column: SortColumn::AddedAt,
+            sort_direction: SortDirection::Desc,
+            queues: vec![default_main_queue()],
+            quota: None,
+            power_countdown: None,
+            categories: Vec::new(),
+            settings,
+            resolved_proxy: String::new(),
+            diagnostics: None,
+            grabber_projects: Vec::new(),
+            grabber_templates: Vec::new(),
+            pending_offers: Vec::new(),
+            pending_duplicates: Vec::new(),
+            ui,
+            prefs,
+        }
+    }
+
+    pub fn sync_prefs_from_ui(&mut self) -> DesktopUiPrefs {
+        self.prefs.theme = self.ui.theme;
+        self.prefs.preset = self.ui.preset;
+        self.prefs.density = self.ui.density;
+        self.prefs.accent_color = self.ui.accent_color.clone();
+        self.prefs.reduced_motion = self.ui.reduced_motion;
+        self.prefs.language = self.ui.language.code().to_string();
+        self.prefs.sidebar_collapsed = self.ui.sidebar_collapsed;
+        self.prefs.clone()
+    }
+
+    pub fn set_connection_status(&mut self, status: ConnectionStatus) {
+        self.connection.status = status;
+    }
+}
+
+fn default_main_queue() -> QueueDto {
+    QueueDto {
+        queue_id: MAIN_QUEUE_ID.into(),
+        name: "Main Queue".into(),
+        queue_type: QueueType::Download,
+        max_concurrent: DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+        running: true,
+        sync_interval_mins: DEFAULT_SYNC_INTERVAL_MINS,
+        retry_interval_secs: DEFAULT_RETRY_INTERVAL_SECS,
+        max_retries: DEFAULT_MAX_RETRIES,
+        schedule: QueueScheduleDto::default(),
+        completion_action: QueueCompletionAction::None,
+        completion_command: None,
+        force_shutdown: false,
+    }
+}
