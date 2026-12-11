@@ -340,9 +340,24 @@ impl TaskStore {
         quota::sum_quota_bytes_since_in_conn(&conn, min_bucket_minute)
     }
 
+    pub fn sum_quota_bytes_in_range(&self, min_bucket: i64, max_bucket: i64) -> Result<u64> {
+        let conn = self.conn.lock().unwrap();
+        quota::sum_quota_bytes_in_range_in_conn(&conn, min_bucket, max_bucket)
+    }
+
+    pub fn list_quota_buckets_in_range(&self, min_bucket: i64, max_bucket: i64) -> Result<Vec<(i64, u64)>> {
+        let conn = self.conn.lock().unwrap();
+        quota::list_quota_buckets_in_range_in_conn(&conn, min_bucket, max_bucket)
+    }
+
     pub fn prune_quota_before(&self, min_bucket_minute: i64) -> Result<usize> {
         let conn = self.conn.lock().unwrap();
         quota::prune_quota_before_in_conn(&conn, min_bucket_minute)
+    }
+
+    pub fn prune_quota_in_range(&self, low_inclusive: i64, high_exclusive: i64) -> Result<usize> {
+        let conn = self.conn.lock().unwrap();
+        quota::prune_quota_in_range_in_conn(&conn, low_inclusive, high_exclusive)
     }
 }
 

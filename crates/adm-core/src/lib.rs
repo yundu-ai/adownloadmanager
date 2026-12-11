@@ -72,7 +72,7 @@ pub use proxy::{
     resolve_proxy, select_proxy_candidates_for_url, select_proxy_for_url, split_proxy_url_auth,
     ConnectAuthBridge, ProtocolProxies, ProxyConfig, ProxyTarget, ResolvedProxy,
 };
-pub use rate_limiter::{TokenBucketLimiter, TwoTierLimiter};
+pub use rate_limiter::{BytesObserver, QuotaCancelHandle, TokenBucketLimiter, TwoTierLimiter};
 pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};
 pub use storage::{
     checkpoint_matches_probe, checkpoint_path_for, checkpoint_path_for_part,

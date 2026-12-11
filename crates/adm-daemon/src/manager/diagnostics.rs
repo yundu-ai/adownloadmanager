@@ -1,4 +1,6 @@
-use adm_ipc::{Envelope, HealthDiagnosticsDto, MessageBody, NativeHostStatusDto};
+use adm_ipc::{
+    AntivirusPresetDto, Envelope, HealthDiagnosticsDto, MessageBody, NativeHostStatusDto,
+};
 use adm_platform::{
     all_browsers, browser_slug, current_native_host_manifest_path, parse_browser_kind, BrowserKind,
 };
@@ -30,6 +32,18 @@ impl DownloadManager {
             })
             .collect();
 
+        let antivirus_presets = self
+            .platform
+            .detect_antivirus_presets()
+            .into_iter()
+            .map(|p| AntivirusPresetDto {
+                id: p.id,
+                name: p.name,
+                executable_path: p.executable_path.display().to_string(),
+                args_template: p.args_template,
+            })
+            .collect();
+
         HealthDiagnosticsDto {
             daemon_ok: true,
             daemon_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -45,6 +59,7 @@ impl DownloadManager {
             } else {
                 FFMPEG_MISSING_NOTE.to_string()
             },
+            antivirus_presets,
         }
     }
 

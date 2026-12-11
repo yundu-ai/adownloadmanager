@@ -112,6 +112,10 @@ impl DownloadManager {
                 post_body_b64,
                 expected_checksum,
                 proxy_override,
+                save_dir,
+                queue_id,
+                start_now,
+                completion_action,
             } => {
                 self.handle_download_file(DirectDownloadInput {
                     url,
@@ -124,6 +128,10 @@ impl DownloadManager {
                     post_body_b64,
                     expected_checksum,
                     proxy_override,
+                    save_dir,
+                    queue_id,
+                    start_now,
+                    completion_action,
                 })
                 .await
             }
@@ -169,6 +177,10 @@ impl DownloadManager {
                 remux_backend,
                 selection,
                 proxy_override,
+                save_dir,
+                queue_id,
+                start_now,
+                completion_action,
             } => {
                 self.handle_download_media(
                     manifest_url,
@@ -177,6 +189,10 @@ impl DownloadManager {
                     remux_backend,
                     selection,
                     proxy_override,
+                    save_dir,
+                    queue_id,
+                    start_now,
+                    completion_action,
                 )
                 .await
             }
@@ -316,6 +332,7 @@ impl DownloadManager {
                 speed_limit_bps,
                 expected_checksum,
                 force_sync_without_validator,
+                ignore_quota,
             } => match self
                 .update_task_properties(UpdateTaskPropertiesInput {
                     task_id,
@@ -328,6 +345,7 @@ impl DownloadManager {
                     speed_limit_bps,
                     expected_checksum,
                     force_sync_without_validator,
+                    ignore_quota,
                 })
                 .await
             {

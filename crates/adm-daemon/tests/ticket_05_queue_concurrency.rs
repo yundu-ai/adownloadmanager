@@ -75,6 +75,7 @@ async fn main_queue_enforces_max_concurrent_and_auto_promotes_queued_tasks() {
                 post_body_b64: None,
                 expected_checksum: None,
                 proxy_override: None,
+                save_dir: None, queue_id: None, start_now: None, completion_action: None,
             },
         )
         .await;
@@ -181,6 +182,7 @@ async fn pause_active_task_and_increase_limit_both_promote_queued_tasks() {
                 post_body_b64: None,
                 expected_checksum: None,
                 proxy_override: None,
+                save_dir: None, queue_id: None, start_now: None, completion_action: None,
             },
         )
         .await;
@@ -279,6 +281,7 @@ async fn stop_queue_pauses_active_tasks_and_blocks_promotion_until_start_queue()
                 post_body_b64: None,
                 expected_checksum: None,
                 proxy_override: None,
+                save_dir: None, queue_id: None, start_now: None, completion_action: None,
             },
         )
         .await;
@@ -406,6 +409,7 @@ async fn restart_recovery_preserves_queued_tasks_and_queue_config_in_sqlite() {
                         post_body_b64: None,
                         expected_checksum: None,
                         proxy_override: None,
+                        save_dir: None, queue_id: None, start_now: None, completion_action: None,
                     },
                 )
                 .await;

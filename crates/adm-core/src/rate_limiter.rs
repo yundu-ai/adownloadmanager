@@ -141,17 +141,40 @@ impl TokenBucketLimiter {
     }
 }
 
+/// Callback invoked synchronously for every downloaded chunk (e.g., Download Quota accounting).
+pub type BytesObserver = Arc<dyn Fn(u64) + Send + Sync>;
+
 /// Composes an optional shared global limiter and an optional per-task limiter.
 /// Acquires global first, then per-task so throughput obeys `min(global_share, task_cap)`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct TwoTierLimiter {
     global: Option<TokenBucketLimiter>,
     task: Option<TokenBucketLimiter>,
+    observer: Option<BytesObserver>,
+}
+
+impl fmt::Debug for TwoTierLimiter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TwoTierLimiter")
+            .field("global", &self.global)
+            .field("task", &self.task)
+            .field("has_observer", &self.observer.is_some())
+            .finish()
+    }
 }
 
 impl TwoTierLimiter {
     pub fn new(global: Option<TokenBucketLimiter>, task: Option<TokenBucketLimiter>) -> Self {
-        Self { global, task }
+        Self {
+            global,
+            task,
+            observer: None,
+        }
+    }
+
+    pub fn with_observer(mut self, observer: Option<BytesObserver>) -> Self {
+        self.observer = observer;
+        self
     }
 
     pub fn global(&self) -> Option<&TokenBucketLimiter> {
@@ -166,6 +189,9 @@ impl TwoTierLimiter {
         if bytes == 0 {
             return;
         }
+        if let Some(obs) = &self.observer {
+            obs(bytes as u64);
+        }
         if let Some(global) = &self.global {
             global.acquire(bytes).await;
         }
@@ -175,16 +201,34 @@ impl TwoTierLimiter {
     }
 }
 
+/// Cycle-free cancellation handle cloned from `DownloadControl` for use inside `BytesObserver`.
+#[derive(Clone)]
+pub struct QuotaCancelHandle {
+    cancelled: Arc<AtomicBool>,
+    quota_cancelled: Arc<AtomicBool>,
+    cancel_notify: Arc<Notify>,
+}
+
+impl QuotaCancelHandle {
+    pub fn cancel_for_quota(&self) {
+        self.quota_cancelled.store(true, Ordering::SeqCst);
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.cancel_notify.notify_waiters();
+    }
+}
+
 /// Per-task execution control holding cancellation state, live-recording stop-and-save state,
-/// plus two-tier rate limiters (optional shared global bucket + per-task bucket).
+/// plus two-tier rate limiters (optional shared global bucket + per-task bucket) and byte observer.
 #[derive(Clone)]
 pub struct DownloadControl {
     cancelled: Arc<AtomicBool>,
+    quota_cancelled: Arc<AtomicBool>,
     cancel_notify: Arc<Notify>,
     stop_and_save: Arc<AtomicBool>,
     stop_and_save_notify: Arc<Notify>,
     global_limiter: Option<TokenBucketLimiter>,
     task_limiter: TokenBucketLimiter,
+    bytes_observer: Option<BytesObserver>,
 }
 
 impl DownloadControl {
@@ -198,11 +242,26 @@ impl DownloadControl {
     ) -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
+            quota_cancelled: Arc::new(AtomicBool::new(false)),
             cancel_notify: Arc::new(Notify::new()),
             stop_and_save: Arc::new(AtomicBool::new(false)),
             stop_and_save_notify: Arc::new(Notify::new()),
             global_limiter,
             task_limiter: TokenBucketLimiter::new(task_speed_limit_bps),
+            bytes_observer: None,
+        }
+    }
+
+    pub fn with_bytes_observer(mut self, observer: BytesObserver) -> Self {
+        self.bytes_observer = Some(observer);
+        self
+    }
+
+    pub fn quota_cancel_handle(&self) -> QuotaCancelHandle {
+        QuotaCancelHandle {
+            cancelled: self.cancelled.clone(),
+            quota_cancelled: self.quota_cancelled.clone(),
+            cancel_notify: self.cancel_notify.clone(),
         }
     }
 
@@ -211,8 +270,19 @@ impl DownloadControl {
         self.cancel_notify.notify_waiters();
     }
 
+    /// Cancel due to sliding-window Download Quota exhaustion so workers record `"quota_paused"`.
+    pub fn cancel_for_quota(&self) {
+        self.quota_cancelled.store(true, Ordering::SeqCst);
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.cancel_notify.notify_waiters();
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub fn is_quota_cancelled(&self) -> bool {
+        self.quota_cancelled.load(Ordering::SeqCst)
     }
 
     /// Signal an active Live Recording to stop fetching new fragments and immediately remux & save.
@@ -243,9 +313,15 @@ impl DownloadControl {
 
     pub fn two_tier_limiter(&self) -> TwoTierLimiter {
         TwoTierLimiter::new(self.global_limiter.clone(), Some(self.task_limiter.clone()))
+            .with_observer(self.bytes_observer.clone())
     }
 
     pub async fn acquire_rate(&self, bytes: usize) {
+        if bytes > 0 {
+            if let Some(obs) = &self.bytes_observer {
+                obs(bytes as u64);
+            }
+        }
         if let Some(global) = &self.global_limiter {
             global.acquire(bytes).await;
         }

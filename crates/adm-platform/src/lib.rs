@@ -1,3 +1,4 @@
+pub mod antivirus;
 pub mod fake_os;
 pub mod instance_lock;
 mod notify;
@@ -8,6 +9,9 @@ pub mod setup;
 pub mod system;
 pub mod wake_timer;
 
+pub use antivirus::{
+    detect_antivirus_presets_in_dirs, detect_antivirus_presets_real, AntivirusPreset,
+};
 pub use fake_os::FakeOsPlatform;
 pub use instance_lock::{LockError, SingleInstanceLock};
 pub use os::{

@@ -155,7 +155,7 @@ impl DownloadManager {
             if req.auth.is_none() && !skip_site_login {
                 req.auth = mgr.resolve_site_auth(&req.url).await;
             }
-            let res = engine.download(req, control, Some(prog_tx)).await;
+            let res = engine.download(req, control.clone(), Some(prog_tx)).await;
             let (final_status, total, skipped, resolved_path, etag, last_mod) = match res {
                 Ok(summary) => {
                     let st = if summary.skipped {
@@ -175,7 +175,12 @@ impl DownloadManager {
                     )
                 }
                 Err(adm_core::AdmError::Cancelled) => {
-                    ("paused".to_string(), None, false, None, None, None)
+                    let st = if control.is_quota_cancelled() {
+                        "quota_paused".to_string()
+                    } else {
+                        "paused".to_string()
+                    };
+                    (st, None, false, None, None, None)
                 }
                 Err(adm_core::AdmError::FileConflict { target, .. }) => {
                     info!(task_id = %tid, target = %target.display(), "download awaiting conflict resolution");
@@ -196,6 +201,15 @@ impl DownloadManager {
                 if let Some(entry) = mgr.tasks.write().await.get_mut(&tid) {
                     if entry.launch_id == launch_id {
                         entry.launch_id = 0;
+                        if final_status == "quota_paused" {
+                            let live = entry.live_bytes.load(std::sync::atomic::Ordering::Relaxed);
+                            if live > entry.status.downloaded_bytes {
+                                entry.status.downloaded_bytes = match entry.status.total_bytes {
+                                    Some(tot) => live.min(tot),
+                                    None => live,
+                                };
+                            }
+                        }
                         entry.status.status = final_status.clone();
                         entry.status.active_workers = 0;
                         entry.status.speed_bps = 0;
@@ -244,6 +258,9 @@ impl DownloadManager {
             }
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
+                if st.status == "quota_paused" {
+                    mgr.broadcast_quota_status().await;
+                }
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;

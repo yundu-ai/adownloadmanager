@@ -64,6 +64,7 @@ async fn task_progress_events_include_per_connection_details_and_live_speed_cont
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -167,6 +168,7 @@ async fn task_completion_action_open_file_and_reveal_in_folder_invoke_os_platfor
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -202,6 +204,7 @@ async fn task_completion_action_open_file_and_reveal_in_folder_invoke_os_platfor
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;

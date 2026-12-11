@@ -24,6 +24,7 @@ pub struct UpdateTaskPropertiesInput {
     pub speed_limit_bps: Option<Option<u64>>,
     pub expected_checksum: Option<String>,
     pub force_sync_without_validator: Option<bool>,
+    pub ignore_quota: Option<bool>,
 }
 
 impl DownloadManager {
@@ -76,7 +77,7 @@ impl DownloadManager {
         req: UpdateTaskPropertiesInput,
     ) -> Result<(), String> {
         let temp_dir = self.temp_download_dir().await;
-        let (control_update, dto, stored) = {
+        let (control_update, dto, stored, should_resume_from_quota, should_enforce_quota) = {
             let mut guard = self.tasks.write().await;
             let entry = guard
                 .get_mut(&req.task_id)
@@ -154,6 +155,18 @@ impl DownloadManager {
             if let Some(force_sync) = req.force_sync_without_validator {
                 entry.status.force_sync_without_validator = force_sync;
             }
+            let mut should_resume_from_quota = false;
+            let mut should_enforce_quota = false;
+            if let Some(ignore) = req.ignore_quota {
+                let was_quota_paused = entry.status.status == "quota_paused";
+                entry.status.ignore_quota = ignore;
+                entry.quota_exempt.store(ignore, Ordering::Relaxed);
+                if ignore && was_quota_paused {
+                    should_resume_from_quota = true;
+                } else if !ignore && is_active_status(&entry.status.status) {
+                    should_enforce_quota = true;
+                }
+            }
             let mut control_update = None;
             if let Some(rate_opt) = req.speed_limit_bps {
                 let normalized = rate_opt.filter(|&r| r > 0);
@@ -168,6 +181,8 @@ impl DownloadManager {
                 control_update,
                 entry.status.clone(),
                 entry_to_stored_task(entry),
+                should_resume_from_quota,
+                should_enforce_quota,
             )
         };
 
@@ -178,6 +193,12 @@ impl DownloadManager {
             warn!(task_id = %req.task_id, error = %e, "failed to persist updated task properties");
         }
         self.broadcast_task_progress(&dto);
+        if should_resume_from_quota {
+            let _ = self.resume_task(&req.task_id).await;
+            self.broadcast_quota_status().await;
+        } else if should_enforce_quota {
+            self.enforce_quota_limit().await;
+        }
         Ok(())
     }
 

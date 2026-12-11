@@ -161,12 +161,16 @@ impl DownloadManager {
         entry.next_retry_at = None;
         entry.status.last_attempt_at = Some(unix_now());
         entry.abort_handles.clear();
+        entry
+            .live_bytes
+            .store(entry.status.downloaded_bytes, std::sync::atomic::Ordering::Relaxed);
 
         if entry.status.task_kind == "media" || is_media_manifest_url(&entry.status.url) {
             let cancel_flag = Arc::new(AtomicBool::new(false));
-            let control = DownloadControl::with_global_limiter(
-                Some(self.global_limiter.clone()),
+            let control = self.build_task_control(
                 entry.speed_limit_bps,
+                entry.quota_exempt.clone(),
+                entry.live_bytes.clone(),
             );
             entry.control = Some(control.clone());
             entry.media_cancel = Some(cancel_flag.clone());
@@ -192,9 +196,10 @@ impl DownloadManager {
                 launch_id,
             }
         } else {
-            let control = DownloadControl::with_global_limiter(
-                Some(self.global_limiter.clone()),
+            let control = self.build_task_control(
                 entry.speed_limit_bps,
+                entry.quota_exempt.clone(),
+                entry.live_bytes.clone(),
             );
             entry.media_cancel = None;
             entry.control = Some(control.clone());
@@ -224,6 +229,23 @@ impl DownloadManager {
                 launch_id,
             }
         }
+    }
+
+    /// Resolve a queue selector by exact `queue_id`, case-insensitive `queue_id`, or case-insensitive `name`.
+    pub(crate) async fn resolve_queue_id(&self, selector: &str) -> Option<String> {
+        let needle = selector.trim();
+        if needle.is_empty() {
+            return None;
+        }
+        let guard = self.queues.read().await;
+        if guard.contains_key(needle) {
+            return Some(needle.to_string());
+        }
+        guard
+            .values()
+            .find(|q| q.queue_id.eq_ignore_ascii_case(needle))
+            .or_else(|| guard.values().find(|q| q.name.eq_ignore_ascii_case(needle)))
+            .map(|q| q.queue_id.clone())
     }
 
     pub async fn list_queues_snapshot(&self) -> Vec<QueueDto> {
@@ -266,11 +288,13 @@ impl DownloadManager {
             }
             let slots = max_concurrent - active;
 
+            let quota_exhausted = self.is_quota_exhausted_sync();
             let mut candidates: Vec<(i64, i64, String)> = tasks_guard
                 .values()
                 .filter(|e| {
                     e.status.queue_id == queue_id
                         && e.status.status == "queued"
+                        && (!quota_exhausted || e.status.ignore_quota)
                         && e.next_retry_at.is_none_or(|retry_at| retry_at <= now)
                 })
                 .map(|e| (e.status.queue_order, e.created_at, e.status.task_id.clone()))
@@ -310,6 +334,8 @@ impl DownloadManager {
     }
 
     pub async fn stop_queue(&self, queue_id: &str) -> Option<Vec<QueueDto>> {
+        let resolved_id = self.resolve_queue_id(queue_id).await?;
+        let queue_id = resolved_id.as_str();
         let queue_name = {
             let mut queues_guard = self.queues.write().await;
             let queue = queues_guard.get_mut(queue_id)?;
@@ -337,6 +363,8 @@ impl DownloadManager {
     }
 
     pub async fn start_queue(&self, queue_id: &str) -> Option<Vec<QueueDto>> {
+        let resolved_id = self.resolve_queue_id(queue_id).await?;
+        let queue_id = resolved_id.as_str();
         let queue_type = {
             let mut queues_guard = self.queues.write().await;
             let queue = queues_guard.get_mut(queue_id)?;

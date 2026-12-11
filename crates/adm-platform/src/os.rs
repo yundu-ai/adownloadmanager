@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use thiserror::Error;
 
+pub use crate::antivirus::AntivirusPreset;
+use crate::antivirus::detect_antivirus_presets_real;
 use crate::wake_timer::{
     cancel_wake_timer_real, platform_wake_timer_capability_note, schedule_wake_timer_real,
     WakeTimerStatus,
@@ -120,6 +122,9 @@ pub trait OsPlatform: Send + Sync {
         platform_wake_timer_capability_note()
     }
     fn detect_ffmpeg(&self, override_path: Option<&Path>) -> Option<FfmpegInfo>;
+    fn detect_antivirus_presets(&self) -> Vec<AntivirusPreset> {
+        Vec::new()
+    }
     fn launch_gui(&self) -> Result<(), PlatformError> {
         Ok(())
     }
@@ -384,6 +389,10 @@ impl OsPlatform for RealOsPlatform {
             path: bin,
             version: first_line,
         })
+    }
+
+    fn detect_antivirus_presets(&self) -> Vec<AntivirusPreset> {
+        detect_antivirus_presets_real()
     }
 
     fn launch_gui(&self) -> Result<(), PlatformError> {

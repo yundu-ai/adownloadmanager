@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use crate::antivirus::AntivirusPreset;
 use crate::os::{BrowserKind, FfmpegInfo, OsPlatform, PlatformAction, PlatformError, PowerAction};
 use crate::wake_timer::WakeTimerStatus;
 
@@ -12,6 +13,7 @@ pub struct FakeOsPlatform {
     scheduled_wakes: Mutex<Vec<i64>>,
     wake_cancellations: Mutex<usize>,
     ffmpeg: Mutex<Option<FfmpegInfo>>,
+    antivirus_presets: Mutex<Vec<AntivirusPreset>>,
     autostart: Mutex<bool>,
     installed_hosts: Mutex<Vec<BrowserKind>>,
 }
@@ -39,6 +41,10 @@ impl FakeOsPlatform {
 
     pub fn set_ffmpeg(&self, info: Option<FfmpegInfo>) {
         *self.ffmpeg.lock().unwrap() = info;
+    }
+
+    pub fn set_antivirus_presets(&self, presets: Vec<AntivirusPreset>) {
+        *self.antivirus_presets.lock().unwrap() = presets;
     }
 }
 
@@ -176,6 +182,10 @@ impl OsPlatform for FakeOsPlatform {
 
     fn detect_ffmpeg(&self, _override_path: Option<&Path>) -> Option<FfmpegInfo> {
         self.ffmpeg.lock().unwrap().clone()
+    }
+
+    fn detect_antivirus_presets(&self) -> Vec<AntivirusPreset> {
+        self.antivirus_presets.lock().unwrap().clone()
     }
 
     fn launch_gui(&self) -> Result<(), PlatformError> {

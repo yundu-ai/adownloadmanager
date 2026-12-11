@@ -162,6 +162,10 @@ impl AddDialogsState {
                                 post_body_b64: None,
                                 expected_checksum: expected,
                                 proxy_override: None,
+                                save_dir: None,
+                                queue_id: None,
+                                start_now: None,
+                                completion_action: None,
                             });
                             self.new_url.clear();
                             self.new_filename.clear();
@@ -374,6 +378,10 @@ impl AddDialogsState {
                                 remux_backend: self.new_media_backend,
                                 selection,
                                 proxy_override: None,
+                                save_dir: None,
+                                queue_id: None,
+                                start_now: None,
+                                completion_action: None,
                             });
                             self.new_media_url.clear();
                             self.new_media_filename.clear();

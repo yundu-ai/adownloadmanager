@@ -1,6 +1,6 @@
 use adm_ipc::{
     normalize_url_for_dedup, ConflictPolicy, DuplicateUrlAction, DuplicateUrlPolicy, Envelope,
-    MessageBody, OfferAction,
+    MessageBody, OfferAction, TaskCompletionAction,
 };
 use adm_store::unix_now;
 use std::collections::HashMap;
@@ -36,6 +36,10 @@ pub struct DirectDownloadInput {
     pub post_body_b64: Option<String>,
     pub expected_checksum: Option<String>,
     pub proxy_override: Option<String>,
+    pub save_dir: Option<String>,
+    pub queue_id: Option<String>,
+    pub start_now: Option<bool>,
+    pub completion_action: Option<TaskCompletionAction>,
 }
 
 struct ExistingTaskMatch {
@@ -64,9 +68,16 @@ impl DownloadManager {
             method: input.method,
             post_body_b64: input.post_body_b64,
             category_override: None,
-            save_dir_override: None,
-            queue_id: None,
-            start_paused: false,
+            save_dir_override: input
+                .save_dir
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from),
+            queue_id: input
+                .queue_id
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            start_paused: !input.start_now.unwrap_or(true),
             known_total_bytes: None,
             expected_checksum: input
                 .expected_checksum
@@ -77,6 +88,8 @@ impl DownloadManager {
                 .proxy_override
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
+            completion_action: input.completion_action,
+            prefetch_handoff: None,
         };
 
         match self.check_duplicate_and_handle(params, false, None).await {

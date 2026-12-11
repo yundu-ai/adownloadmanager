@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 pub use dto::{
     default_max_retries, default_queue_id, default_retry_interval_secs, default_sync_interval_mins,
-    filter_non_sensitive_headers, is_sensitive_header_name, BatchDownloadItem, CategoryRule,
-    DownloadOfferDto, DuplicateUrlAction, HealthDiagnosticsDto, MediaProbeResultDto,
+    filter_non_sensitive_headers, is_sensitive_header_name, AntivirusPresetDto, BatchDownloadItem,
+    CategoryRule, DownloadOfferDto, DuplicateUrlAction, HealthDiagnosticsDto, MediaProbeResultDto,
     MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction, QueueCompletionAction,
     QueueDto, QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
     TaskCompletionAction, TaskStatusDto, ZipEntryInfoDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,

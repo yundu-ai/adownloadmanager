@@ -19,6 +19,14 @@ pub struct NativeHostStatusDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AntivirusPresetDto {
+    pub id: String,
+    pub name: String,
+    pub executable_path: String,
+    pub args_template: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HealthDiagnosticsDto {
     pub daemon_ok: bool,
     pub daemon_version: String,
@@ -30,6 +38,8 @@ pub struct HealthDiagnosticsDto {
     pub ffmpeg_path: Option<String>,
     pub ffmpeg_version: Option<String>,
     pub ffmpeg_capability_note: String,
+    #[serde(default)]
+    pub antivirus_presets: Vec<AntivirusPresetDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

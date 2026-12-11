@@ -88,6 +88,7 @@ fn dl_file(url: String, filename: Option<&str>, conflict_policy: Option<Conflict
         url, filename: filename.map(str::to_string), headers: HashMap::new(),
         max_connections: Some(2), speed_limit_bps: None, conflict_policy,
         method: None, post_body_b64: None, expected_checksum: None, proxy_override: None,
+        save_dir: None, queue_id: None, start_now: None, completion_action: None,
     }
 }
 
@@ -360,6 +361,7 @@ async fn clear_completed_batch_relocate_properties_headers_and_clipboard_import(
             ]),
             max_connections: Some(2), speed_limit_bps: None, conflict_policy: None,
             method: None, post_body_b64: None, expected_checksum: None, proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     ).await.body else { panic!() };
     assert_eq!(wait_status(&mut ws, &tid_done).await.0, "completed");
@@ -383,6 +385,7 @@ async fn clear_completed_batch_relocate_properties_headers_and_clipboard_import(
         ])),
         speed_limit_bps: None, expected_checksum: None,
         force_sync_without_validator: None,
+        ignore_quota: None,
     }).await;
     assert!(matches!(upd.body, MessageBody::Ack { ok: true, .. }));
     let moved_prop_file = prop_dir.join("done.zip");

@@ -108,6 +108,7 @@ async fn start_live_media(
             remux_backend: RemuxBackendPreference::Native,
             selection: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;

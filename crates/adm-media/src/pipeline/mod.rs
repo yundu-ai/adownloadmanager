@@ -335,12 +335,16 @@ impl MediaDownloader {
         )
         .await?;
 
-        let limiter = TwoTierLimiter::new(
-            opts.global_limiter
-                .clone()
-                .or_else(|| self.global_limiter.clone()),
-            opts.task_limiter.clone(),
-        );
+        let limiter = if let Some(ctrl) = pctrl.control.as_ref() {
+            ctrl.two_tier_limiter()
+        } else {
+            TwoTierLimiter::new(
+                opts.global_limiter
+                    .clone()
+                    .or_else(|| self.global_limiter.clone()),
+                opts.task_limiter.clone(),
+            )
+        };
 
         let trimmed = manifest_text.trim_start();
         if trimmed.starts_with("#EXTM3U") {

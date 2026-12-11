@@ -1,8 +1,7 @@
-use adm_core::probe_request;
+use adm_core::{is_ftp_url, probe_request, ProbeInfo};
 use adm_ipc::{
     ConflictPolicy, DownloadOfferDto, Envelope, MessageBody, OfferAction, MAIN_QUEUE_ID,
 };
-use adm_store::unix_now;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Method;
 use std::collections::HashMap;
@@ -10,6 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 use uuid::Uuid;
 
+use super::offer_finalize::{OfferPrefetchResolution, StartNowPrefetchCtx};
+use super::prefetch::{PrefetchHandle, PrefetchHandoff};
 use super::spawn::FileDownloadParams;
 use super::{infer_name_from_url, is_media_manifest_url, DownloadManager};
 
@@ -18,6 +19,7 @@ pub struct PendingOffer {
     pub headers: HashMap<String, String>,
     pub post_body_b64: Option<String>,
     pub proxy_override: Option<String>,
+    pub(crate) prefetch: Option<PrefetchHandle>,
 }
 
 pub struct OfferInput {
@@ -134,6 +136,8 @@ impl DownloadManager {
             expected_checksum: None,
             description: None,
             proxy_override: proxy_override.clone(),
+            completion_action: None,
+            prefetch_handoff: None,
         };
         let dup_params = match self
             .check_duplicate_and_handle(dup_params, true, input.browser_download_id)
@@ -161,8 +165,17 @@ impl DownloadManager {
         let mut probed_supports_range: Option<bool> = None;
         let mut probed_filename: Option<String> = None;
         let mut probed_mime = input.mime.clone();
+        let mut probed_info: Option<ProbeInfo> = None;
+        let mut probed_stream: Option<reqwest::Response> = None;
+        let mut offer_client: Option<reqwest::Client> = None;
+        let mut offer_auth = None;
+        let mut offer_headers_map: Option<HeaderMap> = None;
 
-        if normalized_method == "GET" && !is_media_manifest_url(&target_url) {
+        let eligible_http_get = normalized_method == "GET"
+            && !is_media_manifest_url(&target_url)
+            && !is_ftp_url(&target_url);
+
+        if eligible_http_get {
             let client = match proxy_override.as_deref().and_then(|ov| {
                 super::routing::build_client_with_proxy_override(
                     ov,
@@ -191,12 +204,17 @@ impl DownloadManager {
                 }
                 probed_supports_range = Some(outcome.info.supports_range);
                 if !outcome.info.suggested_filename.is_empty() {
-                    probed_filename = Some(outcome.info.suggested_filename);
+                    probed_filename = Some(outcome.info.suggested_filename.clone());
                 }
                 if probed_mime.is_none() {
-                    probed_mime = outcome.info.content_type;
+                    probed_mime = outcome.info.content_type.clone();
                 }
+                probed_info = Some(outcome.info);
+                probed_stream = outcome.single_stream_response;
             }
+            offer_client = Some(client);
+            offer_auth = auth;
+            offer_headers_map = Some(header_map);
         }
 
         let raw_filename = input
@@ -216,6 +234,27 @@ impl DownloadManager {
             .await;
 
         let offer_id = Uuid::new_v4().to_string();
+        let prefetch = self
+            .maybe_spawn_offer_prefetch(
+                eligible_http_get && settings.offer_prefetch_enabled,
+                offer_id.clone(),
+                offer_client,
+                target_url.clone(),
+                offer_headers_map.unwrap_or_else(|| to_header_map(&input.headers)),
+                offer_auth,
+                probed_info,
+                probed_stream,
+                settings.offer_prefetch_max_mb,
+            )
+            .await;
+        let (prefetched_bytes, prefetch_status) = match prefetch.as_ref() {
+            Some(h) => {
+                let (b, st) = h.live_snapshot();
+                (b, Some(st))
+            }
+            None => (0, None),
+        };
+        let now_secs = self.clock.read().unwrap().unix_secs();
         let dto = DownloadOfferDto {
             offer_id: offer_id.clone(),
             browser_download_id: input.browser_download_id,
@@ -230,7 +269,9 @@ impl DownloadManager {
             conflict_policy: settings.conflict_policy,
             referer: input.referer,
             method: normalized_method,
-            created_at: unix_now(),
+            created_at: now_secs,
+            prefetched_bytes,
+            prefetch_status,
         };
 
         self.pending_offers.write().await.insert(
@@ -240,6 +281,7 @@ impl DownloadManager {
                 headers: input.headers,
                 post_body_b64: input.post_body_b64,
                 proxy_override,
+                prefetch,
             },
         );
 
@@ -262,8 +304,20 @@ impl DownloadManager {
     }
 
     pub async fn list_pending_offers(&self) -> Vec<DownloadOfferDto> {
+        self.expire_stale_offers().await;
         let guard = self.pending_offers.read().await;
-        let mut out: Vec<DownloadOfferDto> = guard.values().map(|p| p.dto.clone()).collect();
+        let mut out: Vec<DownloadOfferDto> = guard
+            .values()
+            .map(|p| {
+                let mut dto = p.dto.clone();
+                if let Some(handle) = &p.prefetch {
+                    let (bytes, status) = handle.live_snapshot();
+                    dto.prefetched_bytes = bytes;
+                    dto.prefetch_status = Some(status);
+                }
+                dto
+            })
+            .collect();
         out.sort_by_key(|o| o.created_at);
         out
     }
@@ -276,6 +330,9 @@ impl DownloadManager {
         let browser_download_id = pending.dto.browser_download_id;
         match req.action {
             OfferAction::Reject => {
+                if let Some(handle) = pending.prefetch {
+                    handle.abort_and_cleanup().await;
+                }
                 let _ = self.events_tx.send(Envelope::request(
                     self.next_seq(),
                     MessageBody::DownloadOfferResolved {
@@ -318,6 +375,62 @@ impl DownloadManager {
                     .filter(|s| !s.is_empty())
                     .or(Some(pending.dto.queue_id));
                 let conflict_policy = req.conflict_policy.or(Some(pending.dto.conflict_policy));
+                let expected_checksum = req
+                    .expected_checksum
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+
+                let mut prefetch_handoff: Option<PrefetchHandoff> = None;
+                let mut known_total_bytes = pending.dto.file_size;
+
+                if req.action == OfferAction::DownloadLater {
+                    if let Some(handle) = pending.prefetch {
+                        handle.abort_and_cleanup().await;
+                    }
+                } else if let Some(handle) = pending.prefetch {
+                    match self
+                        .resolve_offer_prefetch_on_start(
+                            handle,
+                            StartNowPrefetchCtx {
+                                url: pending.dto.url.clone(),
+                                filename: filename.clone(),
+                                headers: pending.headers.clone(),
+                                method: pending.dto.method.clone(),
+                                post_body_b64: pending.post_body_b64.clone(),
+                                proxy_override: pending.proxy_override.clone(),
+                                category_override: category_override.clone(),
+                                save_dir_override: save_dir_override.clone(),
+                                queue_id: queue_id.clone(),
+                                conflict_policy,
+                                expected_checksum: expected_checksum.clone(),
+                            },
+                        )
+                        .await
+                    {
+                        OfferPrefetchResolution::FinalizedTask(task_id) => {
+                            let _ = self.events_tx.send(Envelope::request(
+                                self.next_seq(),
+                                MessageBody::DownloadOfferResolved {
+                                    offer_id: req.offer_id,
+                                    browser_download_id,
+                                    accepted: true,
+                                    action: req.action,
+                                    task_id: Some(task_id),
+                                    reason: None,
+                                },
+                            ));
+                            return true;
+                        }
+                        OfferPrefetchResolution::Handoff {
+                            handoff,
+                            total_size,
+                        } => {
+                            known_total_bytes = Some(total_size);
+                            prefetch_handoff = Some(handoff);
+                        }
+                        OfferPrefetchResolution::None => {}
+                    }
+                }
 
                 let task_id = self
                     .spawn_file_download_params(FileDownloadParams {
@@ -334,13 +447,12 @@ impl DownloadManager {
                         save_dir_override,
                         queue_id,
                         start_paused: req.action == OfferAction::DownloadLater,
-                        known_total_bytes: pending.dto.file_size,
-                        expected_checksum: req
-                            .expected_checksum
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty()),
+                        known_total_bytes,
+                        expected_checksum,
                         description: None,
                         proxy_override: pending.proxy_override,
+                        completion_action: None,
+                        prefetch_handoff,
                     })
                     .await;
 

@@ -2,6 +2,7 @@
 
 mod queue_mocks;
 mod throttled;
+mod ticket_08_mocks;
 mod zip_fixture;
 pub use queue_mocks::{
     batch_enqueue_ws, batch_item, configure_queue_ws, create_queue_ws,
@@ -9,6 +10,11 @@ pub use queue_mocks::{
     RetryMockState, SyncRoute,
 };
 pub use throttled::{make_payload, ThrottledServer};
+pub use ticket_08_mocks::{
+    count_prefetch_tmp_files, get_settings_ws, offer_get_ws, respond_offer_ws,
+    spawn_inspectable_range_server, submit_file_ws, update_settings_ws, wait_for_offer_prefetch,
+    wait_for_status, InspectableServerState, RecordedRequest,
+};
 pub use zip_fixture::build_test_zip;
 
 use adm_daemon::{run_ws_server_on_listener, DownloadManager};

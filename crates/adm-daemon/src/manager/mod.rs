@@ -8,10 +8,13 @@ mod duplicates;
 pub mod grabber;
 mod lifecycle;
 mod media_worker;
+mod offer_finalize;
 mod offers;
 pub mod post_process;
 mod power;
+mod prefetch;
 mod queue;
+pub mod quota;
 mod refresh;
 mod relocate;
 pub mod retry;
@@ -64,6 +67,8 @@ pub struct TaskEntry {
     pub next_retry_at: Option<tokio::time::Instant>,
     pub created_at: i64,
     pub launch_id: u64,
+    pub quota_exempt: Arc<AtomicBool>,
+    pub live_bytes: Arc<AtomicU64>,
     pub control: Option<DownloadControl>,
     pub media_cancel: Option<Arc<AtomicBool>>,
     pub abort_handles: Vec<tokio::task::AbortHandle>,
@@ -92,6 +97,8 @@ pub struct DownloadManager {
     pub(crate) pending_power_actions: Arc<std::sync::Mutex<HashMap<String, power::PendingPowerAction>>>,
     pub(crate) power_countdown_secs: Arc<AtomicU64>,
     pub(crate) live_overrides: Arc<std::sync::Mutex<media_worker::LiveRecordingOverrides>>,
+    pub(crate) quota: quota::QuotaState,
+    pub(crate) prefetch_overrides: Arc<std::sync::Mutex<prefetch::PrefetchOverrides>>,
     pub(crate) shutdown_notify: Arc<tokio::sync::Notify>,
     gui_clients: Arc<AtomicUsize>,
     ws_listening: Arc<AtomicBool>,
@@ -106,13 +113,7 @@ impl DownloadManager {
         ws_port: u16,
         store: TaskStore,
     ) -> adm_core::Result<Self> {
-        Self::with_platform(
-            download_dir,
-            auth_token,
-            ws_port,
-            store,
-            Arc::new(RealOsPlatform),
-        )
+        Self::with_platform(download_dir, auth_token, ws_port, store, Arc::new(RealOsPlatform))
     }
 
     pub fn with_platform(
@@ -149,29 +150,20 @@ impl DownloadManager {
             global_limiter.clone(),
         ));
         let (events_tx, _) = broadcast::channel(256);
-
         let _ = store.recover_interrupted_tasks();
         let mut initial_queues = HashMap::new();
-        if let Ok(q_rows) = store.list_queues() {
-            for q in q_rows {
-                initial_queues.insert(
-                    q.queue_id.clone(),
-                    QueueDto {
-                        queue_id: q.queue_id,
-                        name: q.name,
-                        queue_type: q.queue_type,
-                        max_concurrent: q.max_concurrent.max(1),
-                        running: q.running,
-                        sync_interval_mins: q.sync_interval_mins,
-                        retry_interval_secs: q.retry_interval_secs,
-                        max_retries: q.max_retries,
-                        schedule: q.schedule,
-                        completion_action: q.completion_action,
-                        completion_command: q.completion_command,
-                        force_shutdown: q.force_shutdown,
-                    },
-                );
-            }
+        for q in store.list_queues().unwrap_or_default() {
+            initial_queues.insert(
+                q.queue_id.clone(),
+                QueueDto {
+                    queue_id: q.queue_id, name: q.name, queue_type: q.queue_type,
+                    max_concurrent: q.max_concurrent.max(1), running: q.running,
+                    sync_interval_mins: q.sync_interval_mins,
+                    retry_interval_secs: q.retry_interval_secs, max_retries: q.max_retries,
+                    schedule: q.schedule, completion_action: q.completion_action,
+                    completion_command: q.completion_command, force_shutdown: q.force_shutdown,
+                },
+            );
         }
         initial_queues
             .entry(MAIN_QUEUE_ID.to_string())
@@ -256,6 +248,8 @@ impl DownloadManager {
                         next_retry_at: None,
                         created_at: r.created_at,
                         launch_id: 0,
+                        quota_exempt: Arc::new(AtomicBool::new(r.ignore_quota)),
+                        live_bytes: Arc::new(AtomicU64::new(r.downloaded_bytes)),
                         control: None,
                         media_cancel: None,
                         abort_handles: vec![],
@@ -281,6 +275,7 @@ impl DownloadManager {
             }
         }
 
+        let initial_quota = quota::QuotaState::new(settings.download_quota.clone());
         Ok(Self {
             engine: Arc::new(RwLock::new(engine)),
             media: Arc::new(RwLock::new(media)),
@@ -304,6 +299,10 @@ impl DownloadManager {
             power_countdown_secs: Arc::new(AtomicU64::new(30)),
             live_overrides: Arc::new(std::sync::Mutex::new(
                 media_worker::LiveRecordingOverrides::default(),
+            )),
+            quota: initial_quota,
+            prefetch_overrides: Arc::new(std::sync::Mutex::new(
+                prefetch::PrefetchOverrides::default(),
             )),
             shutdown_notify: Arc::new(tokio::sync::Notify::new()),
             gui_clients: Arc::new(AtomicUsize::new(0)),
@@ -418,6 +417,8 @@ impl DownloadManager {
             (next.global_speed_limit_kbps > 0).then_some(next.global_speed_limit_kbps * 1024);
         self.global_limiter.set_rate(limit).await;
         self.global_limiter.set_enabled(next.speed_limiter_enabled);
+        self.quota.update_config(next.download_quota);
+        self.tick_quota_window().await;
         Ok(resolved)
     }
 

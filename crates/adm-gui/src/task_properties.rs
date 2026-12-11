@@ -310,6 +310,7 @@ impl TaskPropertiesDialogState {
                                 speed_limit_bps: Some(speed_limit),
                                 expected_checksum: Some(self.expected_checksum.trim().to_string()),
                                 force_sync_without_validator: None,
+                                ignore_quota: None,
                             });
                             self.open = false;
                         }

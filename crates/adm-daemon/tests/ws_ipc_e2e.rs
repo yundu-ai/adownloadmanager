@@ -264,6 +264,7 @@ async fn end_to_end_download_settings_and_lifecycle_over_websocket_ipc() {
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;

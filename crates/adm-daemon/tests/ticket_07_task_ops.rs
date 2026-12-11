@@ -62,6 +62,7 @@ async fn open_file_and_reveal_in_folder_invoke_os_platform_contract() {
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -130,6 +131,7 @@ async fn update_task_properties_and_redownload_task_over_websocket() {
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -159,6 +161,7 @@ async fn update_task_properties_and_redownload_task_over_websocket() {
             speed_limit_bps: Some(Some(128 * 1024)),
             expected_checksum: None,
             force_sync_without_validator: None,
+            ignore_quota: None,
         },
     )
     .await;
@@ -252,6 +255,7 @@ async fn move_task_across_category_and_queue_and_delete_with_local_file() {
                 post_body_b64: None,
                 expected_checksum: None,
                 proxy_override: None,
+                save_dir: None, queue_id: None, start_now: None, completion_action: None,
             },
         )
         .await;

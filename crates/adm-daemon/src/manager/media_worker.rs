@@ -214,7 +214,12 @@ impl DownloadManager {
                     )
                 }
                 Err(_) if cancel_flag.load(Ordering::SeqCst) || control.is_cancelled() => {
-                    ("paused".to_string(), None, None, None)
+                    let st = if control.is_quota_cancelled() {
+                        "quota_paused".to_string()
+                    } else {
+                        "paused".to_string()
+                    };
+                    (st, None, None, None)
                 }
                 Err(e) => {
                     let retryable = is_retryable_media_error(&e);
@@ -274,6 +279,9 @@ impl DownloadManager {
             }
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
+                if st.status == "quota_paused" {
+                    mgr.broadcast_quota_status().await;
+                }
             }
             if let Some(qid) = pump_queue_id {
                 mgr.pump_queue(&qid).await;

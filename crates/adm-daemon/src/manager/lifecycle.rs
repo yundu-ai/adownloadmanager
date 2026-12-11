@@ -51,6 +51,7 @@ impl DownloadManager {
             };
             let was_active = is_active_status(&entry.status.status);
             let was_queued = entry.status.status == "queued";
+            let was_quota_paused = entry.status.status == "quota_paused";
             let was_live = entry.status.is_live_recording;
             let mut stopped = false;
             if let Some(ctrl) = entry.control.take() {
@@ -65,7 +66,7 @@ impl DownloadManager {
                 h.abort();
                 stopped = true;
             }
-            if stopped || was_active || was_queued {
+            if stopped || was_active || was_queued || was_quota_paused {
                 entry.launch_id = 0;
                 entry.next_retry_at = None;
                 entry.status.status = "paused".into();
@@ -122,6 +123,29 @@ impl DownloadManager {
                 || entry_ref.status.status.starts_with("completed")
                 || entry_ref.status.status == "skipped"
             {
+                return false;
+            }
+
+            if !entry_ref.status.ignore_quota && self.is_quota_exhausted_sync() {
+                if entry_ref.status.status == "quota_paused" {
+                    return false;
+                }
+                let entry = tasks_guard.get_mut(task_id).unwrap();
+                entry.status.status = "quota_paused".into();
+                entry.status.speed_bps = 0;
+                entry.status.active_workers = 0;
+                let _ = self.store.update_progress(
+                    task_id,
+                    entry.status.downloaded_bytes,
+                    entry.status.total_bytes,
+                    entry.status.total_splits,
+                    "quota_paused",
+                );
+                let dto = entry.status.clone();
+                drop(tasks_guard);
+                drop(queues_guard);
+                self.broadcast_task_progress(&dto);
+                self.broadcast_quota_status().await;
                 return false;
             }
 

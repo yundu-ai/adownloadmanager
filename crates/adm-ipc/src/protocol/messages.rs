@@ -75,6 +75,10 @@ pub enum MessageBody {
         #[serde(default)] post_body_b64: Option<String>,
         #[serde(default)] expected_checksum: Option<String>,
         #[serde(default)] proxy_override: Option<String>,
+        #[serde(default)] save_dir: Option<String>,
+        #[serde(default)] queue_id: Option<String>,
+        #[serde(default)] start_now: Option<bool>,
+        #[serde(default)] completion_action: Option<TaskCompletionAction>,
     },
     /// Preview directory entries of a remote ZIP archive via tail HTTP Range without downloading payloads.
     PreviewRemoteZip {
@@ -196,6 +200,10 @@ pub enum MessageBody {
         #[serde(default)] remux_backend: RemuxBackendPreference,
         #[serde(default)] selection: Option<MediaSelectionDto>,
         #[serde(default)] proxy_override: Option<String>,
+        #[serde(default)] save_dir: Option<String>,
+        #[serde(default)] queue_id: Option<String>,
+        #[serde(default)] start_now: Option<bool>,
+        #[serde(default)] completion_action: Option<TaskCompletionAction>,
     },
     /// Stop an active Live Recording task and immediately remux all recorded fragments to disk.
     StopLiveRecording { task_id: String },
@@ -281,6 +289,7 @@ pub enum MessageBody {
         #[serde(default)] speed_limit_bps: Option<Option<u64>>,
         #[serde(default)] expected_checksum: Option<String>,
         #[serde(default)] force_sync_without_validator: Option<bool>,
+        #[serde(default)] ignore_quota: Option<bool>,
     },
     /// Relocate one or more tasks (completed files or unfinished artifacts) to `target_dir`.
     BatchChangeSaveDir {
@@ -331,6 +340,18 @@ pub enum MessageBody {
     DeleteCategory { id: String },
     /// Dynamically toggle and/or adjust the shared global Speed Limiter at runtime.
     SetGlobalSpeedLimiter { enabled: bool, limit_kbps: u64 },
+    /// Query current sliding-window Download Quota usage and quota-paused task IDs.
+    GetQuotaStatus,
+    /// Snapshot or broadcast of global sliding-window Download Quota usage.
+    QuotaStatus {
+        enabled: bool,
+        used_bytes: u64,
+        limit_bytes: u64,
+        remaining_bytes: u64,
+        window_secs: u64,
+        reset_in_secs: u64,
+        #[serde(default)] quota_paused_task_ids: Vec<String>,
+    },
     /// Dynamically set or clear a per-task speed limit override (in bytes/sec; `None` = unlimited).
     SetTaskSpeedLimit {
         task_id: String,

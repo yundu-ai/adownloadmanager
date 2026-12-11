@@ -304,6 +304,7 @@ async fn ws_timestamp_settings_wire_set_file_mtime_and_ignore_mtime_on_resume() 
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;

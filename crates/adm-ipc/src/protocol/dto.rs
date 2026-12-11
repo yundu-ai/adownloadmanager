@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use crate::settings::ConflictPolicy;
 
 pub use super::media::{
-    BatchDownloadItem, HealthDiagnosticsDto, MediaProbeResultDto, MediaSelectionDto,
-    MediaVariantDto, NativeHostStatusDto, RemuxBackendPreference, SiteRule,
+    AntivirusPresetDto, BatchDownloadItem, HealthDiagnosticsDto, MediaProbeResultDto,
+    MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, RemuxBackendPreference, SiteRule,
 };
 
 pub const MAIN_QUEUE_ID: &str = "main";
@@ -89,6 +89,10 @@ pub struct DownloadOfferDto {
     #[serde(default)]
     pub method: String,
     pub created_at: i64,
+    #[serde(default)]
+    pub prefetched_bytes: u64,
+    #[serde(default)]
+    pub prefetch_status: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

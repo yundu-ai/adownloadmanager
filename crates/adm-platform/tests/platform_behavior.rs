@@ -1,13 +1,13 @@
 use adm_platform::{
     autostart_file_path, build_linux_autostart_desktop, build_macos_launch_agent_plist,
     build_native_host_manifest_json, daemon_lock_path, data_dir, days_from_civil,
-    default_download_dir, gui_lock_path, init_data_dir_override, ipc_token_path, is_portable_mode,
-    local_socket_endpoint, locales_dir, native_host_manifest_path, os_default_data_dir,
-    platform_wake_timer_capability_note, resolve_data_dir_with, unix_secs_to_win32_filetime,
-    utc_wall_clock_from_unix_secs, windows_native_host_reg_key, windows_shutdown_args,
-    BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction, PowerAction,
-    RealOsPlatform, SingleInstanceLock, TargetOs, WakeTimerStatus, PORTABLE_DATA_SUBDIR,
-    PORTABLE_FLAG_FILE,
+    default_download_dir, detect_antivirus_presets_in_dirs, gui_lock_path, init_data_dir_override,
+    ipc_token_path, is_portable_mode, local_socket_endpoint, locales_dir,
+    native_host_manifest_path, os_default_data_dir, platform_wake_timer_capability_note,
+    resolve_data_dir_with, unix_secs_to_win32_filetime, utc_wall_clock_from_unix_secs,
+    windows_native_host_reg_key, windows_shutdown_args, AntivirusPreset, BrowserKind,
+    FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction, PowerAction, RealOsPlatform,
+    SingleInstanceLock, TargetOs, WakeTimerStatus, PORTABLE_DATA_SUBDIR, PORTABLE_FLAG_FILE,
 };
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -385,4 +385,56 @@ fn utc_wall_clock_computes_accurate_civil_dates_and_weekdays() {
     assert_eq!((leap.year, leap.month, leap.day), (2024, 2, 29));
     assert_eq!(leap.weekday, 3);
     assert_eq!((leap.hour, leap.minute), (0, 5));
+}
+
+#[test]
+fn antivirus_presets_detection_covers_windows_unix_and_fake_platform() {
+    let tmp = std::env::temp_dir().join(format!(
+        "adm_av_presets_test_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let win_pf = tmp.join("ProgramFiles");
+    let defender = win_pf.join("Windows Defender").join("MpCmdRun.exe");
+    let avast = win_pf.join("Avast Software").join("Avast").join("ashCmd.exe");
+    let avg = win_pf.join("AVG").join("Antivirus").join("ashCmd.exe");
+    for p in [&defender, &avast, &avg] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"").unwrap();
+    }
+    let win_presets = detect_antivirus_presets_in_dirs(TargetOs::Windows, &[win_pf]);
+    assert_eq!(win_presets.len(), 3);
+    assert_eq!(win_presets[0].id, "windows_defender");
+    assert_eq!(win_presets[0].executable_path, defender);
+    assert!(win_presets[0].args_template.contains("[File]"));
+    assert_eq!(win_presets[1].id, "avast");
+    assert_eq!(win_presets[2].id, "avg");
+
+    let unix_bin = tmp.join("bin");
+    std::fs::create_dir_all(&unix_bin).unwrap();
+    let clam = unix_bin.join("clamscan");
+    let clamd = unix_bin.join("clamdscan");
+    std::fs::write(&clam, b"").unwrap();
+    std::fs::write(&clamd, b"").unwrap();
+    let unix_presets = detect_antivirus_presets_in_dirs(TargetOs::MacOs, &[unix_bin]);
+    assert_eq!(unix_presets.len(), 2);
+    assert_eq!(unix_presets[0].id, "clamdscan");
+    assert_eq!(unix_presets[1].id, "clamscan");
+    assert!(unix_presets[1].args_template.contains("[File]"));
+
+    let fake = FakeOsPlatform::new();
+    assert!(fake.detect_antivirus_presets().is_empty());
+    let custom = vec![AntivirusPreset {
+        id: "mock_av".into(),
+        name: "Mock Scanner".into(),
+        executable_path: PathBuf::from("/usr/local/bin/mock-av"),
+        args_template: "--scan \"[File]\"".into(),
+    }];
+    fake.set_antivirus_presets(custom.clone());
+    assert_eq!(fake.detect_antivirus_presets(), custom);
+
+    let _ = std::fs::remove_dir_all(&tmp);
 }

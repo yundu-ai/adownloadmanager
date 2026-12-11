@@ -8,8 +8,9 @@ use super::task_ops::entry_to_stored_task;
 use super::DownloadManager;
 
 /// Split a command template into `(program, args)` respecting single/double quotes and backslash escapes,
-/// then expand `{file}`, `{dir}`, and `{category}` *after* tokenization so filenames containing spaces or
-/// shell metacharacters (`;`, `&`, `$()`, backticks) are never interpreted by a shell.
+/// then expand `{file}`, `{dir}`, `{category}`, and case-insensitive IDM `[File]` *after* tokenization
+/// so filenames containing spaces or shell metacharacters (`;`, `&`, `$()`, backticks) are never
+/// interpreted by a shell.
 pub fn expand_post_process_command(
     template: &str,
     file: &Path,
@@ -23,14 +24,34 @@ pub fn expand_post_process_command(
     let file_str = file.display().to_string();
     let dir_str = dir.display().to_string();
     let expand = |tok: String| -> String {
-        tok.replace("{file}", &file_str)
+        let with_braces = tok
+            .replace("{file}", &file_str)
             .replace("{dir}", &dir_str)
-            .replace("{category}", category)
+            .replace("{category}", category);
+        replace_ascii_case_insensitive(&with_braces, "[file]", &file_str)
     };
     let mut iter = raw_tokens.into_iter().map(expand);
     let program = iter.next().unwrap();
     let args: Vec<String> = iter.collect();
     Ok((program, args))
+}
+
+fn replace_ascii_case_insensitive(input: &str, needle: &str, replacement: &str) -> String {
+    let lower_in = input.to_ascii_lowercase();
+    let lower_needle = needle.to_ascii_lowercase();
+    if !lower_in.contains(&lower_needle) {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut pos = 0;
+    while let Some(idx) = lower_in[pos..].find(&lower_needle) {
+        let abs = pos + idx;
+        out.push_str(&input[pos..abs]);
+        out.push_str(replacement);
+        pos = abs + needle.len();
+    }
+    out.push_str(&input[pos..]);
+    out
 }
 
 pub fn expand_queue_completion_command(
@@ -363,5 +384,32 @@ mod tests {
         .unwrap();
         assert_eq!(prog, "/usr/bin/notify");
         assert_eq!(args, vec!["--id", "q_night", "--name", "Night;rm -rf /"]);
+    }
+
+    #[test]
+    fn expands_idm_file_placeholder_case_insensitively_without_shell_injection() {
+        let file = Path::new("/tmp/downloads/中文 & $(whoami);echo.exe");
+        let dir = Path::new("/tmp/downloads");
+        let (prog, args) = expand_post_process_command(
+            r#""C:\Program Files\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "[File]" --alt=[file] --upper=[FILE] --cat={category}"#,
+            file,
+            dir,
+            "Programs",
+        )
+        .unwrap();
+        assert_eq!(prog, r"C:\Program Files\Windows Defender\MpCmdRun.exe");
+        assert_eq!(
+            args,
+            vec![
+                "-Scan",
+                "-ScanType",
+                "3",
+                "-File",
+                "/tmp/downloads/中文 & $(whoami);echo.exe",
+                "--alt=/tmp/downloads/中文 & $(whoami);echo.exe",
+                "--upper=/tmp/downloads/中文 & $(whoami);echo.exe",
+                "--cat=Programs",
+            ]
+        );
     }
 }

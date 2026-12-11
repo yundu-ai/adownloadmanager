@@ -30,6 +30,7 @@ impl DownloadManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn handle_download_media(
         &self,
         manifest_url: String,
@@ -38,6 +39,10 @@ impl DownloadManager {
         remux_backend: RemuxBackendPreference,
         selection: Option<adm_ipc::MediaSelectionDto>,
         proxy_override: Option<String>,
+        save_dir: Option<String>,
+        queue_id: Option<String>,
+        start_now: Option<bool>,
+        completion_action: Option<adm_ipc::TaskCompletionAction>,
     ) -> MessageBody {
         let raw_name = filename.unwrap_or_default();
         let backend = to_remux_backend(remux_backend);
@@ -49,14 +54,20 @@ impl DownloadManager {
                 backend,
                 speed_limit_bps: None,
                 category_override: None,
-                save_dir_override: None,
-                queue_id: None,
-                start_paused: false,
+                save_dir_override: save_dir
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .map(std::path::PathBuf::from),
+                queue_id: queue_id
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
+                start_paused: !start_now.unwrap_or(true),
                 expected_checksum: None,
                 selection,
                 proxy_override: proxy_override
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty()),
+                completion_action,
             })
             .await;
         MessageBody::DownloadDecision {
@@ -333,6 +344,7 @@ impl DownloadManager {
                     .send(Envelope::request(self.next_seq(), event.clone()));
                 event
             }
+            MessageBody::GetQuotaStatus => self.quota_status_message().await,
             MessageBody::FocusGui => {
                 let _ = self
                     .events_tx

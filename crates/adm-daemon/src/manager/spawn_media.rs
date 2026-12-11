@@ -1,13 +1,12 @@
-use adm_core::DownloadControl;
 use adm_ipc::{
     MediaProbeResultDto, MediaSelectionDto, MediaVariantDto, TaskCompletionAction, TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
-use adm_store::{resolve_category_dir, unix_now, StoredTask};
+use adm_store::{unix_now, StoredTask};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -28,6 +27,7 @@ pub struct MediaDownloadParams {
     pub expected_checksum: Option<String>,
     pub selection: Option<MediaSelectionDto>,
     pub proxy_override: Option<String>,
+    pub completion_action: Option<TaskCompletionAction>,
 }
 
 impl DownloadManager {
@@ -148,6 +148,7 @@ impl DownloadManager {
             expected_checksum: None,
             selection: None,
             proxy_override: None,
+            completion_action: None,
         })
         .await
     }
@@ -166,6 +167,7 @@ impl DownloadManager {
             expected_checksum,
             selection,
             proxy_override,
+            completion_action,
         } = params;
 
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
@@ -174,44 +176,32 @@ impl DownloadManager {
                 .resolve_media_filename(&manifest_url, &filename, &headers)
                 .await,
         );
-        let (category, dir) = match (category_override, save_dir_override) {
-            (Some(cat), Some(dir)) => {
-                let _ = std::fs::create_dir_all(&dir);
-                (cat, dir)
-            }
-            (None, Some(dir)) => {
-                let (cat, _) = self
-                    .resolve_category_and_dir(&manifest_url, &filename, "media")
-                    .await;
-                let _ = std::fs::create_dir_all(&dir);
-                (cat, dir)
-            }
-            (Some(cat), None) => {
-                let base_dir = PathBuf::from(self.settings().await.download_dir);
-                let categories = self.list_categories();
-                let rule = categories
-                    .iter()
-                    .find(|c| c.name.eq_ignore_ascii_case(&cat) || c.id.eq_ignore_ascii_case(&cat));
-                let dir = resolve_category_dir(&base_dir, rule, &cat);
-                let _ = std::fs::create_dir_all(&dir);
-                (rule.map(|r| r.name.clone()).unwrap_or(cat), dir)
-            }
-            (None, None) => {
-                self.resolve_category_and_dir(&manifest_url, &filename, "media")
-                    .await
-            }
-        };
+        let (category, dir) = self
+            .resolve_category_and_dir_with_overrides(
+                &manifest_url,
+                &filename,
+                "media",
+                category_override,
+                save_dir_override,
+            )
+            .await;
         let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);
-        let requested_queue = queue_id
-            .filter(|q| !q.trim().is_empty())
-            .unwrap_or_else(|| MAIN_QUEUE_ID.to_string());
+        let resolved_queue = match queue_id.as_deref() {
+            Some(sel) => self
+                .resolve_queue_id(sel)
+                .await
+                .unwrap_or_else(|| MAIN_QUEUE_ID.to_string()),
+            None => MAIN_QUEUE_ID.to_string(),
+        };
+        let completion_action = completion_action.unwrap_or_default();
         let now = unix_now();
+        let quota_exhausted = self.is_quota_exhausted_sync();
 
-        let (launch_media, dto) = {
+        let (launch_media, dto, was_quota_paused) = {
             let queues_guard = self.queues.read().await;
-            let queue_id = if queues_guard.contains_key(&requested_queue) {
-                requested_queue
+            let queue_id = if queues_guard.contains_key(&resolved_queue) {
+                resolved_queue
             } else {
                 MAIN_QUEUE_ID.to_string()
             };
@@ -222,9 +212,13 @@ impl DownloadManager {
                 .map(|q| (q.running, q.max_concurrent.max(1)))
                 .unwrap_or((true, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT));
             let active = active_count_in_queue(&tasks_guard, &queue_id);
-            let start_now = !start_paused && q_running && active < q_limit;
+            let would_start = !start_paused && q_running && active < q_limit;
+            let quota_blocked = would_start && quota_exhausted;
+            let start_now = would_start && !quota_blocked;
             let stored_status = if start_paused {
                 "paused"
+            } else if quota_blocked {
+                "quota_paused"
             } else if start_now {
                 "downloading"
             } else {
@@ -232,6 +226,8 @@ impl DownloadManager {
             };
             let dto_status = if start_paused {
                 "paused"
+            } else if quota_blocked {
+                "quota_paused"
             } else if start_now {
                 "fetching manifest"
             } else {
@@ -239,11 +235,10 @@ impl DownloadManager {
             };
             let launch_id = if start_now { self.next_seq() } else { 0 };
             let cancel_flag = start_now.then(|| Arc::new(AtomicBool::new(false)));
+            let quota_exempt = Arc::new(AtomicBool::new(false));
+            let live_bytes = Arc::new(AtomicU64::new(0));
             let control = start_now.then(|| {
-                DownloadControl::with_global_limiter(
-                    Some(self.global_limiter.clone()),
-                    speed_limit_bps,
-                )
+                self.build_task_control(speed_limit_bps, quota_exempt.clone(), live_bytes.clone())
             });
 
             let referer_val = headers
@@ -281,7 +276,7 @@ impl DownloadManager {
                 retry_count: 0,
                 ignore_quota: false,
                 force_sync_without_validator: false,
-                completion_action: TaskCompletionAction::None,
+                completion_action,
                 is_live_recording: false,
                 recorded_duration_secs: 0,
                 server_last_modified: None,
@@ -307,7 +302,7 @@ impl DownloadManager {
                 total_splits: 0,
                 status: dto_status.into(),
                 speed_limit_bps,
-                completion_action: TaskCompletionAction::None,
+                completion_action,
                 created_at: now,
                 last_attempt_at: start_now.then_some(now),
                 retry_count: 0,
@@ -345,13 +340,15 @@ impl DownloadManager {
                     next_retry_at: None,
                     created_at: now,
                     launch_id,
+                    quota_exempt,
+                    live_bytes,
                     control: control.clone(),
                     media_cancel: cancel_flag.clone(),
                     abort_handles: vec![],
                 },
             );
             let launch = cancel_flag.zip(control).map(|(f, c)| (f, c, launch_id));
-            (launch, dto)
+            (launch, dto, quota_blocked)
         };
 
         if let Some((cancel_flag, control, launch_id)) = launch_media {
@@ -369,6 +366,9 @@ impl DownloadManager {
             );
         } else {
             self.broadcast_task_progress(&dto);
+            if was_quota_paused {
+                self.broadcast_quota_status().await;
+            }
         }
         task_id
     }

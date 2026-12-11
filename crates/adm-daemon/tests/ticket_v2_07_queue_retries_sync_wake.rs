@@ -285,6 +285,7 @@ async fn sync_queue_accepts_completed_detects_updates_and_handles_missing_valida
             speed_limit_bps: None,
             expected_checksum: None,
             force_sync_without_validator: Some(true),
+            ignore_quota: None,
         },
     )
     .await;

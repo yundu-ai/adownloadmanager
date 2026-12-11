@@ -250,6 +250,8 @@ impl DownloadManager {
                     expected_checksum: None,
                     description: Some(format!("Grabber: {}", config.name)),
                     proxy_override: None,
+                    completion_action: None,
+                    prefetch_handoff: None,
                 })
                 .await;
             task_ids.push(tid);

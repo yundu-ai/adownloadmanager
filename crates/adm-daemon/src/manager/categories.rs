@@ -109,6 +109,38 @@ impl DownloadManager {
         (cat_name, dir)
     }
 
+    pub(crate) async fn resolve_category_and_dir_with_overrides(
+        &self,
+        url: &str,
+        filename: &str,
+        task_kind: &str,
+        category_override: Option<String>,
+        save_dir_override: Option<PathBuf>,
+    ) -> (String, PathBuf) {
+        match (category_override, save_dir_override) {
+            (Some(cat), Some(dir)) => {
+                let _ = std::fs::create_dir_all(&dir);
+                (cat, dir)
+            }
+            (None, Some(dir)) => {
+                let (cat, _) = self.resolve_category_and_dir(url, filename, task_kind).await;
+                let _ = std::fs::create_dir_all(&dir);
+                (cat, dir)
+            }
+            (Some(cat), None) => {
+                let base_dir = PathBuf::from(self.settings().await.download_dir);
+                let categories = self.list_categories();
+                let rule = categories
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&cat) || c.id.eq_ignore_ascii_case(&cat));
+                let dir = resolve_category_dir(&base_dir, rule, &cat);
+                let _ = std::fs::create_dir_all(&dir);
+                (rule.map(|r| r.name.clone()).unwrap_or(cat), dir)
+            }
+            (None, None) => self.resolve_category_and_dir(url, filename, task_kind).await,
+        }
+    }
+
     /// When `settings.remember_last_category_dir` is enabled and the user confirmed a Download Offer
     /// with an explicit `save_dir` differing from the matched category's current default directory,
     /// persist that new directory back onto the `CategoryRule` and broadcast `CategoryList`.

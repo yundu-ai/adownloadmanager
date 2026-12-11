@@ -326,8 +326,10 @@ impl DownloadManager {
         }
     }
 
-    /// Evaluate retry timers, scheduled start/stop windows (including `one_time_date`), and Sync Queues.
+    /// Evaluate quota rollover, offer expiry, retry timers, scheduled start/stop windows, and Sync Queues.
     pub async fn tick_queue_schedules(&self) {
+        self.tick_quota_window().await;
+        self.expire_stale_offers().await;
         self.tick_retry_timers().await;
 
         let now = self.clock.read().unwrap().now();

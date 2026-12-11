@@ -78,6 +78,7 @@ async fn concurrent_downloads_share_single_global_bandwidth_cap() {
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -95,6 +96,7 @@ async fn concurrent_downloads_share_single_global_bandwidth_cap() {
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -177,6 +179,7 @@ async fn per_task_speed_limit_caps_individual_task_below_global_cap() {
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -195,6 +198,7 @@ async fn per_task_speed_limit_caps_individual_task_below_global_cap() {
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -297,6 +301,7 @@ async fn dynamic_toggle_off_and_on_takes_effect_immediately_on_active_download()
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -356,6 +361,7 @@ async fn dynamic_toggle_off_and_on_takes_effect_immediately_on_active_download()
             post_body_b64: None,
             expected_checksum: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;
@@ -447,6 +453,7 @@ async fn media_dash_download_respects_shared_global_speed_limiter() {
             remux_backend: RemuxBackendPreference::Native,
             selection: None,
             proxy_override: None,
+            save_dir: None, queue_id: None, start_now: None, completion_action: None,
         },
     )
     .await;

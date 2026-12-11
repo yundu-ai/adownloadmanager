@@ -3,7 +3,7 @@ use adm_daemon::{
 };
 use adm_ipc::{
     load_or_create_token, read_frame_async, write_frame_async, Envelope, MessageBody,
-    RemuxBackendPreference, DEFAULT_WS_PORT,
+    RemuxBackendPreference, TaskCompletionAction, DEFAULT_WS_PORT,
 };
 use adm_platform::{daemon_lock_path, default_download_dir, exe_name, SingleInstanceLock};
 use adm_store::TaskStore;
@@ -43,6 +43,16 @@ impl From<BackendArg> for RemuxBackendPreference {
 }
 
 #[derive(Subcommand)]
+enum QueueCommands {
+    /// List all configured download queues and their running status.
+    List,
+    /// Start a queue by queue ID or queue name.
+    Start { queue: String },
+    /// Stop a queue by queue ID or queue name.
+    Stop { queue: String },
+}
+
+#[derive(Subcommand)]
 enum Commands {
     /// Run single-instance background daemon serving WebSocket (127.0.0.1) + cross-platform Local Socket.
     Serve {
@@ -61,6 +71,16 @@ enum Commands {
         #[arg(long)]
         limit_kbps: Option<u64>,
         #[arg(long)]
+        dir: Option<PathBuf>,
+        #[arg(long)]
+        queue: Option<String>,
+        #[arg(long)]
+        queued_only: bool,
+        #[arg(long = "header")]
+        headers: Vec<String>,
+        #[arg(long)]
+        exit_on_complete: bool,
+        #[arg(long)]
         detach: bool,
     },
     /// Submit an HLS (.m3u8) or DASH (.mpd) download to `adm-daemon` (auto-launching it if needed).
@@ -71,7 +91,22 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
         backend: BackendArg,
         #[arg(long)]
+        dir: Option<PathBuf>,
+        #[arg(long)]
+        queue: Option<String>,
+        #[arg(long)]
+        queued_only: bool,
+        #[arg(long = "header")]
+        headers: Vec<String>,
+        #[arg(long)]
+        exit_on_complete: bool,
+        #[arg(long)]
         detach: bool,
+    },
+    /// Inspect or control Download Queues (`list`, `start <queue>`, `stop <queue>`).
+    Queue {
+        #[command(subcommand)]
+        action: QueueCommands,
     },
     /// Query current Download Tasks from `adm-daemon` over local IPC.
     List,
@@ -105,6 +140,7 @@ enum Commands {
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "info".into()),
@@ -168,13 +204,20 @@ async fn main() {
             filename,
             connections,
             limit_kbps,
+            dir,
+            queue,
+            queued_only,
+            headers,
+            exit_on_complete,
             detach,
         } => {
+            let parsed_headers =
+                parse_cli_headers(&headers).unwrap_or_else(|e| exit_err("invalid --header", e));
             submit_and_optionally_wait(
                 MessageBody::DownloadFile {
                     url,
                     filename,
-                    headers: HashMap::new(),
+                    headers: parsed_headers,
                     max_connections: Some(connections),
                     speed_limit_bps: limit_kbps.map(|k| k * 1024),
                     conflict_policy: None,
@@ -182,8 +225,13 @@ async fn main() {
                     post_body_b64: None,
                     expected_checksum: None,
                     proxy_override: None,
+                    save_dir: dir.map(|p| p.display().to_string()),
+                    queue_id: queue,
+                    start_now: queued_only.then_some(false),
+                    completion_action: exit_on_complete.then_some(TaskCompletionAction::ExitApp),
                 },
                 detach,
+                queued_only,
             )
             .await;
         }
@@ -191,20 +239,40 @@ async fn main() {
             manifest_url,
             filename,
             backend,
+            dir,
+            queue,
+            queued_only,
+            headers,
+            exit_on_complete,
             detach,
         } => {
+            let parsed_headers =
+                parse_cli_headers(&headers).unwrap_or_else(|e| exit_err("invalid --header", e));
             submit_and_optionally_wait(
                 MessageBody::DownloadMedia {
                     manifest_url,
                     filename,
-                    headers: HashMap::new(),
+                    headers: parsed_headers,
                     remux_backend: backend.into(),
                     selection: None,
                     proxy_override: None,
+                    save_dir: dir.map(|p| p.display().to_string()),
+                    queue_id: queue,
+                    start_now: queued_only.then_some(false),
+                    completion_action: exit_on_complete.then_some(TaskCompletionAction::ExitApp),
                 },
                 detach,
+                queued_only,
             )
             .await;
+        }
+        Commands::Queue { action } => {
+            let msg = match action {
+                QueueCommands::List => MessageBody::ListQueues,
+                QueueCommands::Start { queue } => MessageBody::StartQueue { queue_id: queue },
+                QueueCommands::Stop { queue } => MessageBody::StopQueue { queue_id: queue },
+            };
+            send_single_local_ipc(msg).await;
         }
         Commands::List => {
             let mut stream = connect_or_launch_local_ipc()
@@ -273,13 +341,34 @@ async fn send_single_local_ipc(body: MessageBody) {
     write_frame_async(&mut stream, &Envelope::request(1, body))
         .await
         .unwrap_or_else(|e| exit_err("IPC send failed", e));
-    let reply: Envelope = read_frame_async(&mut stream)
-        .await
-        .unwrap_or_else(|e| exit_err("IPC read failed", e));
-    println!("{}", serde_json::to_string_pretty(&reply.body).unwrap());
+    loop {
+        let reply: Envelope = read_frame_async(&mut stream)
+            .await
+            .unwrap_or_else(|e| exit_err("IPC read failed", e));
+        if reply.reply_to == Some(1) {
+            println!("{}", serde_json::to_string_pretty(&reply.body).unwrap());
+            return;
+        }
+    }
 }
 
-async fn submit_and_optionally_wait(body: MessageBody, detach: bool) {
+fn parse_cli_headers(raw_headers: &[String]) -> Result<HashMap<String, String>, String> {
+    let mut map = HashMap::new();
+    for raw in raw_headers {
+        let Some((k, v)) = raw.split_once(':') else {
+            return Err(format!("expected \"Key: Value\" format, got '{raw}'"));
+        };
+        let key = k.trim();
+        let val = v.trim();
+        if key.is_empty() {
+            return Err(format!("header name cannot be empty in '{raw}'"));
+        }
+        map.insert(key.to_string(), val.to_string());
+    }
+    Ok(map)
+}
+
+async fn submit_and_optionally_wait(body: MessageBody, detach: bool, queued_only: bool) {
     let mut stream = connect_or_launch_local_ipc()
         .await
         .unwrap_or_else(|e| exit_err("local IPC connect failed", e));
@@ -303,8 +392,9 @@ async fn submit_and_optionally_wait(body: MessageBody, detach: bool) {
         }
     };
 
-    if detach {
-        println!("{{\"task_id\":\"{task_id}\",\"status\":\"submitted\"}}");
+    if detach || queued_only {
+        let status = if queued_only { "queued" } else { "submitted" };
+        println!("{{\"task_id\":\"{task_id}\",\"status\":\"{status}\"}}");
         return;
     }
 
@@ -349,33 +439,5 @@ fn exit_err<E: std::fmt::Display>(ctx: &str, err: E) -> ! {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cli_accepts_global_data_dir_across_subcommands() {
-        let before = Cli::try_parse_from(["adm-daemon", "--data-dir", "/tmp/adm-p", "serve"])
-            .expect("global --data-dir before subcommand should parse");
-        assert_eq!(before.data_dir, Some(PathBuf::from("/tmp/adm-p")));
-
-        let after_list =
-            Cli::try_parse_from(["adm-daemon", "list", "--data-dir", "/tmp/adm-p2"])
-                .expect("global --data-dir after list subcommand should parse");
-        assert_eq!(after_list.data_dir, Some(PathBuf::from("/tmp/adm-p2")));
-
-        let after_dl = Cli::try_parse_from([
-            "adm-daemon",
-            "download",
-            "https://example.com/file.zip",
-            "--data-dir",
-            "/tmp/adm-p3",
-        ])
-        .expect("global --data-dir after download subcommand should parse");
-        assert_eq!(after_dl.data_dir, Some(PathBuf::from("/tmp/adm-p3")));
-
-        let after_diag =
-            Cli::try_parse_from(["adm-daemon", "diagnose", "--data-dir", "/tmp/adm-p4"])
-                .expect("global --data-dir after diagnose subcommand should parse");
-        assert_eq!(after_diag.data_dir, Some(PathBuf::from("/tmp/adm-p4")));
-    }
-}
+#[path = "main_tests.rs"]
+mod tests;

@@ -7,6 +7,9 @@ use std::sync::Mutex;
 
 pub trait Clock: Send + Sync {
     fn now(&self) -> ClockTime;
+    fn unix_secs(&self) -> i64 {
+        self.now().minute_epoch * 60
+    }
 }
 
 #[derive(Debug, Default)]
@@ -16,12 +19,16 @@ impl Clock for SystemClock {
     fn now(&self) -> ClockTime {
         local_wall_clock()
     }
+
+    fn unix_secs(&self) -> i64 {
+        adm_store::unix_now()
+    }
 }
 
-/// Deterministic controllable clock for automated scheduler tests.
+/// Deterministic controllable clock for automated scheduler and quota tests.
 #[derive(Debug)]
 pub struct FakeClock {
-    current: Mutex<ClockTime>,
+    current: Mutex<(ClockTime, i64)>,
 }
 
 impl FakeClock {
@@ -38,25 +45,27 @@ impl FakeClock {
         minute: u8,
         minute_epoch: i64,
     ) -> Self {
+        let ct = ClockTime {
+            year,
+            month: month.clamp(1, 12),
+            day: day.clamp(1, 31),
+            weekday: weekday % 7,
+            hour: hour % 24,
+            minute: minute % 60,
+            minute_epoch,
+        };
         Self {
-            current: Mutex::new(ClockTime {
-                year,
-                month: month.clamp(1, 12),
-                day: day.clamp(1, 31),
-                weekday: weekday % 7,
-                hour: hour % 24,
-                minute: minute % 60,
-                minute_epoch,
-            }),
+            current: Mutex::new((ct, minute_epoch * 60)),
         }
     }
 
     pub fn set(&self, weekday: u8, hour: u8, minute: u8, minute_epoch: i64) {
         let mut g = self.current.lock().unwrap();
-        g.weekday = weekday % 7;
-        g.hour = hour % 24;
-        g.minute = minute % 60;
-        g.minute_epoch = minute_epoch;
+        g.0.weekday = weekday % 7;
+        g.0.hour = hour % 24;
+        g.0.minute = minute % 60;
+        g.0.minute_epoch = minute_epoch;
+        g.1 = minute_epoch * 60;
     }
 
     pub fn set_date(
@@ -69,25 +78,38 @@ impl FakeClock {
         minute: u8,
         minute_epoch: i64,
     ) {
-        *self.current.lock().unwrap() = ClockTime {
-            year,
-            month: month.clamp(1, 12),
-            day: day.clamp(1, 31),
-            weekday: weekday % 7,
-            hour: hour % 24,
-            minute: minute % 60,
-            minute_epoch,
-        };
+        *self.current.lock().unwrap() = (
+            ClockTime {
+                year,
+                month: month.clamp(1, 12),
+                day: day.clamp(1, 31),
+                weekday: weekday % 7,
+                hour: hour % 24,
+                minute: minute % 60,
+                minute_epoch,
+            },
+            minute_epoch * 60,
+        );
     }
 
     pub fn set_from_unix_secs(&self, epoch_secs: i64) {
-        *self.current.lock().unwrap() = utc_wall_clock_from_unix_secs(epoch_secs);
+        *self.current.lock().unwrap() = (utc_wall_clock_from_unix_secs(epoch_secs), epoch_secs);
+    }
+
+    pub fn advance_secs(&self, delta_secs: i64) {
+        let mut g = self.current.lock().unwrap();
+        let next = g.1.saturating_add(delta_secs);
+        *g = (utc_wall_clock_from_unix_secs(next), next);
     }
 }
 
 impl Clock for FakeClock {
     fn now(&self) -> ClockTime {
-        *self.current.lock().unwrap()
+        self.current.lock().unwrap().0
+    }
+
+    fn unix_secs(&self) -> i64 {
+        self.current.lock().unwrap().1
     }
 }
 
