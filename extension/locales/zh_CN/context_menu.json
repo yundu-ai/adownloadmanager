@@ -1,5 +1,6 @@
 {
   "ctx_download_with_adm": "使用 ADM 下载",
   "ctx_download_selection": "使用 ADM 下载选中区域的链接",
-  "ctx_download_all_links": "使用 ADM 下载此页面全部链接"
+  "ctx_download_all_links": "使用 ADM 下载此页面全部链接",
+  "ctx_sync_grabber_cookie": "同步当前站点 Cookie 到 ADM 站点抓取器"
 }

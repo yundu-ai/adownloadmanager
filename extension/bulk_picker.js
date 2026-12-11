@@ -1,15 +1,23 @@
-// Interactive filter & checkbox picker page for bulk link downloads (Ticket 16).
+// Interactive filter, wildcard matcher, HEAD size probe & checkbox picker page for bulk link downloads.
 const params = new URLSearchParams(location.search);
 const sessionId = params.get("session") || "";
 
 let allLinks = [];
 let pageUrl = "";
 const checkedUrls = new Set();
+const probedSizes = new Map(); // url -> number | null
+const probingUrls = new Set();
+let isProbing = false;
 
+const patternInput = document.getElementById("pattern");
 const kwInput = document.getElementById("keyword");
 const extsInput = document.getElementById("exts");
 const catSelect = document.getElementById("category");
+const hideWebPagesChk = document.getElementById("hide-web-pages");
 const queueSelect = document.getElementById("queue-select");
+const probeBtn = document.getElementById("probe-sizes-btn");
+const summaryEl = document.getElementById("selected-summary");
+const probeProgressEl = document.getElementById("probe-progress");
 const tbody = document.getElementById("rows");
 const statusEl = document.getElementById("status");
 
@@ -18,11 +26,19 @@ function currentFiltered() {
     .split(/[\s,]+/)
     .map((s) => s.trim())
     .filter(Boolean);
-  return AdmBulk.filterCapturedLinks(allLinks, {
+  return AdmBulkCapture.filterLinks(allLinks, {
     extensions,
     keyword: kwInput.value,
+    pattern: patternInput.value,
     category: catSelect.value,
+    hideWebPages: !!hideWebPagesChk.checked,
   });
+}
+
+function renderSizeCellText(url) {
+  if (probingUrls.has(url)) return "...";
+  if (!probedSizes.has(url)) return "—";
+  return AdmBulkCapture.formatFileSize(probedSizes.get(url));
 }
 
 function render() {
@@ -47,12 +63,15 @@ function render() {
     tdExt.textContent = item.ext || "—";
     const tdCat = document.createElement("td");
     tdCat.textContent = item.category;
+    const tdSize = document.createElement("td");
+    tdSize.className = probingUrls.has(item.url) ? "size pending" : "size";
+    tdSize.textContent = renderSizeCellText(item.url);
     const tdUrl = document.createElement("td");
     tdUrl.className = "url";
     tdUrl.title = item.url;
     tdUrl.textContent = item.url;
 
-    tr.append(tdChk, tdName, tdExt, tdCat, tdUrl);
+    tr.append(tdChk, tdName, tdExt, tdCat, tdSize, tdUrl);
     tbody.appendChild(tr);
   }
   updateSubmitLabel();
@@ -60,8 +79,71 @@ function render() {
 
 function updateSubmitLabel() {
   const visible = currentFiltered();
-  const count = visible.filter((i) => checkedUrls.has(i.url)).length;
-  document.getElementById("submit-btn").textContent = `Download Selected (${count})`;
+  const selected = visible.filter((i) => checkedUrls.has(i.url));
+  let totalBytes = 0;
+  let knownCount = 0;
+  for (const item of selected) {
+    const sz = probedSizes.get(item.url);
+    if (typeof sz === "number" && sz >= 0) {
+      totalBytes += sz;
+      knownCount += 1;
+    }
+  }
+  const sizePart =
+    knownCount > 0
+      ? ` · ${AdmBulkCapture.formatFileSize(totalBytes)}${knownCount < selected.length ? "+" : ""}`
+      : "";
+  document.getElementById("submit-btn").textContent =
+    `Download Selected (${selected.length}${sizePart})`;
+  summaryEl.textContent =
+    knownCount > 0
+      ? `Showing ${visible.length} of ${allLinks.length} · Selected: ${selected.length} (${AdmBulkCapture.formatFileSize(totalBytes)} known across ${knownCount}/${selected.length})`
+      : `Showing ${visible.length} of ${allLinks.length} · Selected: ${selected.length}`;
+}
+
+async function probeUrlsInChunks(urls) {
+  const targets = Array.from(
+    new Set(urls.filter((u) => /^https?:\/\//i.test(u) && !probedSizes.has(u)))
+  );
+  if (targets.length === 0 || isProbing) return;
+  isProbing = true;
+  probeBtn.disabled = true;
+
+  const CHUNK_SIZE = 12;
+  let done = 0;
+  for (const u of targets) probingUrls.add(u);
+  probeProgressEl.textContent = `Checking sizes (0/${targets.length})...`;
+  render();
+
+  try {
+    for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+      const chunk = targets.slice(i, i + CHUNK_SIZE);
+      const resp = await chrome.runtime.sendMessage({
+        kind: "probe_bulk_sizes",
+        urls: chunk,
+        concurrency: 6,
+      });
+      const sizes = resp?.ok && resp.sizes ? resp.sizes : {};
+      for (const u of chunk) {
+        probingUrls.delete(u);
+        const val = sizes[u];
+        probedSizes.set(u, typeof val === "number" && val >= 0 ? val : null);
+      }
+      done += chunk.length;
+      probeProgressEl.textContent =
+        done < targets.length
+          ? `Checking sizes (${done}/${targets.length})...`
+          : `Checked ${targets.length} link(s).`;
+      render();
+    }
+  } catch (err) {
+    for (const u of targets) probingUrls.delete(u);
+    probeProgressEl.textContent = `Size check failed: ${String(err)}`;
+    render();
+  } finally {
+    isProbing = false;
+    probeBtn.disabled = false;
+  }
 }
 
 async function init() {
@@ -85,11 +167,33 @@ async function init() {
     queueSelect.appendChild(opt);
   }
   render();
+
+  // Auto-probe small visible sets (e.g. from selection bubble) without flooding huge pages.
+  const initialVisible = currentFiltered().map((item) => item.url);
+  if (initialVisible.length > 0 && initialVisible.length <= 20) {
+    probeUrlsInChunks(initialVisible);
+  }
 }
 
+patternInput.addEventListener("input", render);
 kwInput.addEventListener("input", render);
 extsInput.addEventListener("input", render);
 catSelect.addEventListener("change", render);
+hideWebPagesChk.addEventListener("change", render);
+
+probeBtn.addEventListener("click", () => {
+  const visible = currentFiltered();
+  const checkedVisible = visible.filter((i) => checkedUrls.has(i.url)).map((i) => i.url);
+  const targets = checkedVisible.length > 0 ? checkedVisible : visible.map((i) => i.url);
+  // Allow re-probing items whose previous size was unknown if everything was already probed
+  const unprobed = targets.filter((u) => !probedSizes.has(u));
+  if (unprobed.length === 0) {
+    for (const u of targets) {
+      if (probedSizes.get(u) == null) probedSizes.delete(u);
+    }
+  }
+  probeUrlsInChunks(targets);
+});
 
 document.getElementById("select-all").addEventListener("click", () => {
   for (const item of currentFiltered()) checkedUrls.add(item.url);

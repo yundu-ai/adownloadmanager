@@ -5,24 +5,31 @@
   <title>ADM — Batch Link Capture</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; margin: 16px; background: #0f172a; color: #f8fafc; }
-    h2 { margin: 0 0 8px 0; font-size: 18px; }
-    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-    input, select, button { padding: 6px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 13px; }
+    h2 { margin: 0 0 10px 0; font-size: 18px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    input[type="text"], select, button { padding: 6px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 13px; }
     button { cursor: pointer; }
+    button:hover:not(:disabled) { background: #334155; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     button.primary { background: #2563eb; border-color: #3b82f6; font-weight: 600; }
-    button.primary:hover { background: #1d4ed8; }
+    button.primary:hover:not(:disabled) { background: #1d4ed8; }
+    .toggle-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #cbd5e1; cursor: pointer; user-select: none; padding: 4px 6px; border-radius: 6px; background: #1e293b; border: 1px solid #334155; }
+    .summary { font-size: 12px; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { padding: 6px 8px; border-bottom: 1px solid #1e293b; text-align: left; }
     th { background: #1e293b; position: sticky; top: 0; }
-    .url { max-width: 480px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; }
+    .size { white-space: nowrap; font-variant-numeric: tabular-nums; color: #cbd5e1; }
+    .size.pending { color: #64748b; }
+    .url { max-width: 440px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a3b8; }
     .status { margin-top: 10px; color: #4ade80; font-size: 13px; }
   </style>
 </head>
 <body>
   <h2 id="heading">ADM Batch Link Capture</h2>
   <div class="bar">
-    <input id="keyword" type="text" placeholder="Filter by keyword..." style="width:220px;" />
-    <input id="exts" type="text" placeholder="Extensions (e.g. zip pdf mp4)" style="width:200px;" />
+    <input id="pattern" type="text" placeholder="Wildcard (e.g. *.pdf, *chapter_0*)" style="width:230px;" />
+    <input id="keyword" type="text" placeholder="Filter by keyword..." style="width:180px;" />
+    <input id="exts" type="text" placeholder="Extensions (e.g. zip pdf mp4)" style="width:180px;" />
     <select id="category">
       <option value="all">All Types</option>
       <option value="archive">Archives</option>
@@ -33,12 +40,23 @@
       <option value="program">Programs</option>
       <option value="other">Other</option>
     </select>
-    <button id="select-all">Select All</button>
-    <button id="select-none">Select None</button>
+    <label class="toggle-label">
+      <input id="hide-web-pages" type="checkbox" />
+      <span>Hide web pages (.html/.php/links)</span>
+    </label>
+  </div>
+  <div class="bar">
+    <button id="select-all" type="button">Select All</button>
+    <button id="select-none" type="button">Select None</button>
+    <button id="probe-sizes-btn" type="button">Check Sizes</button>
     <label>Queue:
       <select id="queue-select"></select>
     </label>
-    <button id="submit-btn" class="primary">Download Selected</button>
+    <button id="submit-btn" class="primary" type="button">Download Selected</button>
+  </div>
+  <div class="summary">
+    <span id="selected-summary">Selected: 0 links</span>
+    <span id="probe-progress"></span>
   </div>
   <table>
     <thead>
@@ -47,6 +65,7 @@
         <th>File Name</th>
         <th>Ext</th>
         <th>Type</th>
+        <th style="width:92px;">Size</th>
         <th>URL</th>
       </tr>
     </thead>

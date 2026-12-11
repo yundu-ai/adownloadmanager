@@ -24,7 +24,9 @@ const SHARED_FILES = [
   "popup.js",
   "post_cache.js",
   "proxy_helper.js",
+  "refresh_session.js",
   "rules_engine.js",
+  "selection_bubble.js",
   "shadow_panel.js",
 ];
 

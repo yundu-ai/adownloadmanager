@@ -29,6 +29,9 @@
   "btn_select_quality": {
     "message": "选择画质"
   },
+  "btn_sync_grabber_cookie": {
+    "message": "同步站点 Cookie 到抓取器"
+  },
   "capture_enabled_hint": {
     "message": "正在接管符合规则的浏览器下载"
   },
@@ -44,11 +47,26 @@
   "ctx_download_with_adm": {
     "message": "使用 ADM 下载"
   },
+  "ctx_sync_grabber_cookie": {
+    "message": "同步当前站点 Cookie 到 ADM 站点抓取器"
+  },
   "empty_media": {
     "message": "当前标签页暂未嗅探到流媒体、音频或外挂字幕。"
   },
   "empty_tasks": {
     "message": "暂无下载任务。"
+  },
+  "err_cookie_sync_disconnected": {
+    "message": "ADM 守护进程未连接"
+  },
+  "err_cookie_sync_empty": {
+    "message": "未找到 {host} 的可用 Cookie"
+  },
+  "err_cookie_sync_failed": {
+    "message": "同步站点 Cookie 失败"
+  },
+  "err_cookie_sync_unsupported": {
+    "message": "当前页面不支持同步站点 Cookie"
   },
   "err_probe_failed": {
     "message": "流媒体清单探测失败"
@@ -122,6 +140,15 @@
   "sec_tasks": {
     "message": "下载任务"
   },
+  "selection_bubble_dismiss": {
+    "message": "关闭"
+  },
+  "selection_bubble_download": {
+    "message": "使用 ADM 批量下载 {count} 个链接"
+  },
+  "status_cookie_synced": {
+    "message": "已将 {host} 的 Cookie 同步到站点抓取器"
+  },
   "status_disconnected": {
     "message": "未连接"
   },
@@ -133,6 +160,9 @@
   },
   "status_probing": {
     "message": "正在探测清晰度与音轨..."
+  },
+  "status_syncing_cookie": {
+    "message": "正在同步 Cookie..."
   },
   "status_ws": {
     "message": "WebSocket 已连接"

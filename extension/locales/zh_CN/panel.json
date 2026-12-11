@@ -10,5 +10,7 @@
   "panel_audio_label": "音轨",
   "panel_subtitle_label": "字幕",
   "panel_subtitle_none": "字幕：无",
-  "panel_drm_protected": "受 DRM 保护"
+  "panel_drm_protected": "受 DRM 保护",
+  "selection_bubble_download": "使用 ADM 批量下载 {count} 个链接",
+  "selection_bubble_dismiss": "关闭"
 }

@@ -3,6 +3,10 @@ const msg = (key, fallback) => chrome.i18n?.getMessage(key) || fallback;
 document.getElementById("title").textContent = msg("popup_title", "ADM");
 document.getElementById("capture-label").textContent = msg("label_global_capture", "Global Interception");
 document.getElementById("reconnect").textContent = msg("btn_reconnect", "Reconnect");
+document.getElementById("sync-grabber-cookie").textContent = msg(
+  "btn_sync_grabber_cookie",
+  "Sync Site Cookie to Grabber"
+);
 document.getElementById("sec-media").textContent = msg("sec_media", "Detected Media");
 document.getElementById("sec-tasks").textContent = msg("sec_tasks", "Active Tasks");
 
@@ -377,6 +381,63 @@ document.getElementById("capture-toggle").onclick = async () => {
 document.getElementById("reconnect").onclick = async () => {
   await chrome.runtime.sendMessage({ kind: "popup_reconnect" });
   setTimeout(refresh, 400);
+};
+
+let syncFeedbackTimer = null;
+function showSyncFeedback(text, isError = false) {
+  const el = document.getElementById("sync-feedback");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("error", !!isError);
+  el.hidden = false;
+  if (syncFeedbackTimer) clearTimeout(syncFeedbackTimer);
+  syncFeedbackTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 5000);
+}
+
+document.getElementById("sync-grabber-cookie").onclick = async () => {
+  const btn = document.getElementById("sync-grabber-cookie");
+  const prevText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = msg("status_syncing_cookie", "Syncing cookie...");
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const target = tab || activeTab;
+    const resp = await chrome.runtime.sendMessage({
+      kind: "popup_sync_grabber_cookie",
+      tabId: target?.id ?? null,
+      url: target?.url || null,
+      cookieStoreId: target?.cookieStoreId || null,
+    });
+    if (resp?.ok) {
+      const text = msg("status_cookie_synced", "Synced cookie for {host} to Site Grabber").replace(
+        "{host}",
+        resp.host || ""
+      );
+      showSyncFeedback(text, false);
+    } else if (resp?.errorCode === "disconnected") {
+      showSyncFeedback(msg("err_cookie_sync_disconnected", "ADM daemon is not connected"), true);
+    } else if (resp?.errorCode === "unsupported") {
+      showSyncFeedback(
+        msg("err_cookie_sync_unsupported", "Current page does not support site cookies"),
+        true
+      );
+    } else if (resp?.errorCode === "empty") {
+      const text = msg("err_cookie_sync_empty", "No cookies found for {host}").replace(
+        "{host}",
+        resp.host || ""
+      );
+      showSyncFeedback(text, true);
+    } else {
+      showSyncFeedback(resp?.error || msg("err_cookie_sync_failed", "Failed to sync site cookie"), true);
+    }
+  } catch (err) {
+    showSyncFeedback(String(err), true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
 };
 
 refresh();

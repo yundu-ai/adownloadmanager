@@ -10,5 +10,7 @@
   "panel_audio_label": "Audio",
   "panel_subtitle_label": "Subtitle",
   "panel_subtitle_none": "Subtitle: None",
-  "panel_drm_protected": "DRM Protected"
+  "panel_drm_protected": "DRM Protected",
+  "selection_bubble_download": "Download {count} links with ADM",
+  "selection_bubble_dismiss": "Dismiss"
 }

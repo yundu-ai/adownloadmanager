@@ -14,6 +14,7 @@
     "scripts": [
       "post_cache.js",
       "offer_manager.js",
+      "refresh_session.js",
       "rules_engine.js",
       "media_filter.js",
       "bulk_capture.js",
@@ -35,6 +36,7 @@
         "panel_model.js",
         "bulk_capture.js",
         "shadow_panel.js",
+        "selection_bubble.js",
         "content.js"
       ],
       "all_frames": true,

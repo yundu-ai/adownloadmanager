@@ -130,6 +130,7 @@
     if (mediaPanel !== undefined && globalThis.AdmMediaFilter) {
       mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(mediaPanel);
       window.__adm_floating_bar__?.setMediaPanelSettings(mediaPanelSettings);
+      window.__adm_selection_bubble__?.setMediaPanelSettings(mediaPanelSettings);
       reportedDomUrls.clear();
       scheduleDomMediaScan();
     }
@@ -174,6 +175,9 @@
       ? globalThis.AdmBulk.extractLinksFromEntries(raw, location.href)
       : [];
   }
+
+  window.__adm_collect_dom_links__ = collectDomLinks;
+  window.__adm_extract_page_title__ = extractPageTitle;
 
   chrome.runtime
     .sendMessage({ kind: "get_site_rules" })
@@ -252,6 +256,9 @@
         pageUrl: location.href,
         pageTitle: extractPageTitle(),
       });
+      return false;
+    } else if (msg?.kind === "adm_toast" && msg.message) {
+      window.__adm_selection_bubble__?.showToast(msg.message, !!msg.isError);
       return false;
     }
     return false;

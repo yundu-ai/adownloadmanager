@@ -20,6 +20,7 @@
         "panel_model.js",
         "bulk_capture.js",
         "shadow_panel.js",
+        "selection_bubble.js",
         "content.js"
       ],
       "all_frames": true,

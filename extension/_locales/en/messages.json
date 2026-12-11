@@ -29,6 +29,9 @@
   "btn_select_quality": {
     "message": "Select Quality"
   },
+  "btn_sync_grabber_cookie": {
+    "message": "Sync Site Cookie to Grabber"
+  },
   "capture_enabled_hint": {
     "message": "Intercepting matching browser downloads"
   },
@@ -44,11 +47,26 @@
   "ctx_download_with_adm": {
     "message": "Download with ADM"
   },
+  "ctx_sync_grabber_cookie": {
+    "message": "Sync current site cookie to ADM Site Grabber"
+  },
   "empty_media": {
     "message": "No media streams, audio, or subtitles detected on this tab yet."
   },
   "empty_tasks": {
     "message": "No downloads yet."
+  },
+  "err_cookie_sync_disconnected": {
+    "message": "ADM daemon is not connected"
+  },
+  "err_cookie_sync_empty": {
+    "message": "No cookies found for {host}"
+  },
+  "err_cookie_sync_failed": {
+    "message": "Failed to sync site cookie"
+  },
+  "err_cookie_sync_unsupported": {
+    "message": "Current page does not support site cookies"
   },
   "err_probe_failed": {
     "message": "Failed to probe media manifest"
@@ -122,6 +140,15 @@
   "sec_tasks": {
     "message": "Active Tasks"
   },
+  "selection_bubble_dismiss": {
+    "message": "Dismiss"
+  },
+  "selection_bubble_download": {
+    "message": "Download {count} links with ADM"
+  },
+  "status_cookie_synced": {
+    "message": "Synced cookie for {host} to Site Grabber"
+  },
   "status_disconnected": {
     "message": "Disconnected"
   },
@@ -133,6 +160,9 @@
   },
   "status_probing": {
     "message": "Probing variants & tracks..."
+  },
+  "status_syncing_cookie": {
+    "message": "Syncing cookie..."
   },
   "status_ws": {
     "message": "WebSocket"

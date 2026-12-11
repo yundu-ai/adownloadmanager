@@ -21,7 +21,9 @@
     .switch-btn.on:hover { background: #15803d; }
     .switch-btn.off { background: #64748b; }
     .switch-btn.off:hover { background: #475569; }
-    .toolbar { display: flex; gap: 6px; margin-bottom: 4px; }
+    .toolbar { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+    .feedback { font-size: 11px; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid #22c55e; background: #14532d; color: #dcfce7; }
+    .feedback.error { border-color: #ef4444; background: #450a0a; color: #fecaca; }
     .section { margin-top: 12px; border-top: 1px solid #1e293b; padding-top: 8px; }
     .item { background: #1e293b; border-radius: 6px; padding: 8px; margin-bottom: 8px; font-size: 12px; }
     .url { word-break: break-all; color: #94a3b8; font-size: 11px; margin: 4px 0 6px; }
@@ -60,7 +62,9 @@
 
   <div class="toolbar">
     <button id="reconnect" class="secondary" type="button">重新连接</button>
+    <button id="sync-grabber-cookie" class="secondary" type="button">同步站点 Cookie 到抓取器</button>
   </div>
+  <div id="sync-feedback" class="feedback" hidden></div>
 
   <div class="section">
     <h3 id="sec-media">嗅探到的流媒体 (HLS / DASH / MP4)</h3>

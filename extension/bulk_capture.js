@@ -9,6 +9,10 @@
     program: new Set(["exe", "msi", "dmg", "pkg", "apk", "deb", "rpm", "appimage"]),
   };
 
+  const WEB_PAGE_EXTENSIONS = new Set([
+    "html", "htm", "xhtml", "shtml", "php", "asp", "aspx", "jsp", "jspx", "cfm", "cgi", "do", "action",
+  ]);
+
   function inferExtension(urlStr) {
     try {
       const u = new URL(urlStr);
@@ -80,27 +84,183 @@
     return out;
   }
 
+  function isWebPageLink(item) {
+    if (!item) return false;
+    const ext = String(item.ext ?? inferExtension(item.url || "")).trim().toLowerCase();
+    if (WEB_PAGE_EXTENSIONS.has(ext)) return true;
+    if (!ext) {
+      const cat = String(item.category || "").toLowerCase();
+      if (cat === "video" || cat === "audio" || cat === "image") return false;
+      try {
+        const proto = new URL(item.url || "").protocol;
+        if (proto === "http:" || proto === "https:") return true;
+      } catch {}
+    }
+    return false;
+  }
+
+  function wildcardToRegExp(pattern) {
+    const escaped = String(pattern || "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("^" + escaped.replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
+  }
+
+  function matchesWildcardPattern(item, rawPattern) {
+    const pat = String(rawPattern || "").trim();
+    if (!pat) return true;
+    const filename = String(item?.filename || "");
+    const url = String(item?.url || "");
+    if (pat.includes("*") || pat.includes("?")) {
+      const re = wildcardToRegExp(pat);
+      return re.test(filename) || re.test(url);
+    }
+    const lower = pat.toLowerCase();
+    return filename.toLowerCase().includes(lower) || url.toLowerCase().includes(lower);
+  }
+
   /**
-   * Filter captured links by extension list, keyword substring, and category.
+   * Filter captured links by extension list, keyword substring, wildcard pattern,
+   * category, and optional hideWebPages toggle.
    */
-  function filterCapturedLinks(links, { extensions = [], keyword = "", category = "all" } = {}) {
+  function filterCapturedLinks(
+    links,
+    { extensions = [], keyword = "", pattern = "", wildcard = "", category = "all", hideWebPages = false } = {}
+  ) {
     const extSet = new Set(
       (extensions || [])
         .map((e) => String(e).trim().replace(/^\./, "").toLowerCase())
         .filter(Boolean)
     );
     const kw = String(keyword || "").trim().toLowerCase();
+    const effectivePattern = String(pattern || wildcard || "").trim();
     const cat = String(category || "all").trim().toLowerCase();
 
     return (links || []).filter((item) => {
+      if (hideWebPages && isWebPageLink(item)) return false;
       if (cat && cat !== "all" && item.category !== cat) return false;
       if (extSet.size > 0 && !extSet.has(item.ext)) return false;
+      if (effectivePattern && !matchesWildcardPattern(item, effectivePattern)) return false;
       if (kw) {
         const hay = `${item.filename} ${item.url} ${item.text}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
     });
+  }
+
+  function parseRemoteSizeFromHeaders(headers) {
+    if (!headers) return null;
+    let contentRange = null;
+    let contentLength = null;
+
+    if (typeof headers.get === "function") {
+      contentRange = headers.get("content-range");
+      contentLength = headers.get("content-length");
+    } else if (Array.isArray(headers)) {
+      for (const h of headers) {
+        const name = String(h?.name || "").toLowerCase();
+        if (name === "content-range") contentRange = h.value;
+        else if (name === "content-length") contentLength = h.value;
+      }
+    } else if (typeof headers === "object") {
+      for (const [k, v] of Object.entries(headers)) {
+        const name = k.toLowerCase();
+        if (name === "content-range") contentRange = v;
+        else if (name === "content-length") contentLength = v;
+      }
+    }
+
+    if (contentRange != null) {
+      const m = String(contentRange).match(/\/\s*(\d+)\s*$/);
+      if (m) {
+        const total = Number(m[1]);
+        if (Number.isFinite(total) && total >= 0) return total;
+      }
+    }
+    if (contentLength != null) {
+      const trimmed = String(contentLength).trim();
+      if (/^\d+$/.test(trimmed)) {
+        const len = Number(trimmed);
+        if (Number.isFinite(len) && len >= 0) return len;
+      }
+    }
+    return null;
+  }
+
+  function formatFileSize(bytes) {
+    if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "—";
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${Math.round(bytes)} B`;
+  }
+
+  async function probeUrlsWithConcurrency(urls, probeFn, concurrency = 6, onProgress = null) {
+    const unique = Array.from(new Set((urls || []).filter((u) => typeof u === "string" && u.trim())));
+    const results = {};
+    if (unique.length === 0 || typeof probeFn !== "function") return results;
+
+    const limit = Math.max(1, Math.min(Number(concurrency) || 6, unique.length));
+    let cursor = 0;
+
+    async function worker() {
+      while (cursor < unique.length) {
+        const idx = cursor++;
+        const url = unique[idx];
+        let size = null;
+        try {
+          const val = await probeFn(url);
+          size = typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : null;
+        } catch {
+          size = null;
+        }
+        results[url] = size;
+        if (typeof onProgress === "function") {
+          try {
+            onProgress(url, size);
+          } catch {}
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: limit }, () => worker()));
+    return results;
+  }
+
+  async function probeSingleUrlSize(url, { fetchImpl = null, timeoutMs = 6000 } = {}) {
+    if (!url || !/^https?:\/\//i.test(url)) return null;
+    const doFetch = fetchImpl || (typeof fetch === "function" ? fetch : null);
+    if (!doFetch) return null;
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const resp = await doFetch(url, {
+        method: "HEAD",
+        redirect: "follow",
+        credentials: "include",
+        signal: ctrl?.signal,
+      });
+      if (resp.ok) {
+        const size = parseRemoteSizeFromHeaders(resp.headers);
+        if (size != null) return size;
+      }
+      if (resp.status === 405 || resp.status === 501) {
+        const rangeResp = await doFetch(url, {
+          method: "GET",
+          headers: { Range: "bytes=0-0" },
+          redirect: "follow",
+          credentials: "include",
+          signal: ctrl?.signal,
+        });
+        const size = parseRemoteSizeFromHeaders(rangeResp.headers);
+        try { await rangeResp.body?.cancel?.(); } catch {}
+        return size;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   const MODIFIER_KEY_NAMES = new Set([
@@ -240,8 +400,16 @@
   }
 
   const api = {
+    WEB_PAGE_EXTENSIONS,
     extractLinksFromEntries,
+    isWebPageLink,
+    matchesWildcardPattern,
     filterCapturedLinks,
+    filterLinks: filterCapturedLinks,
+    parseRemoteSizeFromHeaders,
+    formatFileSize,
+    probeUrlsWithConcurrency,
+    probeSingleUrlSize,
     normalizeHotkeyKey,
     parseHotkeyCombo,
     evaluateModifierHotkeys,
@@ -249,6 +417,7 @@
   };
 
   root.AdmBulk = api;
+  root.AdmBulkCapture = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   }

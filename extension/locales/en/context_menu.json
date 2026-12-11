@@ -1,5 +1,6 @@
 {
   "ctx_download_with_adm": "Download with ADM",
   "ctx_download_selection": "Download selected links with ADM",
-  "ctx_download_all_links": "Download all links on this page with ADM"
+  "ctx_download_all_links": "Download all links on this page with ADM",
+  "ctx_sync_grabber_cookie": "Sync current site cookie to ADM Site Grabber"
 }

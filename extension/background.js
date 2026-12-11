@@ -3,6 +3,7 @@ if (typeof importScripts === "function") {
   importScripts(
     "post_cache.js",
     "offer_manager.js",
+    "refresh_session.js",
     "rules_engine.js",
     "media_filter.js",
     "bulk_capture.js",
@@ -28,7 +29,8 @@ class AdmBridge {
     this.captureEnabled = true;
     this.altSuppressed = false;
     this.forceCaptureHeld = false;
-    this.refreshSession = null; // { taskId, taskKind, referer, timer }
+    this.refreshStore = new AddressRefreshSessionStore();
+    this.refreshStore.hydrate();
     this.pausedDownloads = new Map();
     this.bulkSessions = new Map();
     this.offerManager = new PendingOfferManager((offerId) => {
@@ -77,7 +79,7 @@ class AdmBridge {
       ["requestBody"]
     );
     chrome.webRequest.onBeforeSendHeaders.addListener(
-      (details) => this.postCache.attachContentType(details),
+      (details) => this.postCache.attachRequestHeaders(details),
       { urls: ["<all_urls>"] },
       ["requestHeaders"]
     );
@@ -107,6 +109,10 @@ class AdmBridge {
     ) {
       const scope = info.menuItemId === "adm-download-selection" ? "selection" : "all";
       await openBulkPickerForTab(tab, scope, info.frameId, this.bulkSessions);
+      return;
+    }
+    if (info.menuItemId === "adm-sync-grabber-cookie") {
+      await this.syncGrabberCookieFromTab(tab || { url: info.pageUrl }, null, true);
     }
   }
 
@@ -166,15 +172,38 @@ class AdmBridge {
       return false;
     }
     if (msg.kind === "get_bulk_session") {
-      this.handleGetBulkSession(msg.sessionId, sendResponse);
+      this.replyAsync(getBulkSessionWithQueues(msg.sessionId, this.bulkSessions, (b, t) => this.request(b, t)), sendResponse);
+      return true;
+    }
+    if (msg.kind === "open_bulk_picker_with_links") {
+      openBulkPickerWithLinks(
+        {
+          links: msg.links,
+          pageUrl: msg.pageUrl || sender.tab?.url || "",
+          pageTitle: msg.pageTitle || sender.tab?.title || "",
+        },
+        this.bulkSessions
+      );
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (msg.kind === "probe_bulk_sizes") {
+      this.replyAsync(probeBulkSizesRequest(msg.urls, msg.concurrency), sendResponse);
       return true;
     }
     if (msg.kind === "submit_bulk_links") {
-      this.handleSubmitBulkLinks(msg, sendResponse);
+      this.replyAsync(submitBulkLinksRequest(msg, (b, t) => this.request(b, t)), sendResponse);
       return true;
     }
     if (msg.kind === "probe_media_for_panel") {
-      this.handleProbeMedia(msg, sendResponse);
+      this.replyAsync(probeMediaRequest(msg, (b, t) => this.request(b, t)), sendResponse);
+      return true;
+    }
+    if (msg.kind === "popup_sync_grabber_cookie") {
+      this.replyAsync(
+        resolveTabForCookieSync(msg).then((tab) => this.syncGrabberCookieFromTab(tab, msg.projectId || null, false)),
+        sendResponse
+      );
       return true;
     }
     if (msg.kind === "popup_state") {
@@ -197,7 +226,7 @@ class AdmBridge {
       return true;
     }
     if (msg.kind === "popup_download_media") {
-      this.handleDownloadMedia(msg, sendResponse);
+      this.replyAsync(downloadMediaRequest(msg, (b, t) => this.request(b, t)), sendResponse);
       return true;
     }
     if (msg.kind === "popup_reconnect") {
@@ -208,31 +237,10 @@ class AdmBridge {
     return false;
   }
 
-  async handleGetBulkSession(sessionId, sendResponse) {
-    const sess = this.bulkSessions.get(sessionId);
-    if (!sess) return sendResponse({ ok: false });
-    let queues = [{ queue_id: "main", name: "Main Queue" }];
-    try {
-      const qResp = await this.request({ type: "list_queues" }, 3000);
-      if (qResp.type === "queue_list" && Array.isArray(qResp.queues)) queues = qResp.queues;
-    } catch {}
-    sendResponse({ ok: true, ...sess, queues });
-  }
-
-  async handleSubmitBulkLinks(msg, sendResponse) {
-    try {
-      sendResponse(await submitBulkLinksRequest(msg, (b, t) => this.request(b, t)));
-    } catch (err) {
-      sendResponse({ ok: false, error: String(err) });
-    }
-  }
-
-  async handleProbeMedia(msg, sendResponse) {
-    try {
-      sendResponse(await probeMediaRequest(msg, (b, t) => this.request(b, t)));
-    } catch (err) {
-      sendResponse({ ok: false, error: String(err) });
-    }
+  replyAsync(promise, sendResponse) {
+    Promise.resolve(promise)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
   }
 
   async handleExcludeMediaPanelDomain(domain, sendResponse) {
@@ -253,12 +261,13 @@ class AdmBridge {
     }
   }
 
-  async handleDownloadMedia(msg, sendResponse) {
-    try {
-      sendResponse(await downloadMediaRequest(msg, (b, t) => this.request(b, t)));
-    } catch (err) {
-      sendResponse({ ok: false, error: String(err) });
-    }
+  async syncGrabberCookieFromTab(tab, projectId = null, notifyTab = false) {
+    const res = await syncGrabberCookieForTab(tab, (b, t) => this.request(b, t), {
+      projectId,
+      mode: this.mode,
+    });
+    if (notifyTab) notifyTabCookieSyncToast(tab?.id, res);
+    return res;
   }
 
   async onConnected() {
@@ -297,27 +306,16 @@ class AdmBridge {
     } else if (env.type === "address_refresh_started") {
       this.startRefreshSession(env);
     } else if (env.type === "address_refresh_ended") {
-      this.clearRefreshSession();
+      this.refreshStore.clear(env.task_id || null);
     }
   }
 
   startRefreshSession(env) {
-    this.clearRefreshSession();
-    const timer = setTimeout(() => this.clearRefreshSession(), 5 * 60 * 1000);
-    this.refreshSession = {
-      taskId: env.task_id,
-      taskKind: env.task_kind || "file",
-      referer: env.referer || null,
-      timer,
-    };
+    const knownTaskUrl = this.tasks.get(env.task_id)?.url || null;
+    this.refreshStore.start(env, knownTaskUrl);
     if (env.referer && /^https?:\/\//i.test(env.referer)) {
       try { chrome.tabs.create({ url: env.referer }); } catch {}
     }
-  }
-
-  clearRefreshSession() {
-    if (this.refreshSession?.timer) clearTimeout(this.refreshSession.timer);
-    this.refreshSession = null;
   }
 
   broadcastSiteRulesToTabs() {
@@ -350,17 +348,19 @@ class AdmBridge {
 
     const url = item.finalUrl || item.url;
     const ext = extractExtension(item.filename || url);
-    const inRefreshMode = this.refreshSession && this.refreshSession.taskKind !== "media";
-    const shouldCapture =
-      this.mode !== "disconnected" &&
-      this.captureEnabled &&
-      !this.altSuppressed &&
-      (inRefreshMode ||
-        this.forceCaptureHeld ||
-        (!AdmRules.isExcludedUrl(url, this.excludedDomains) &&
-          this.captureExtensions.has(ext)));
+    const cachedRefresh = this.refreshStore.current;
+    const mayMatchRefresh =
+      !this.refreshStore.isHydrated || Boolean(cachedRefresh && cachedRefresh.taskKind !== "media");
+    const normalCapture =
+      this.forceCaptureHeld ||
+      (!AdmRules.isExcludedUrl(url, this.excludedDomains) && this.captureExtensions.has(ext));
 
-    if (!shouldCapture) {
+    if (
+      this.mode === "disconnected" ||
+      !this.captureEnabled ||
+      this.altSuppressed ||
+      (!mayMatchRefresh && !normalCapture)
+    ) {
       resumeBrowserDownload(item.id, suggest);
       return false;
     }
@@ -372,30 +372,44 @@ class AdmBridge {
           resumeBrowserDownload(item.id, suggest);
           return;
         }
+        const activeRefresh = await this.refreshStore.getActive();
+        const matchedRefresh = AdmRefreshSession.matchesRefreshCapture(
+          activeRefresh,
+          url,
+          item.referrer || null,
+          null
+        );
+        if (!matchedRefresh && !normalCapture) {
+          resumeBrowserDownload(item.id, suggest);
+          return;
+        }
         const [cookies, proxyOverride] = await Promise.all([
           collectBrowserCookies(url),
           AdmProxy.detectProxyOverrideForUrl(url),
         ]);
-        if (inRefreshMode && this.refreshSession) {
-          const decision = await this.request(
+        const postEntry = this.postCache.consume(item.url, item.finalUrl);
+        if (matchedRefresh && activeRefresh) {
+          const accepted = await AdmRefreshSession.tryCompleteFileRefresh(
+            this.refreshStore,
+            activeRefresh,
+            item,
             {
-              type: "complete_address_refresh",
-              task_id: this.refreshSession.taskId,
-              new_url: url,
-              referer: item.referrer || null,
+              url,
               cookies,
-              user_agent: navigator.userAgent,
-              headers: {},
-            },
-            5000
+              postEntry,
+              userAgent: navigator.userAgent,
+              requestFn: (b, t) => this.request(b, t),
+            }
           );
-          if (decision.type === "download_decision" && decision.accepted) {
-            this.clearRefreshSession();
+          if (accepted) {
             cancelAndEraseBrowserDownload(item.id);
             return;
           }
+          if (!normalCapture) {
+            resumeBrowserDownload(item.id, suggest);
+            return;
+          }
         }
-        const postEntry = this.postCache.consume(item.url, item.finalUrl);
         const payload = buildOfferDownloadPayload(item, {
           cookies,
           proxyOverride,
@@ -453,22 +467,12 @@ class AdmBridge {
 
     if (
       this.mode !== "disconnected" &&
-      this.refreshSession &&
-      this.refreshSession.taskKind === "media" &&
-      (entry.mediaKind === "hls" || entry.mediaKind === "dash")
+      (await AdmRefreshSession.tryCompleteMediaRefresh(this.refreshStore, entry, {
+        userAgent: navigator.userAgent,
+        requestFn: (b, t) => this.request(b, t),
+        collectCookiesFn: collectBrowserCookies,
+      }))
     ) {
-      const taskId = this.refreshSession.taskId;
-      const cookies = await collectBrowserCookies(entry.mediaUrl);
-      this.clearRefreshSession();
-      this.request({
-        type: "complete_address_refresh",
-        task_id: taskId,
-        new_url: entry.mediaUrl,
-        referer: entry.pageUrl || null,
-        cookies,
-        user_agent: navigator.userAgent,
-        headers: {},
-      }).catch(() => {});
       return;
     }
 

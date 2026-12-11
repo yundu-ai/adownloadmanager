@@ -70,12 +70,30 @@ function registerAdmContextMenus() {
       title: chrome.i18n.getMessage("ctx_download_all_links") || "Download all links on this page with ADM",
       contexts: ["page", "frame", "link", "selection"],
     });
+    chrome.contextMenus.create({
+      id: "adm-sync-grabber-cookie",
+      title:
+        chrome.i18n.getMessage("ctx_sync_grabber_cookie") ||
+        "Sync current site cookie to ADM Site Grabber",
+      contexts: ["page"],
+    });
   });
 }
 
-async function collectBrowserCookies(url) {
+async function collectBrowserCookies(url, cookieStoreId = null, cookiesApi = null) {
+  const api = cookiesApi || (typeof chrome !== "undefined" ? chrome?.cookies : null);
+  if (!api?.getAll || !url) return null;
   try {
-    const list = await chrome.cookies.getAll({ url });
+    let list;
+    if (cookieStoreId) {
+      try {
+        list = await api.getAll({ url, storeId: String(cookieStoreId) });
+      } catch {
+        list = await api.getAll({ url });
+      }
+    } else {
+      list = await api.getAll({ url });
+    }
     if (!list || !list.length) return null;
     return list.map((c) => `${c.name}=${c.value}`).join("; ");
   } catch {
@@ -143,7 +161,16 @@ function resumeBrowserDownload(downloadId, suggest) {
 }
 
 function buildOfferDownloadPayload(item, { cookies, proxyOverride, postEntry, userAgent }) {
-  const extraHeaders = postEntry?.contentType ? { "Content-Type": postEntry.contentType } : {};
+  const extraHeaders = {};
+  if (postEntry?.headers && typeof postEntry.headers === "object") {
+    Object.assign(extraHeaders, postEntry.headers);
+  }
+  if (
+    postEntry?.contentType &&
+    !Object.keys(extraHeaders).some((k) => k.toLowerCase() === "content-type")
+  ) {
+    extraHeaders["Content-Type"] = postEntry.contentType;
+  }
   return {
     type: "offer_download",
     browser_download_id: item.id,
@@ -162,20 +189,156 @@ function buildOfferDownloadPayload(item, { cookies, proxyOverride, postEntry, us
   };
 }
 
+function openBulkPickerWithLinks({ links = [], pageUrl = "", pageTitle = "" }, bulkSessions) {
+  const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  bulkSessions.set(sessionId, {
+    links: Array.isArray(links) ? links : [],
+    pageUrl: pageUrl || "",
+    pageTitle: pageTitle || "",
+  });
+  chrome.tabs.create({
+    url: chrome.runtime.getURL(`bulk_picker.html?session=${encodeURIComponent(sessionId)}`),
+  });
+  return sessionId;
+}
+
 async function openBulkPickerForTab(tab, scope, frameId, bulkSessions) {
   const opts = typeof frameId === "number" ? { frameId } : undefined;
   try {
     const res = await chrome.tabs.sendMessage(tab.id, { kind: "collect_page_links", scope }, opts);
-    const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    bulkSessions.set(sessionId, {
-      links: res?.links || [],
-      pageUrl: res?.pageUrl || tab.url || "",
-      pageTitle: res?.pageTitle || tab.title || "",
-    });
-    chrome.tabs.create({
-      url: chrome.runtime.getURL(`bulk_picker.html?session=${encodeURIComponent(sessionId)}`),
-    });
+    openBulkPickerWithLinks(
+      {
+        links: res?.links || [],
+        pageUrl: res?.pageUrl || tab.url || "",
+        pageTitle: res?.pageTitle || tab.title || "",
+      },
+      bulkSessions
+    );
   } catch {}
+}
+
+function getBulkHelperApi() {
+  if (typeof globalThis !== "undefined" && globalThis.AdmBulk) return globalThis.AdmBulk;
+  if (typeof require === "function") {
+    try {
+      return require("./bulk_capture.js");
+    } catch {}
+  }
+  return null;
+}
+
+async function probeSingleUrlSize(url, options = {}) {
+  const bulkApi = getBulkHelperApi();
+  return bulkApi ? bulkApi.probeSingleUrlSize(url, options) : null;
+}
+
+async function probeBulkSizesRequest(urls, concurrency = 6, options = {}) {
+  const bulkApi = getBulkHelperApi();
+  if (!bulkApi) return { ok: false, sizes: {} };
+  const sizes = await bulkApi.probeUrlsWithConcurrency(
+    urls,
+    (u) => bulkApi.probeSingleUrlSize(u, options),
+    concurrency
+  );
+  return { ok: true, sizes };
+}
+
+async function getBulkSessionWithQueues(sessionId, bulkSessions, requestFn) {
+  const sess = bulkSessions.get(sessionId);
+  if (!sess) return { ok: false };
+  let queues = [{ queue_id: "main", name: "Main Queue" }];
+  try {
+    const qResp = await requestFn({ type: "list_queues" }, 3000);
+    if (qResp.type === "queue_list" && Array.isArray(qResp.queues)) queues = qResp.queues;
+  } catch {}
+  return { ok: true, ...sess, queues };
+}
+
+async function resolveTabForCookieSync(msg) {
+  let tab = { id: msg.tabId, url: msg.url, cookieStoreId: msg.cookieStoreId || null };
+  if (typeof msg.tabId === "number" && msg.tabId >= 0) {
+    try {
+      const fetched = await chrome.tabs.get(msg.tabId);
+      if (fetched) tab = fetched;
+    } catch {}
+  }
+  return tab;
+}
+
+function notifyTabCookieSyncToast(tabId, res) {
+  if (tabId == null) return;
+  const okMsg = (
+    chrome.i18n?.getMessage("status_cookie_synced") || "Synced cookie for {host} to Site Grabber"
+  ).replace("{host}", res.host || "");
+  chrome.tabs
+    .sendMessage(tabId, { kind: "adm_toast", message: res.ok ? okMsg : res.error, isError: !res.ok })
+    .catch(() => {});
+}
+
+function buildSyncGrabberCookieEnvelope(siteUrl, cookieHeader, projectId = null) {
+  const trimmedUrl = String(siteUrl || "").trim();
+  const trimmedCookie = String(cookieHeader || "").trim();
+  if (!trimmedUrl || !trimmedCookie) return null;
+  try {
+    const parsed = new URL(trimmedUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  const normalizedPid =
+    projectId != null && String(projectId).trim().length > 0 ? String(projectId).trim() : null;
+  return {
+    type: "sync_grabber_cookie",
+    project_id: normalizedPid,
+    site_url: trimmedUrl,
+    cookie_header: trimmedCookie,
+  };
+}
+
+async function syncGrabberCookieForTab(
+  tab,
+  requestFn,
+  { projectId = null, mode = "ws", cookiesApi = null } = {}
+) {
+  if (mode === "disconnected") {
+    return { ok: false, errorCode: "disconnected", error: "ADM daemon is not connected" };
+  }
+  const siteUrl = String(tab?.url || "").trim();
+  let host = null;
+  try {
+    const parsed = new URL(siteUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, errorCode: "unsupported", error: "Current page does not support site cookies" };
+    }
+    host = parsed.hostname.toLowerCase();
+  } catch {
+    return { ok: false, errorCode: "unsupported", error: "Current page does not support site cookies" };
+  }
+
+  const cookieHeader = await collectBrowserCookies(siteUrl, tab?.cookieStoreId || null, cookiesApi);
+  if (!cookieHeader) {
+    return { ok: false, host, errorCode: "empty", error: `No cookies found for ${host}` };
+  }
+
+  const envelope = buildSyncGrabberCookieEnvelope(siteUrl, cookieHeader, projectId);
+  if (!envelope) {
+    return { ok: false, host, errorCode: "unsupported", error: "Invalid site URL or empty cookies" };
+  }
+
+  try {
+    const reply = await requestFn(envelope, 5000);
+    if (reply?.type === "ack" && reply.ok !== false) {
+      return { ok: true, host, message: reply.message || null };
+    }
+    return {
+      ok: false,
+      host,
+      errorCode: "failed",
+      error: reply?.message || "Failed to sync site cookie",
+    };
+  } catch (err) {
+    return { ok: false, host, errorCode: "failed", error: String(err) };
+  }
 }
 
 async function enrichMediaEntryWithTab(tabId, entry) {
@@ -281,7 +444,15 @@ if (typeof module !== "undefined" && module.exports) {
     cancelAndEraseBrowserDownload,
     resumeBrowserDownload,
     buildOfferDownloadPayload,
+    openBulkPickerWithLinks,
     openBulkPickerForTab,
+    probeSingleUrlSize,
+    probeBulkSizesRequest,
+    getBulkSessionWithQueues,
+    resolveTabForCookieSync,
+    notifyTabCookieSyncToast,
+    buildSyncGrabberCookieEnvelope,
+    syncGrabberCookieForTab,
     enrichMediaEntryWithTab,
     broadcastConfigToAllTabs,
     submitBulkLinksRequest,
