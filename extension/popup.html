@@ -4,16 +4,39 @@
   <meta charset="utf-8" />
   <title>ADM</title>
   <style>
-    body { font-family: "Microsoft YaHei", system-ui, sans-serif; width: 350px; margin: 0; padding: 12px; background: #0f172a; color: #e2e8f0; }
+    body { font-family: "Microsoft YaHei", system-ui, sans-serif; width: 370px; margin: 0; padding: 12px; background: #0f172a; color: #e2e8f0; }
     h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
     .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #334155; }
     .badge.ws { background: #15803d; }
     .badge.native { background: #0369a1; }
+    .badge.paused { background: #b91c1c; }
+    .capture-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+    .capture-bar.paused { border-color: #7f1d1d; background: #1f1724; }
+    .capture-meta { display: flex; flex-direction: column; gap: 2px; }
+    .capture-title { font-size: 12px; font-weight: 600; }
+    .capture-state { font-size: 11px; color: #86efac; }
+    .capture-bar.paused .capture-state { color: #fca5a5; }
+    .switch-btn { min-width: 68px; border-radius: 999px; font-weight: 600; padding: 5px 12px; }
+    .switch-btn.on { background: #16a34a; }
+    .switch-btn.on:hover { background: #15803d; }
+    .switch-btn.off { background: #64748b; }
+    .switch-btn.off:hover { background: #475569; }
+    .toolbar { display: flex; gap: 6px; margin-bottom: 4px; }
     .section { margin-top: 12px; border-top: 1px solid #1e293b; padding-top: 8px; }
-    .item { background: #1e293b; border-radius: 6px; padding: 8px; margin-bottom: 6px; font-size: 12px; }
-    .url { word-break: break-all; color: #94a3b8; font-size: 11px; margin: 4px 0; }
+    .item { background: #1e293b; border-radius: 6px; padding: 8px; margin-bottom: 8px; font-size: 12px; }
+    .url { word-break: break-all; color: #94a3b8; font-size: 11px; margin: 4px 0 6px; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .picker { margin-top: 8px; padding-top: 8px; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 6px; }
+    .picker label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #cbd5e1; }
+    .picker select { width: 100%; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 6px; font-size: 11px; }
+    .picker .check-row { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
+    .drm-banner { background: #450a0a; border: 1px solid #991b1b; color: #fecaca; border-radius: 5px; padding: 6px 8px; font-size: 11px; }
+    .status-note { color: #94a3b8; font-size: 11px; }
     button { background: #2563eb; color: #fff; border: 0; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
     button:hover { background: #1d4ed8; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
     .empty { color: #64748b; font-size: 12px; }
   </style>
 </head>
@@ -22,7 +45,18 @@
     <span id="title">ADM 下载器</span>
     <span id="status" class="badge">未连接</span>
   </h3>
-  <button id="reconnect">重新连接</button>
+
+  <div id="capture-bar" class="capture-bar">
+    <div class="capture-meta">
+      <span id="capture-label" class="capture-title">全局下载接管</span>
+      <span id="capture-state" class="capture-state">已启用</span>
+    </div>
+    <button id="capture-toggle" class="switch-btn on" type="button">已开启</button>
+  </div>
+
+  <div class="toolbar">
+    <button id="reconnect" class="secondary" type="button">重新连接</button>
+  </div>
 
   <div class="section">
     <h3 id="sec-media">嗅探到的流媒体 (HLS / DASH / MP4)</h3>
@@ -34,6 +68,7 @@
     <div id="tasks"></div>
   </div>
 
+  <script src="rules_engine.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

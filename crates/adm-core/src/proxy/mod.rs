@@ -305,6 +305,25 @@ pub fn select_proxy_candidates_for_url(
         return vec![PacDirective::Direct];
     }
     if let Some(ov) = proxy_override.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(script) = ov.strip_prefix("pac_data:") {
+            let dirs = evaluate_pac_directives(script, target_url.as_str(), host);
+            return if dirs.is_empty() {
+                vec![PacDirective::Direct]
+            } else {
+                dirs
+            };
+        }
+        if let Some(pac_src) = ov.strip_prefix("pac:").map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(script) = load_pac_script_blocking(pac_src) {
+                let dirs = evaluate_pac_directives(&script, target_url.as_str(), host);
+                return if dirs.is_empty() {
+                    vec![PacDirective::Direct]
+                } else {
+                    dirs
+                };
+            }
+            return vec![PacDirective::Direct];
+        }
         let dirs = parse_proxy_override(ov);
         if !dirs.is_empty() {
             return dirs;

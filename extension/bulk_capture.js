@@ -103,50 +103,117 @@
     });
   }
 
+  const MODIFIER_KEY_NAMES = new Set([
+    "alt", "option", "opt", "shift", "ctrl", "control", "meta", "cmd", "command", "win", "os", "altgraph",
+  ]);
+
+  function normalizeHotkeyKey(rawKey) {
+    const k = String(rawKey || "").trim().toLowerCase();
+    if (!k || MODIFIER_KEY_NAMES.has(k)) return null;
+    if (k === "ins" || k === "insert") return "insert";
+    if (k === "del" || k === "delete") return "delete";
+    if (k === "esc" || k === "escape") return "escape";
+    if (k === "space" || k === "spacebar" || rawKey === " ") return "space";
+    return k;
+  }
+
   /**
-   * Parse a customizable hotkey combo string such as `"Alt+Shift"`, `"Option+Shift"`, or `"Ctrl+Shift"`.
+   * Parse a customizable hotkey combo string such as `"Alt+Shift"`, `"Option+Shift"`, `"Ctrl+Shift"`,
+   * `"Alt"`, `"Insert"` / `"Ins"`, `"Delete"` / `"Del"`, or `"Alt+Insert"`.
+   * Explicit `"none"` / `"off"` / `"disabled"` returns a disabled combo.
    */
-  function parseHotkeyCombo(comboStr) {
-    const raw = String(comboStr || "Alt+Shift").trim();
-    const parts = raw
+  function parseHotkeyCombo(comboStr, defaultCombo = "Alt+Shift") {
+    const raw = (comboStr === undefined || comboStr === null ? defaultCombo : String(comboStr)).trim();
+    const lower = raw.toLowerCase();
+    if (lower === "none" || lower === "off" || lower === "disabled") {
+      return { alt: false, shift: false, ctrl: false, meta: false, key: null, disabled: true, specificity: 0 };
+    }
+    const effective = raw || String(defaultCombo || "Alt+Shift").trim();
+    const parts = effective
       .split("+")
       .map((p) => p.trim().toLowerCase())
       .filter(Boolean);
-    const parsed = { alt: false, shift: false, ctrl: false, meta: false };
+    const parsed = { alt: false, shift: false, ctrl: false, meta: false, key: null, disabled: false, specificity: 0 };
     for (const p of parts) {
       if (p === "alt" || p === "option" || p === "opt") parsed.alt = true;
       else if (p === "shift") parsed.shift = true;
       else if (p === "ctrl" || p === "control") parsed.ctrl = true;
       else if (p === "meta" || p === "cmd" || p === "command" || p === "win") parsed.meta = true;
+      else {
+        const nk = normalizeHotkeyKey(p);
+        if (nk) parsed.key = nk;
+      }
     }
-    if (!parsed.alt && !parsed.shift && !parsed.ctrl && !parsed.meta) {
+    parsed.specificity =
+      (parsed.alt ? 1 : 0) +
+      (parsed.shift ? 1 : 0) +
+      (parsed.ctrl ? 1 : 0) +
+      (parsed.meta ? 1 : 0) +
+      (parsed.key ? 1 : 0);
+
+    if (parsed.specificity === 0) {
+      if (effective !== defaultCombo) {
+        return parseHotkeyCombo(defaultCombo, "Alt+Shift");
+      }
       parsed.alt = true;
       parsed.shift = true;
+      parsed.specificity = 2;
     }
     return parsed;
   }
 
+  function collectPressedKeys(modifiers) {
+    const keys = new Set();
+    const add = (k) => {
+      const nk = normalizeHotkeyKey(k);
+      if (nk) keys.add(nk);
+    };
+    if (modifiers?.key) add(modifiers.key);
+    const pressed = modifiers?.pressedKeys;
+    if (pressed && typeof pressed[Symbol.iterator] === "function") {
+      for (const k of pressed) add(k);
+    }
+    return keys;
+  }
+
+  function matchesHotkeyCombo(m, combo) {
+    if (!combo || combo.disabled || combo.specificity === 0) return false;
+    if (
+      m.alt !== combo.alt ||
+      m.shift !== combo.shift ||
+      m.ctrl !== combo.ctrl ||
+      m.meta !== combo.meta
+    ) {
+      return false;
+    }
+    if (combo.key && !m.keys.has(combo.key)) return false;
+    return true;
+  }
+
   /**
-   * Evaluate modifier key state across Windows / macOS / Linux:
-   * - Holding the configured force-capture combo (default `Alt+Shift` / `Option+Shift`) -> `"force"`
-   * - Holding plain `Alt` / `Option` (without force combo) -> `"suppress"`
-   * - Otherwise -> `"normal"`
+   * Evaluate dual customizable hotkeys across Windows / macOS / Linux:
+   * - Supports modifier combos (`Alt+Shift`, `Ctrl+Alt`, `Option+Shift`) and non-modifier keys (`Ins`/`Del`)
+   * - More-specific combo cleanly wins over a subset combo (e.g. `Alt+Shift` over `Alt`, `Alt+Insert` over `Alt`)
+   * - Returns `"force"`, `"suppress"`, or `"normal"`.
    */
-  function evaluateModifierHotkeys(modifiers, forceComboStr = "Alt+Shift") {
+  function evaluateModifierHotkeys(modifiers, forceComboStr = "Alt+Shift", bypassComboStr = "Alt") {
     const m = {
       alt: !!modifiers?.altKey,
       shift: !!modifiers?.shiftKey,
       ctrl: !!modifiers?.ctrlKey,
       meta: !!modifiers?.metaKey,
+      keys: collectPressedKeys(modifiers),
     };
-    const combo = parseHotkeyCombo(forceComboStr);
-    const forceMatched =
-      (!combo.alt || m.alt) &&
-      (!combo.shift || m.shift) &&
-      (!combo.ctrl || m.ctrl) &&
-      (!combo.meta || m.meta);
+    const forceCombo = parseHotkeyCombo(forceComboStr, "Alt+Shift");
+    const bypassCombo = parseHotkeyCombo(bypassComboStr, "Alt");
+    const forceMatched = matchesHotkeyCombo(m, forceCombo);
+    const bypassMatched = matchesHotkeyCombo(m, bypassCombo);
+
+    if (forceMatched && bypassMatched) {
+      return bypassCombo.specificity > forceCombo.specificity ? "suppress" : "force";
+    }
     if (forceMatched) return "force";
-    if (m.alt && !m.ctrl && !m.meta) return "suppress";
+    if (bypassMatched) return "suppress";
     return "normal";
   }
 
@@ -175,6 +242,7 @@
   const api = {
     extractLinksFromEntries,
     filterCapturedLinks,
+    normalizeHotkeyKey,
     parseHotkeyCombo,
     evaluateModifierHotkeys,
     buildBatchSubmitMessage,

@@ -1,9 +1,33 @@
 {
+  "badge_drm_disabled": {
+    "message": "受 DRM 保护 — 禁止下载"
+  },
+  "btn_capture_off": {
+    "message": "已暂停"
+  },
+  "btn_capture_on": {
+    "message": "已开启"
+  },
   "btn_download_remux": {
     "message": "下载并无损混流"
   },
+  "btn_download_selected": {
+    "message": "按所选下载"
+  },
+  "btn_hide_quality": {
+    "message": "收起选项"
+  },
   "btn_reconnect": {
     "message": "重新连接"
+  },
+  "btn_select_quality": {
+    "message": "选择画质"
+  },
+  "capture_enabled_hint": {
+    "message": "正在接管符合规则的浏览器下载"
+  },
+  "capture_paused_hint": {
+    "message": "已暂停 — 由浏览器原生接管下载"
   },
   "ctx_download_all_links": {
     "message": "使用 ADM 下载此页面全部链接"
@@ -20,11 +44,32 @@
   "empty_tasks": {
     "message": "暂无下载任务。"
   },
+  "err_probe_failed": {
+    "message": "流媒体清单探测失败"
+  },
   "ext_desc": {
     "message": "为 ADM 接管浏览器下载并无损嗅探 HLS / DASH 流媒体"
   },
   "ext_name": {
     "message": "ADM 高速下载器集成模块"
+  },
+  "label_audio_only": {
+    "message": "仅下载音频"
+  },
+  "label_audio_track": {
+    "message": "音频轨"
+  },
+  "label_global_capture": {
+    "message": "全局下载接管"
+  },
+  "label_subtitle_track": {
+    "message": "字幕轨"
+  },
+  "label_video_variant": {
+    "message": "视频清晰度"
+  },
+  "opt_subtitle_none": {
+    "message": "无字幕"
   },
   "popup_title": {
     "message": "ADM 下载器"
@@ -40,6 +85,9 @@
   },
   "status_native": {
     "message": "Native 通道已连接"
+  },
+  "status_probing": {
+    "message": "正在探测清晰度与音轨..."
   },
   "status_ws": {
     "message": "WebSocket 已连接"

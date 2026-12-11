@@ -43,7 +43,7 @@ pub fn show_diagnostics_tab(
     let hosts_installed = report
         .map(|r| r.native_hosts.iter().filter(|h| h.installed).count())
         .unwrap_or(0);
-    let hosts_total = report.map(|r| r.native_hosts.len()).unwrap_or(4);
+    let hosts_total = report.map(|r| r.native_hosts.len()).unwrap_or(5);
     let ffmpeg_ok = report.is_some_and(|r| r.ffmpeg_available);
 
     egui::Grid::new("diag_lights_grid")

@@ -16,6 +16,7 @@
       "offer_manager.js",
       "rules_engine.js",
       "bulk_capture.js",
+      "proxy_helper.js",
       "ipc_transport.js",
       "background.js"
     ]
@@ -45,7 +46,8 @@
     "contextMenus",
     "nativeMessaging",
     "storage",
-    "tabs"
+    "tabs",
+    "proxy"
   ],
   "host_permissions": ["<all_urls>"]
 }

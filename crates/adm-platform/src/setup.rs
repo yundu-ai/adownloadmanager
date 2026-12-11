@@ -30,11 +30,12 @@ impl TargetOs {
     }
 }
 
-pub fn all_browsers() -> [BrowserKind; 4] {
+pub fn all_browsers() -> [BrowserKind; 5] {
     [
         BrowserKind::Chrome,
         BrowserKind::Edge,
         BrowserKind::Brave,
+        BrowserKind::Opera,
         BrowserKind::Firefox,
     ]
 }
@@ -44,6 +45,7 @@ pub fn parse_browser_kind(name: &str) -> Option<BrowserKind> {
         "chrome" => Some(BrowserKind::Chrome),
         "edge" => Some(BrowserKind::Edge),
         "brave" => Some(BrowserKind::Brave),
+        "opera" => Some(BrowserKind::Opera),
         "firefox" => Some(BrowserKind::Firefox),
         _ => None,
     }
@@ -54,6 +56,7 @@ pub fn browser_slug(browser: BrowserKind) -> &'static str {
         BrowserKind::Chrome => "chrome",
         BrowserKind::Edge => "edge",
         BrowserKind::Brave => "brave",
+        BrowserKind::Opera => "opera",
         BrowserKind::Firefox => "firefox",
     }
 }
@@ -89,6 +92,10 @@ pub fn native_host_manifest_path(
                     .join("Brave-Browser")
                     .join("NativeMessagingHosts")
                     .join(filename),
+                BrowserKind::Opera => base
+                    .join("com.operasoftware.Opera")
+                    .join("NativeMessagingHosts")
+                    .join(filename),
                 BrowserKind::Firefox => base
                     .join("Mozilla")
                     .join("NativeMessagingHosts")
@@ -112,6 +119,11 @@ pub fn native_host_manifest_path(
                 .join("Brave-Browser")
                 .join("NativeMessagingHosts")
                 .join(filename),
+            BrowserKind::Opera => home
+                .join(".config")
+                .join("opera")
+                .join("NativeMessagingHosts")
+                .join(filename),
             BrowserKind::Firefox => home
                 .join(".mozilla")
                 .join("native-messaging-hosts")
@@ -121,6 +133,11 @@ pub fn native_host_manifest_path(
 }
 
 /// Windows HKCU registry key path for Native Messaging Host registration.
+///
+/// Note on Opera for Windows: Opera (Chromium-based) checks both its Opera Stable key
+/// (`HKCU\Software\Opera Software\Opera Stable\NativeMessagingHosts\<name>`) and Chrome's
+/// shared key (`HKCU\Software\Google\Chrome\NativeMessagingHosts\<name>`). Registering Opera
+/// under its dedicated Opera Stable key keeps Opera install/uninstall isolated from Chrome.
 pub fn windows_native_host_reg_key(browser: BrowserKind) -> String {
     match browser {
         BrowserKind::Chrome => {
@@ -131,6 +148,9 @@ pub fn windows_native_host_reg_key(browser: BrowserKind) -> String {
         }
         BrowserKind::Brave => {
             format!(r"HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\{NATIVE_HOST_NAME}")
+        }
+        BrowserKind::Opera => {
+            format!(r"HKCU\Software\Opera Software\Opera Stable\NativeMessagingHosts\{NATIVE_HOST_NAME}")
         }
         BrowserKind::Firefox => {
             format!(r"HKCU\Software\Mozilla\NativeMessagingHosts\{NATIVE_HOST_NAME}")
@@ -153,7 +173,7 @@ pub fn build_native_host_manifest_json(
             "type": "stdio",
             "allowed_extensions": [DEFAULT_FIREFOX_EXT_ID],
         }),
-        BrowserKind::Chrome | BrowserKind::Edge | BrowserKind::Brave => {
+        BrowserKind::Chrome | BrowserKind::Edge | BrowserKind::Brave | BrowserKind::Opera => {
             let ext_id = chrome_ext_id
                 .map(str::trim)
                 .filter(|s| !s.is_empty())

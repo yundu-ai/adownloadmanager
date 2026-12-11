@@ -10,6 +10,20 @@
     "video/webm": "webm",
   };
 
+  function detectBrowserName(userAgent, hasBrave = false) {
+    const ua = String(userAgent || "");
+    if (ua.includes("Firefox/")) return "firefox";
+    if (ua.includes("Edg/") || ua.includes("EdgA/") || ua.includes("EdgiOS/")) return "edge";
+    if (ua.includes("OPR/") || ua.includes("Opera/")) return "opera";
+    if (hasBrave || ua.includes("Brave/")) return "brave";
+    return "chrome";
+  }
+
+  function globToRegExp(pattern, flags = "") {
+    const escaped = String(pattern || "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("^" + escaped.replace(/\*/g, ".*").replace(/\?/g, ".") + "$", flags);
+  }
+
   function matchesDomainPattern(host, pattern) {
     const h = String(host || "").trim().replace(/\.$/, "").toLowerCase();
     const p = String(pattern || "").trim().replace(/\.$/, "").toLowerCase();
@@ -27,6 +41,78 @@
     if (!host || !excludedDomains) return false;
     for (const pat of excludedDomains) {
       if (matchesDomainPattern(host, pat)) return true;
+    }
+    return false;
+  }
+
+  function matchesUrlPattern(urlStr, pattern) {
+    const rawUrl = String(urlStr || "").trim();
+    const p = String(pattern || "").trim();
+    if (!rawUrl || !p) return false;
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return false;
+    }
+    if (p === "*") return true;
+
+    const host = parsed.hostname.toLowerCase();
+    // Domain-only pattern (backwards compatible)
+    if (!p.includes("/") && !p.includes("://")) {
+      return matchesDomainPattern(host, p);
+    }
+
+    const originAndPath = `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${parsed.pathname}`;
+    const originAndPathWithSearch = `${originAndPath}${parsed.search}`;
+
+    // Full URL pattern with scheme (e.g. "https://host/path/*.bin")
+    const schemeIdx = p.indexOf("://");
+    if (schemeIdx > 0) {
+      const afterScheme = p.slice(schemeIdx + 3);
+      const pathSlash = afterScheme.indexOf("/");
+      const normSchemeHost =
+        pathSlash >= 0
+          ? p.slice(0, schemeIdx + 3 + pathSlash).toLowerCase() + afterScheme.slice(pathSlash)
+          : p.toLowerCase();
+      const re = globToRegExp(normSchemeHost);
+      return re.test(originAndPath) || re.test(originAndPathWithSearch);
+    }
+
+    // Path-only pattern (e.g. "/private/*")
+    if (p.startsWith("/")) {
+      const re = globToRegExp(p);
+      return re.test(parsed.pathname) || re.test(`${parsed.pathname}${parsed.search}`);
+    }
+
+    // Any-host path pattern (e.g. "*/ads/*.mp4")
+    if (p.startsWith("*/")) {
+      const re = globToRegExp(p);
+      return (
+        re.test(originAndPath) ||
+        re.test(originAndPathWithSearch) ||
+        re.test(parsed.pathname) ||
+        re.test(`${parsed.pathname}${parsed.search}`)
+      );
+    }
+
+    // Host + path wildcard pattern without scheme (e.g. "*.example.com/private/*")
+    const slashIdx = p.indexOf("/");
+    const hostPat = p.slice(0, slashIdx).trim();
+    const pathPat = p.slice(slashIdx);
+    const hostMatched =
+      hostPat.includes("*") && !hostPat.startsWith("*.") && hostPat !== "*"
+        ? globToRegExp(hostPat.toLowerCase()).test(host)
+        : matchesDomainPattern(host, hostPat);
+    if (!hostMatched) return false;
+    const pathRe = globToRegExp(pathPat);
+    return pathRe.test(parsed.pathname) || pathRe.test(`${parsed.pathname}${parsed.search}`);
+  }
+
+  function isExcludedUrl(urlStr, excludedPatterns) {
+    if (!urlStr || !excludedPatterns) return false;
+    for (const pat of excludedPatterns) {
+      if (matchesUrlPattern(urlStr, pat)) return true;
     }
     return false;
   }
@@ -219,6 +305,85 @@
     };
   }
 
+  function buildPopupMediaPickerModel(probeResult, fallbackEntry) {
+    if (probeResult && probeResult.is_drm_protected) {
+      return {
+        hasProbe: true,
+        drmProtected: true,
+        drmMessage:
+          probeResult.drm_message ||
+          "受 DRM 保护，无法下载 / DRM protected, cannot download",
+        suggestedTitle: probeResult.suggested_title || fallbackEntry?.pageTitle || "video.mp4",
+        manifestUrl: probeResult.manifest_url || fallbackEntry?.mediaUrl || "",
+        videoVariants: [],
+        audioTracks: [],
+        subtitleTracks: [],
+      };
+    }
+
+    if (!probeResult) {
+      const isDrm = !!fallbackEntry?.isDrmHint;
+      return {
+        hasProbe: false,
+        drmProtected: isDrm,
+        drmMessage: isDrm
+          ? "受 DRM 保护，无法下载 / DRM protected, cannot download"
+          : null,
+        suggestedTitle: fallbackEntry?.pageTitle || "video.mp4",
+        manifestUrl: fallbackEntry?.mediaUrl || "",
+        videoVariants: [],
+        audioTracks: [],
+        subtitleTracks: [],
+      };
+    }
+
+    const videoVariants = (probeResult.video_variants || []).map((v) => {
+      const est = formatBytesShort(v.estimated_bytes);
+      return {
+        id: v.id,
+        label: est ? `${v.label} (~${est})` : v.label,
+      };
+    });
+    const audioTracks = (probeResult.audio_tracks || []).map((a) => ({
+      id: a.id,
+      label: a.label,
+    }));
+    const subtitleTracks = (probeResult.subtitle_tracks || []).map((s) => ({
+      id: s.id,
+      label: s.label,
+    }));
+
+    return {
+      hasProbe: true,
+      drmProtected: false,
+      drmMessage: null,
+      suggestedTitle: probeResult.suggested_title || fallbackEntry?.pageTitle || "video.mp4",
+      manifestUrl: probeResult.manifest_url || fallbackEntry?.mediaUrl || "",
+      videoVariants,
+      audioTracks,
+      subtitleTracks,
+    };
+  }
+
+  function buildPopupMediaSelection(model, uiState = {}) {
+    if (!model || model.drmProtected || !model.hasProbe) return null;
+    const audioOnly = !!uiState.audioOnly;
+    if (audioOnly) {
+      return {
+        video_id: null,
+        audio_id: uiState.audioId || model.audioTracks?.[0]?.id || null,
+        subtitle_id: null,
+        audio_only: true,
+      };
+    }
+    return {
+      video_id: uiState.videoId || model.videoVariants?.[0]?.id || null,
+      audio_id: uiState.audioId || model.audioTracks?.[0]?.id || null,
+      subtitle_id: uiState.subtitleId || null,
+      audio_only: false,
+    };
+  }
+
   function applyConfigUpdate(state, msg) {
     if (!msg) return state;
     if (Array.isArray(msg.capture_extensions)) {
@@ -238,17 +403,38 @@
     if (typeof msg.force_capture_hotkey === "string" && msg.force_capture_hotkey.trim()) {
       state.forceCaptureHotkey = msg.force_capture_hotkey.trim();
     }
+    if (typeof msg.bypass_capture_hotkey === "string" && msg.bypass_capture_hotkey.trim()) {
+      state.bypassCaptureHotkey = msg.bypass_capture_hotkey.trim();
+    }
+    if (msg.media_panel && typeof msg.media_panel === "object") {
+      state.mediaPanel = {
+        custom_extensions: Array.isArray(msg.media_panel.custom_extensions)
+          ? msg.media_panel.custom_extensions.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
+          : [],
+        min_size_kb: Number(msg.media_panel.min_size_kb) || 0,
+        excluded_domains: Array.isArray(msg.media_panel.excluded_domains)
+          ? msg.media_panel.excluded_domains.map((d) => String(d).trim()).filter(Boolean)
+          : [],
+        capture_audio_players: msg.media_panel.capture_audio_players !== false,
+        show_selection_bubble: msg.media_panel.show_selection_bubble !== false,
+      };
+    }
     return state;
   }
 
   const api = {
+    detectBrowserName,
     matchesDomainPattern,
     isExcludedDomain,
+    matchesUrlPattern,
+    isExcludedUrl,
     detectDrmHint,
     classifyMediaResponse,
     matchSiteRulesForHost,
     extractMediaFromSiteRule,
     buildVariantMenuModel,
+    buildPopupMediaPickerModel,
+    buildPopupMediaSelection,
     applyConfigUpdate,
   };
 

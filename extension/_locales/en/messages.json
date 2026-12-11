@@ -1,9 +1,33 @@
 {
+  "badge_drm_disabled": {
+    "message": "DRM Protected — Download Disabled"
+  },
+  "btn_capture_off": {
+    "message": "Paused"
+  },
+  "btn_capture_on": {
+    "message": "Enabled"
+  },
   "btn_download_remux": {
     "message": "Download & Remux"
   },
+  "btn_download_selected": {
+    "message": "Download Selected"
+  },
+  "btn_hide_quality": {
+    "message": "Hide Options"
+  },
   "btn_reconnect": {
     "message": "Reconnect"
+  },
+  "btn_select_quality": {
+    "message": "Select Quality"
+  },
+  "capture_enabled_hint": {
+    "message": "Intercepting matching browser downloads"
+  },
+  "capture_paused_hint": {
+    "message": "Paused — browser handles downloads natively"
   },
   "ctx_download_all_links": {
     "message": "Download all links on this page with ADM"
@@ -20,11 +44,32 @@
   "empty_tasks": {
     "message": "No downloads yet."
   },
+  "err_probe_failed": {
+    "message": "Failed to probe media manifest"
+  },
   "ext_desc": {
     "message": "High-performance download interception & HLS/DASH media capture for ADM"
   },
   "ext_name": {
     "message": "ADM Integration Module"
+  },
+  "label_audio_only": {
+    "message": "Audio Only"
+  },
+  "label_audio_track": {
+    "message": "Audio Track"
+  },
+  "label_global_capture": {
+    "message": "Global Interception"
+  },
+  "label_subtitle_track": {
+    "message": "Subtitle Track"
+  },
+  "label_video_variant": {
+    "message": "Video Quality"
+  },
+  "opt_subtitle_none": {
+    "message": "None"
   },
   "popup_title": {
     "message": "ADM Downloader"
@@ -40,6 +85,9 @@
   },
   "status_native": {
     "message": "Native Host"
+  },
+  "status_probing": {
+    "message": "Probing variants & tracks..."
   },
   "status_ws": {
     "message": "WebSocket"

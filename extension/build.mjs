@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds dual Chromium MV3 (Chrome/Edge/Brave) and Firefox MV3 extension packages from shared core files.
+// Builds dual Chromium MV3 (Chrome/Edge/Brave/Opera) and Firefox MV3 extension packages from shared core files.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,7 @@ const SHARED_FILES = [
   "popup.html",
   "popup.js",
   "post_cache.js",
+  "proxy_helper.js",
   "rules_engine.js",
   "shadow_panel.js",
 ];

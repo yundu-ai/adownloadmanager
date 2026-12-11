@@ -216,3 +216,18 @@ fn parses_macos_scutil_kde_and_no_proxy_env_entries() {
     );
     assert!(is_host_bypassed("svc.internal.corp", &no_proxy));
 }
+
+#[test]
+fn select_proxy_candidates_evaluates_inline_pac_data_override() {
+    let resolved = resolve_proxy(&ProxyConfig::Direct);
+    let url = Url::parse("https://cdn.example.com/pkg.bin").unwrap();
+    let pac_override = r#"pac_data:function FindProxyForURL(url, host) { return host.endsWith("example.com") ? "PROXY 127.0.0.1:8899; DIRECT" : "DIRECT"; }"#;
+    let dirs = select_proxy_candidates_for_url(&resolved, &[], &url, Some(pac_override));
+    assert_eq!(
+        dirs,
+        vec![
+            PacDirective::Proxy("http://127.0.0.1:8899".into()),
+            PacDirective::Direct
+        ]
+    );
+}

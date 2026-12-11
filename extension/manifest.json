@@ -32,7 +32,8 @@
     "contextMenus",
     "nativeMessaging",
     "storage",
-    "tabs"
+    "tabs",
+    "proxy"
   ],
   "host_permissions": ["<all_urls>"]
 }

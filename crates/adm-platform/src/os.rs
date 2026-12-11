@@ -24,6 +24,7 @@ pub enum BrowserKind {
     Chrome,
     Edge,
     Brave,
+    Opera,
     Firefox,
 }
 

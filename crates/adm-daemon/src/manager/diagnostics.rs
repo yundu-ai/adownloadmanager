@@ -144,5 +144,9 @@ fn resolve_browser_targets(browser_arg: &str) -> Result<Vec<BrowserKind>, String
     }
     parse_browser_kind(&trimmed)
         .map(|b| vec![b])
-        .ok_or_else(|| format!("unsupported browser '{browser_arg}' (expected chrome|edge|brave|firefox|all)"))
+        .ok_or_else(|| {
+            format!(
+                "unsupported browser '{browser_arg}' (expected chrome|edge|brave|opera|firefox|all)"
+            )
+        })
 }

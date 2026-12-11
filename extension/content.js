@@ -7,7 +7,9 @@
 
   let matchedRules = [];
   let forceCaptureHotkey = "Alt+Shift";
+  let bypassCaptureHotkey = "Alt";
   let currentModifierMode = "normal";
+  const heldKeys = new Set();
 
   // Inject MAIN-world script at document_start
   try {
@@ -55,15 +57,18 @@
     chrome.runtime.sendMessage({ kind: "media_sniffed", ...entry }).catch(() => {});
   }
 
-  function syncSiteRules(allRules, autoBest, hotkey) {
+  function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey) {
     if (globalThis.AdmRules) {
       matchedRules = globalThis.AdmRules.matchSiteRulesForHost(location.hostname, allRules || []);
     }
     if (typeof autoBest === "boolean") {
       window.__adm_floating_bar__?.setAutoBestQuality(autoBest);
     }
-    if (typeof hotkey === "string" && hotkey.trim()) {
-      forceCaptureHotkey = hotkey.trim();
+    if (typeof forceHotkey === "string" && forceHotkey.trim()) {
+      forceCaptureHotkey = forceHotkey.trim();
+    }
+    if (typeof bypassHotkey === "string" && bypassHotkey.trim()) {
+      bypassCaptureHotkey = bypassHotkey.trim();
     }
     pushRulesToMainWorld();
   }
@@ -110,7 +115,14 @@
   chrome.runtime
     .sendMessage({ kind: "get_site_rules" })
     .then((resp) => {
-      if (resp) syncSiteRules(resp.siteRules, resp.mediaAutoBestQuality, resp.forceCaptureHotkey);
+      if (resp) {
+        syncSiteRules(
+          resp.siteRules,
+          resp.mediaAutoBestQuality,
+          resp.forceCaptureHotkey,
+          resp.bypassCaptureHotkey
+        );
+      }
     })
     .catch(() => {});
 
@@ -134,7 +146,12 @@
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.kind === "site_rules_updated") {
-      syncSiteRules(msg.siteRules, msg.mediaAutoBestQuality, msg.forceCaptureHotkey);
+      syncSiteRules(
+        msg.siteRules,
+        msg.mediaAutoBestQuality,
+        msg.forceCaptureHotkey,
+        msg.bypassCaptureHotkey
+      );
     } else if (msg?.kind === "tab_media_detected" && msg.entry) {
       window.__adm_floating_bar__?.addMedia(msg.entry);
     } else if (msg?.kind === "collect_page_links") {
@@ -148,13 +165,25 @@
     return false;
   });
 
-  // Cross-platform modifier tracking (Alt/Option suppress vs customizable force-capture combo)
-  const syncModifiers = (ev) => {
-    const mode = globalThis.AdmBulk
-      ? globalThis.AdmBulk.evaluateModifierHotkeys(ev, forceCaptureHotkey)
-      : ev.altKey
+  // Cross-platform dual hotkey tracking (customizable force & bypass combos, including Ins/Del keys)
+  const computeHotkeyMode = (ev) => {
+    const state = {
+      altKey: !!ev?.altKey,
+      shiftKey: !!ev?.shiftKey,
+      ctrlKey: !!ev?.ctrlKey,
+      metaKey: !!ev?.metaKey,
+      key: ev?.key || null,
+      pressedKeys: heldKeys,
+    };
+    return globalThis.AdmBulk
+      ? globalThis.AdmBulk.evaluateModifierHotkeys(state, forceCaptureHotkey, bypassCaptureHotkey)
+      : state.altKey
       ? "suppress"
       : "normal";
+  };
+
+  const syncModifiers = (ev) => {
+    const mode = computeHotkeyMode(ev);
     if (mode !== currentModifierMode) {
       currentModifierMode = mode;
       chrome.runtime
@@ -167,19 +196,39 @@
         .catch(() => {});
     }
   };
-  window.addEventListener("keydown", syncModifiers, true);
-  window.addEventListener("keyup", syncModifiers, true);
-  window.addEventListener("blur", () =>
-    syncModifiers({ altKey: false, shiftKey: false, ctrlKey: false, metaKey: false })
+  window.addEventListener(
+    "keydown",
+    (ev) => {
+      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key);
+      if (nk) heldKeys.add(nk);
+      syncModifiers(ev);
+    },
+    true
   );
+  window.addEventListener(
+    "keyup",
+    (ev) => {
+      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key);
+      if (nk) heldKeys.delete(nk);
+      syncModifiers({
+        altKey: ev.altKey,
+        shiftKey: ev.shiftKey,
+        ctrlKey: ev.ctrlKey,
+        metaKey: ev.metaKey,
+      });
+    },
+    true
+  );
+  window.addEventListener("blur", () => {
+    heldKeys.clear();
+    syncModifiers({ altKey: false, shiftKey: false, ctrlKey: false, metaKey: false });
+  });
 
-  // Force-capture click interception when holding configured combo (default Alt+Shift / Option+Shift)
+  // Force-capture click interception when holding configured force hotkey (default Alt+Shift / Option+Shift)
   document.addEventListener(
     "click",
     (e) => {
-      const mode = globalThis.AdmBulk
-        ? globalThis.AdmBulk.evaluateModifierHotkeys(e, forceCaptureHotkey)
-        : "normal";
+      const mode = computeHotkeyMode(e);
       if (mode !== "force") return;
       const anchor = e.target?.closest?.("a[href]");
       if (!anchor) return;

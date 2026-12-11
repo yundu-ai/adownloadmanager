@@ -50,10 +50,10 @@ async fn diagnostics_native_host_install_uninstall_autostart_and_ffmpeg_status()
     assert!(!report.autostart_enabled);
     assert!(!report.ffmpeg_available);
     assert!(report.ffmpeg_capability_note.contains("pure-Rust"));
-    assert_eq!(report.native_hosts.len(), 4);
+    assert_eq!(report.native_hosts.len(), 5);
     assert!(report.native_hosts.iter().all(|h| !h.installed));
 
-    // 2. One-click install all 4 browsers (Chrome, Edge, Brave, Firefox).
+    // 2. One-click install all 5 browsers (Chrome, Edge, Brave, Opera, Firefox).
     let inst_all = send_req(
         &mut ws,
         2,
@@ -68,7 +68,7 @@ async fn diagnostics_native_host_install_uninstall_autostart_and_ffmpeg_status()
     };
     assert!(after_all.native_hosts.iter().all(|h| h.installed));
 
-    // 3. Uninstall Firefox only; other 3 remain installed.
+    // 3. Uninstall Firefox only; other 4 remain installed.
     let uninst_ff = send_req(
         &mut ws,
         3,
@@ -86,7 +86,7 @@ async fn diagnostics_native_host_install_uninstall_autostart_and_ffmpeg_status()
         .find(|h| h.browser == "firefox")
         .unwrap();
     assert!(!ff.installed);
-    assert_eq!(after_ff.native_hosts.iter().filter(|h| h.installed).count(), 3);
+    assert_eq!(after_ff.native_hosts.iter().filter(|h| h.installed).count(), 4);
 
     // 4. Enable then disable autostart and verify OsPlatform Fake actions.
     let auto_on = send_req(&mut ws, 4, MessageBody::SetAutostart { enabled: true }).await;

@@ -72,11 +72,28 @@ pub(crate) fn build_client_with_proxy_override(
     bypass_list: &[String],
     user_agent: &str,
 ) -> Option<Client> {
-    let candidates = adm_core::parse_proxy_override(proxy_override);
-    let first = candidates.into_iter().next()?;
-    let cfg = match first {
-        adm_core::PacDirective::Direct => ProxyConfig::Direct,
-        adm_core::PacDirective::Proxy(url) => ProxyConfig::Custom(url),
+    let trimmed = proxy_override.trim();
+    let cfg = if let Some(script) = trimmed.strip_prefix("pac_data:") {
+        ProxyConfig::Pac {
+            source: "browser-pac-inline".to_string(),
+            script: Some(script.to_string()),
+        }
+    } else if let Some(pac_src) = trimmed
+        .strip_prefix("pac:")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        ProxyConfig::Pac {
+            source: pac_src.to_string(),
+            script: None,
+        }
+    } else {
+        let candidates = adm_core::parse_proxy_override(trimmed);
+        let first = candidates.into_iter().next()?;
+        match first {
+            adm_core::PacDirective::Direct => ProxyConfig::Direct,
+            adm_core::PacDirective::Proxy(url) => ProxyConfig::Custom(url),
+        }
     };
     let ua = if user_agent.trim().is_empty() {
         adm_core::DEFAULT_USER_AGENT

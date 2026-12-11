@@ -1,61 +1,330 @@
 const msg = (key, fallback) => chrome.i18n?.getMessage(key) || fallback;
 
 document.getElementById("title").textContent = msg("popup_title", "ADM");
+document.getElementById("capture-label").textContent = msg("label_global_capture", "Global Interception");
 document.getElementById("reconnect").textContent = msg("btn_reconnect", "Reconnect");
 document.getElementById("sec-media").textContent = msg("sec_media", "Detected Media");
 document.getElementById("sec-tasks").textContent = msg("sec_tasks", "Active Tasks");
 
+let currentCaptureEnabled = true;
+let lastMediaSignature = null;
+let lastState = null;
+let activeTab = null;
+
+// Per-mediaUrl UI state preserved across 1s background polling so open <select> menus never reset.
+const mediaUiState = new Map();
+
+function getOrCreateMediaUi(mediaUrl) {
+  if (!mediaUiState.has(mediaUrl)) {
+    mediaUiState.set(mediaUrl, {
+      expanded: false,
+      status: "idle", // "idle" | "loading" | "ready" | "error"
+      error: null,
+      probeResult: null,
+      videoId: "",
+      audioId: "",
+      subtitleId: "",
+      audioOnly: false,
+    });
+  }
+  return mediaUiState.get(mediaUrl);
+}
+
+function renderCaptureToggle(enabled) {
+  currentCaptureEnabled = enabled !== false;
+  const bar = document.getElementById("capture-bar");
+  const stateEl = document.getElementById("capture-state");
+  const btn = document.getElementById("capture-toggle");
+  bar.classList.toggle("paused", !currentCaptureEnabled);
+  stateEl.textContent = currentCaptureEnabled
+    ? msg("capture_enabled_hint", "Intercepting matching browser downloads")
+    : msg("capture_paused_hint", "Paused — browser handles downloads natively");
+  btn.textContent = currentCaptureEnabled
+    ? msg("btn_capture_on", "Enabled")
+    : msg("btn_capture_off", "Paused");
+  btn.className = `switch-btn ${currentCaptureEnabled ? "on" : "off"}`;
+  btn.setAttribute("aria-pressed", String(currentCaptureEnabled));
+}
+
+async function probeMediaEntry(entry) {
+  const ui = getOrCreateMediaUi(entry.mediaUrl);
+  ui.expanded = true;
+  if (ui.status === "loading" || ui.status === "ready") {
+    renderMediaList(lastState?.media || [], activeTab);
+    return;
+  }
+  if (entry.mediaKind !== "hls" && entry.mediaKind !== "dash") {
+    ui.status = "ready";
+    ui.probeResult = null;
+    renderMediaList(lastState?.media || [], activeTab);
+    return;
+  }
+  ui.status = "loading";
+  ui.error = null;
+  renderMediaList(lastState?.media || [], activeTab);
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      kind: "probe_media_for_panel",
+      mediaUrl: entry.mediaUrl,
+      pageUrl: entry.pageUrl || activeTab?.url || null,
+      pageTitle: entry.pageTitle || activeTab?.title || null,
+    });
+    if (resp?.ok && resp.result) {
+      ui.status = "ready";
+      ui.probeResult = resp.result;
+      const model = AdmRules.buildPopupMediaPickerModel(resp.result, entry);
+      ui.videoId = model.videoVariants[0]?.id || "";
+      ui.audioId = model.audioTracks[0]?.id || "";
+      ui.subtitleId = "";
+      ui.audioOnly = false;
+    } else {
+      ui.status = "error";
+      ui.error = resp?.error || msg("err_probe_failed", "Probe failed");
+    }
+  } catch (err) {
+    ui.status = "error";
+    ui.error = String(err);
+  }
+  renderMediaList(lastState?.media || [], activeTab);
+}
+
+function submitMediaDownload(entry, selection, suggestedTitle) {
+  chrome.runtime.sendMessage({
+    kind: "popup_download_media",
+    mediaUrl: entry.mediaUrl,
+    pageUrl: entry.pageUrl || activeTab?.url || null,
+    pageTitle: suggestedTitle || entry.pageTitle || activeTab?.title || null,
+    selection: selection || null,
+  });
+}
+
+function buildPickerPanel(entry, ui) {
+  const panel = document.createElement("div");
+  panel.className = "picker";
+
+  if (ui.status === "loading") {
+    const note = document.createElement("div");
+    note.className = "status-note";
+    note.textContent = msg("status_probing", "Probing variants & tracks...");
+    panel.appendChild(note);
+    return panel;
+  }
+
+  if (ui.status === "error") {
+    const errDiv = document.createElement("div");
+    errDiv.className = "drm-banner";
+    errDiv.textContent = ui.error || msg("err_probe_failed", "Probe failed");
+    panel.appendChild(errDiv);
+    return panel;
+  }
+
+  const model = AdmRules.buildPopupMediaPickerModel(ui.probeResult, entry);
+  if (model.drmProtected) {
+    const drmDiv = document.createElement("div");
+    drmDiv.className = "drm-banner";
+    drmDiv.textContent = `🔒 ${model.drmMessage || msg("badge_drm_disabled", "DRM Protected — Download Disabled")}`;
+    panel.appendChild(drmDiv);
+    return panel;
+  }
+
+  let videoSel = null;
+  if (model.videoVariants.length > 0) {
+    const lbl = document.createElement("label");
+    lbl.textContent = msg("label_video_variant", "Video Quality");
+    videoSel = document.createElement("select");
+    for (const v of model.videoVariants) {
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      opt.textContent = v.label;
+      videoSel.appendChild(opt);
+    }
+    if (ui.videoId) videoSel.value = ui.videoId;
+    videoSel.disabled = ui.audioOnly;
+    videoSel.onchange = () => {
+      ui.videoId = videoSel.value;
+    };
+    lbl.appendChild(videoSel);
+    panel.appendChild(lbl);
+  }
+
+  if (model.audioTracks.length > 0) {
+    const lbl = document.createElement("label");
+    lbl.textContent = msg("label_audio_track", "Audio Track");
+    const audioSel = document.createElement("select");
+    for (const a of model.audioTracks) {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = a.label;
+      audioSel.appendChild(opt);
+    }
+    if (ui.audioId) audioSel.value = ui.audioId;
+    audioSel.onchange = () => {
+      ui.audioId = audioSel.value;
+    };
+    lbl.appendChild(audioSel);
+    panel.appendChild(lbl);
+  }
+
+  let subSel = null;
+  if (model.subtitleTracks.length > 0) {
+    const lbl = document.createElement("label");
+    lbl.textContent = msg("label_subtitle_track", "Subtitle Track");
+    subSel = document.createElement("select");
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = msg("opt_subtitle_none", "None");
+    subSel.appendChild(noneOpt);
+    for (const st of model.subtitleTracks) {
+      const opt = document.createElement("option");
+      opt.value = st.id;
+      opt.textContent = st.label;
+      subSel.appendChild(opt);
+    }
+    subSel.value = ui.subtitleId || "";
+    subSel.disabled = ui.audioOnly;
+    subSel.onchange = () => {
+      ui.subtitleId = subSel.value;
+    };
+    lbl.appendChild(subSel);
+    panel.appendChild(lbl);
+  }
+
+  if (model.audioTracks.length > 0 || model.videoVariants.length > 0) {
+    const checkLbl = document.createElement("label");
+    checkLbl.className = "check-row";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = ui.audioOnly;
+    cb.onchange = () => {
+      ui.audioOnly = cb.checked;
+      if (videoSel) videoSel.disabled = ui.audioOnly;
+      if (subSel) subSel.disabled = ui.audioOnly;
+    };
+    const span = document.createElement("span");
+    span.textContent = msg("label_audio_only", "Audio Only");
+    checkLbl.appendChild(cb);
+    checkLbl.appendChild(span);
+    panel.appendChild(checkLbl);
+  }
+
+  const dlBtn = document.createElement("button");
+  dlBtn.type = "button";
+  dlBtn.textContent = msg("btn_download_selected", "Download Selected");
+  dlBtn.onclick = () => {
+    const selection = AdmRules.buildPopupMediaSelection(model, ui);
+    submitMediaDownload(entry, selection, model.suggestedTitle);
+  };
+  panel.appendChild(dlBtn);
+  return panel;
+}
+
+function renderMediaList(mediaItems, tab) {
+  const mediaEl = document.getElementById("media");
+  mediaEl.innerHTML = "";
+  if (!mediaItems.length) {
+    mediaEl.innerHTML = `<div class="empty">${msg("empty_media", "No media detected.")}</div>`;
+    return;
+  }
+
+  for (const m of mediaItems) {
+    const ui = getOrCreateMediaUi(m.mediaUrl);
+    const div = document.createElement("div");
+    div.className = "item";
+    const titleText = m.pageTitle || tab?.title || "";
+    div.innerHTML = `<div class="media-head"><strong>[${m.mediaKind.toUpperCase()}]</strong> <span class="title"></span></div><div class="url"></div>`;
+    div.querySelector(".title").textContent = titleText;
+    div.querySelector(".url").textContent = m.mediaUrl;
+    const headEl = div.querySelector(".media-head");
+    headEl.style.cursor = "pointer";
+    headEl.onclick = () => {
+      if (ui.expanded) {
+        ui.expanded = false;
+        renderMediaList(mediaItems, tab);
+      } else {
+        probeMediaEntry(m);
+      }
+    };
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    const probeBtn = document.createElement("button");
+    probeBtn.type = "button";
+    probeBtn.className = "secondary";
+    probeBtn.textContent = ui.expanded
+      ? msg("btn_hide_quality", "Hide Options")
+      : msg("btn_select_quality", "Select Quality");
+    probeBtn.onclick = () => {
+      if (ui.expanded) {
+        ui.expanded = false;
+        renderMediaList(mediaItems, tab);
+      } else {
+        probeMediaEntry(m);
+      }
+    };
+    actions.appendChild(probeBtn);
+
+    const quickBtn = document.createElement("button");
+    quickBtn.type = "button";
+    quickBtn.textContent = msg("btn_download_remux", "Download & Remux");
+    quickBtn.disabled = !!m.isDrmHint || !!ui.probeResult?.is_drm_protected;
+    quickBtn.onclick = () => submitMediaDownload(m, null, titleText);
+    actions.appendChild(quickBtn);
+
+    div.appendChild(actions);
+
+    if (ui.expanded) {
+      div.appendChild(buildPickerPanel(m, ui));
+    }
+    mediaEl.appendChild(div);
+  }
+}
+
+function renderTasks(tasks) {
+  const tasksEl = document.getElementById("tasks");
+  tasksEl.innerHTML = "";
+  if (!tasks.length) {
+    tasksEl.innerHTML = `<div class="empty">${msg("empty_tasks", "No downloads yet.")}</div>`;
+    return;
+  }
+  for (const t of tasks) {
+    const pct = t.total_bytes
+      ? `${((t.downloaded_bytes * 100) / t.total_bytes).toFixed(1)}%`
+      : `${t.downloaded_bytes} B`;
+    const div = document.createElement("div");
+    div.className = "item";
+    div.textContent = `${t.filename} — ${t.status} (${pct}, ${Math.round(t.speed_bps / 1024)} KB/s)`;
+    tasksEl.appendChild(div);
+  }
+}
+
 async function refresh() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  activeTab = tab || null;
   const state = await chrome.runtime.sendMessage({ kind: "popup_state", tabId: tab?.id ?? -1 });
+  if (!state) return;
+  lastState = state;
 
   const badge = document.getElementById("status");
   badge.textContent = msg(`status_${state.mode}`, state.mode);
   badge.className = `badge ${state.mode}`;
 
-  const mediaEl = document.getElementById("media");
-  mediaEl.innerHTML = "";
-  if (!state.media.length) {
-    mediaEl.innerHTML = `<div class="empty">${msg("empty_media", "No media detected.")}</div>`;
-  } else {
-    for (const m of state.media) {
-      const div = document.createElement("div");
-      div.className = "item";
-      const titleText = m.pageTitle || tab?.title || "";
-      div.innerHTML = `<div><strong>[${m.mediaKind.toUpperCase()}]</strong> <span class="title"></span></div><div class="url"></div>`;
-      div.querySelector(".title").textContent = titleText;
-      div.querySelector(".url").textContent = m.mediaUrl;
-      const btn = document.createElement("button");
-      btn.textContent = msg("btn_download_remux", "Download & Remux");
-      btn.onclick = () => {
-        chrome.runtime.sendMessage({
-          kind: "popup_download_media",
-          mediaUrl: m.mediaUrl,
-          pageUrl: m.pageUrl || tab?.url || null,
-          pageTitle: titleText || null,
-        });
-      };
-      div.appendChild(btn);
-      mediaEl.appendChild(div);
-    }
+  renderCaptureToggle(state.captureEnabled);
+
+  const sig = (state.media || []).map((m) => `${m.mediaUrl}|${m.pageTitle || ""}|${m.isDrmHint ? 1 : 0}`).join("\n");
+  if (sig !== lastMediaSignature) {
+    lastMediaSignature = sig;
+    renderMediaList(state.media || [], tab);
   }
 
-  const tasksEl = document.getElementById("tasks");
-  tasksEl.innerHTML = "";
-  if (!state.tasks.length) {
-    tasksEl.innerHTML = `<div class="empty">${msg("empty_tasks", "No downloads yet.")}</div>`;
-  } else {
-    for (const t of state.tasks) {
-      const pct = t.total_bytes
-        ? `${((t.downloaded_bytes * 100) / t.total_bytes).toFixed(1)}%`
-        : `${t.downloaded_bytes} B`;
-      const div = document.createElement("div");
-      div.className = "item";
-      div.textContent = `${t.filename} — ${t.status} (${pct}, ${Math.round(t.speed_bps / 1024)} KB/s)`;
-      tasksEl.appendChild(div);
-    }
-  }
+  renderTasks(state.tasks || []);
 }
+
+document.getElementById("capture-toggle").onclick = async () => {
+  const next = !currentCaptureEnabled;
+  const resp = await chrome.runtime.sendMessage({ kind: "popup_set_capture_enabled", enabled: next });
+  renderCaptureToggle(resp?.captureEnabled ?? next);
+};
 
 document.getElementById("reconnect").onclick = async () => {
   await chrome.runtime.sendMessage({ kind: "popup_reconnect" });

@@ -110,7 +110,7 @@ enum Commands {
     },
     /// Query current Download Tasks from `adm-daemon` over local IPC.
     List,
-    /// Install browser Native Messaging host manifest (Chrome, Edge, Brave, Firefox, or all).
+    /// Install browser Native Messaging host manifest (Chrome, Edge, Brave, Opera, Firefox, or all).
     InstallNativeHost {
         #[arg(long, default_value = "all")]
         browser: String,
@@ -121,7 +121,7 @@ enum Commands {
         #[arg(long)]
         manifest_out: Option<PathBuf>,
     },
-    /// Uninstall browser Native Messaging host manifest (Chrome, Edge, Brave, Firefox, or all).
+    /// Uninstall browser Native Messaging host manifest (Chrome, Edge, Brave, Opera, Firefox, or all).
     UninstallNativeHost {
         #[arg(long, default_value = "all")]
         browser: String,

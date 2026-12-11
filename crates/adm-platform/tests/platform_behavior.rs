@@ -1,13 +1,14 @@
 use adm_platform::{
-    autostart_file_path, build_linux_autostart_desktop, build_macos_launch_agent_plist,
-    build_native_host_manifest_json, daemon_lock_path, data_dir, days_from_civil,
-    default_download_dir, detect_antivirus_presets_in_dirs, gui_lock_path, init_data_dir_override,
-    ipc_token_path, is_portable_mode, local_socket_endpoint, locales_dir,
-    native_host_manifest_path, os_default_data_dir, platform_wake_timer_capability_note,
-    resolve_data_dir_with, unix_secs_to_win32_filetime, utc_wall_clock_from_unix_secs,
-    windows_native_host_reg_key, windows_shutdown_args, AntivirusPreset, BrowserKind,
-    FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction, PowerAction, RealOsPlatform,
-    SingleInstanceLock, TargetOs, WakeTimerStatus, PORTABLE_DATA_SUBDIR, PORTABLE_FLAG_FILE,
+    all_browsers, autostart_file_path, browser_slug, build_linux_autostart_desktop,
+    build_macos_launch_agent_plist, build_native_host_manifest_json, daemon_lock_path, data_dir,
+    days_from_civil, default_download_dir, detect_antivirus_presets_in_dirs, gui_lock_path,
+    init_data_dir_override, ipc_token_path, is_portable_mode, local_socket_endpoint, locales_dir,
+    native_host_manifest_path, os_default_data_dir, parse_browser_kind,
+    platform_wake_timer_capability_note, resolve_data_dir_with, unix_secs_to_win32_filetime,
+    utc_wall_clock_from_unix_secs, windows_native_host_reg_key, windows_shutdown_args,
+    AntivirusPreset, BrowserKind, FakeOsPlatform, FfmpegInfo, OsPlatform, PlatformAction,
+    PowerAction, RealOsPlatform, SingleInstanceLock, TargetOs, WakeTimerStatus,
+    PORTABLE_DATA_SUBDIR, PORTABLE_FLAG_FILE,
 };
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -437,4 +438,56 @@ fn antivirus_presets_detection_covers_windows_unix_and_fake_platform() {
     assert_eq!(fake.detect_antivirus_presets(), custom);
 
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn opera_native_host_paths_registry_and_manifest_cover_all_platforms() {
+    let home = PathBuf::from("/home/tester");
+    let local_app = PathBuf::from("/appdata/local");
+    let host_exe = PathBuf::from("/opt/adm/adm-native-host");
+
+    assert_eq!(
+        all_browsers(),
+        [
+            BrowserKind::Chrome,
+            BrowserKind::Edge,
+            BrowserKind::Brave,
+            BrowserKind::Opera,
+            BrowserKind::Firefox,
+        ]
+    );
+    assert_eq!(parse_browser_kind("opera"), Some(BrowserKind::Opera));
+    assert_eq!(parse_browser_kind("OPERA"), Some(BrowserKind::Opera));
+    assert_eq!(browser_slug(BrowserKind::Opera), "opera");
+
+    assert!(
+        native_host_manifest_path(TargetOs::Windows, BrowserKind::Opera, &home, &local_app)
+            .ends_with("ADM/native-messaging/opera/com.adm.downloader.json")
+    );
+    assert_eq!(
+        windows_native_host_reg_key(BrowserKind::Opera),
+        r"HKCU\Software\Opera Software\Opera Stable\NativeMessagingHosts\com.adm.downloader"
+    );
+    assert!(
+        native_host_manifest_path(TargetOs::MacOs, BrowserKind::Opera, &home, &local_app)
+            .ends_with("Library/Application Support/com.operasoftware.Opera/NativeMessagingHosts/com.adm.downloader.json")
+    );
+    assert!(
+        native_host_manifest_path(TargetOs::Linux, BrowserKind::Opera, &home, &local_app)
+            .ends_with(".config/opera/NativeMessagingHosts/com.adm.downloader.json")
+    );
+
+    let opera_json: serde_json::Value = serde_json::from_str(&build_native_host_manifest_json(
+        BrowserKind::Opera,
+        &host_exe,
+        Some("operacustomextensionid0000000000"),
+    ))
+    .unwrap();
+    assert_eq!(opera_json["name"], "com.adm.downloader");
+    assert_eq!(opera_json["type"], "stdio");
+    assert_eq!(
+        opera_json["allowed_origins"][0],
+        "chrome-extension://operacustomextensionid0000000000/"
+    );
+    assert!(opera_json.get("allowed_extensions").is_none());
 }

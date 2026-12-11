@@ -32,6 +32,8 @@ impl DownloadManager {
                     site_rules,
                     media_auto_best_quality: cfg.media_auto_best_quality,
                     force_capture_hotkey: cfg.force_capture_hotkey,
+                    bypass_capture_hotkey: cfg.bypass_capture_hotkey,
+                    media_panel: cfg.media_panel,
                 }
             }
             MessageBody::Ping => MessageBody::Pong,

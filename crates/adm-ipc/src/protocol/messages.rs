@@ -10,7 +10,11 @@ use super::dto::{
 use super::grabber::{
     GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto, GrabberTemplateDto,
 };
-use crate::settings::{AppSettings, ConflictPolicy};
+use crate::settings::{AppSettings, ConflictPolicy, MediaPanelSettings};
+
+fn default_bypass_capture_hotkey() -> String {
+    "Alt".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -32,6 +36,8 @@ pub enum MessageBody {
         #[serde(default)] site_rules: Vec<SiteRule>,
         #[serde(default)] media_auto_best_quality: bool,
         #[serde(default)] force_capture_hotkey: String,
+        #[serde(default = "default_bypass_capture_hotkey")] bypass_capture_hotkey: String,
+        #[serde(default)] media_panel: MediaPanelSettings,
     },
     /// Broadcast to connected extensions/clients whenever capture rules, excluded domains, or Site Rules change.
     ConfigUpdated {
@@ -40,6 +46,8 @@ pub enum MessageBody {
         #[serde(default)] site_rules: Vec<SiteRule>,
         #[serde(default)] media_auto_best_quality: bool,
         #[serde(default)] force_capture_hotkey: String,
+        #[serde(default = "default_bypass_capture_hotkey")] bypass_capture_hotkey: String,
+        #[serde(default)] media_panel: MediaPanelSettings,
     },
     ListSiteRules,
     SiteRulesList {
@@ -374,12 +382,12 @@ pub enum MessageBody {
     GetDiagnostics,
     DiagnosticsReport { report: HealthDiagnosticsDto },
     InstallNativeHost {
-        /// `"chrome"` | `"edge"` | `"brave"` | `"firefox"` | `"all"`
+        /// `"chrome"` | `"edge"` | `"brave"` | `"opera"` | `"firefox"` | `"all"`
         browser: String,
         #[serde(default)] extension_id: Option<String>,
     },
     UninstallNativeHost {
-        /// `"chrome"` | `"edge"` | `"brave"` | `"firefox"` | `"all"`
+        /// `"chrome"` | `"edge"` | `"brave"` | `"opera"` | `"firefox"` | `"all"`
         browser: String,
     },
     SetAutostart { enabled: bool },
