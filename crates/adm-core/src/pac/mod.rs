@@ -1,9 +1,30 @@
+pub mod dns;
 mod eval;
+mod host_fns;
 
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::path::Path;
 
-pub use eval::eval_pac_directive;
+pub use dns::{clear_dns_cache, dns_resolve, my_ip_address, with_scoped_dns_overrides, DnsOverrideGuard};
+pub use eval::{eval_pac_directive, eval_pac_directive_with_dns};
+
+/// A single parsed directive entry from a PAC return string (preserving failover order).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PacDirective {
+    Direct,
+    Proxy(String),
+}
+
+impl PacDirective {
+    pub fn as_proxy_url(&self) -> Option<&str> {
+        match self {
+            Self::Direct => None,
+            Self::Proxy(url) => Some(url.as_str()),
+        }
+    }
+}
 
 /// Load PAC script text from a local file path, `file://` URI, or `http(s)://` URL.
 pub fn load_pac_script_blocking(source: &str) -> Option<String> {
@@ -74,38 +95,95 @@ pub fn detect_system_pac_url() -> Option<String> {
     adm_platform::detect_system_pac_url()
 }
 
-/// Parse a PAC directive string (e.g. `"PROXY 127.0.0.1:8080; DIRECT"` or `"SOCKS5 10.0.0.1:1080"`)
-/// into a normalized `reqwest`-compatible proxy URL (`None` = `DIRECT`).
-pub fn parse_pac_directive(result: &str) -> Option<String> {
+/// Parse ALL semicolon-separated PAC directives in priority order (supporting failover).
+pub fn parse_pac_directives(result: &str) -> Vec<PacDirective> {
+    let mut out = Vec::new();
     for part in result.split(';') {
         let mut tokens = part.trim().split_whitespace();
         let Some(kind) = tokens.next() else {
             continue;
         };
         match kind.to_ascii_uppercase().as_str() {
-            "DIRECT" => return None,
+            "DIRECT" => {
+                if !out.contains(&PacDirective::Direct) {
+                    out.push(PacDirective::Direct);
+                }
+            }
             "PROXY" | "HTTP" => {
                 if let Some(hp) = tokens.next() {
-                    return Some(format!("http://{hp}"));
+                    let url = if hp.contains("://") {
+                        hp.to_string()
+                    } else {
+                        format!("http://{hp}")
+                    };
+                    let dir = PacDirective::Proxy(url);
+                    if !out.contains(&dir) {
+                        out.push(dir);
+                    }
                 }
             }
             "HTTPS" => {
                 if let Some(hp) = tokens.next() {
-                    return Some(format!("https://{hp}"));
+                    let url = if hp.contains("://") {
+                        hp.to_string()
+                    } else {
+                        format!("https://{hp}")
+                    };
+                    let dir = PacDirective::Proxy(url);
+                    if !out.contains(&dir) {
+                        out.push(dir);
+                    }
                 }
             }
             "SOCKS" | "SOCKS4" | "SOCKS5" => {
                 if let Some(hp) = tokens.next() {
-                    return Some(format!("socks5h://{hp}"));
+                    let url = if hp.contains("://") {
+                        hp.to_string()
+                    } else {
+                        format!("socks5h://{hp}")
+                    };
+                    let dir = PacDirective::Proxy(url);
+                    if !out.contains(&dir) {
+                        out.push(dir);
+                    }
                 }
             }
             _ => {}
         }
     }
-    None
+    out
 }
 
-/// Evaluate a PAC script's `FindProxyForURL(url, host)` function and return the selected proxy URL (`None` = `DIRECT`).
+/// Parse a PAC directive string into the first `reqwest`-compatible proxy URL (`None` = `DIRECT`).
+pub fn parse_pac_directive(result: &str) -> Option<String> {
+    match parse_pac_directives(result).into_iter().next() {
+        Some(PacDirective::Proxy(url)) => Some(url),
+        _ => None,
+    }
+}
+
+/// Evaluate a PAC script's `FindProxyForURL(url, host)` and return ALL parsed directives in failover order.
+pub fn evaluate_pac_directives(script: &str, url: &str, host: &str) -> Vec<PacDirective> {
+    let Some(directive) = eval_pac_directive(script, url, host) else {
+        return Vec::new();
+    };
+    parse_pac_directives(&directive)
+}
+
+/// Evaluate a PAC script with scoped DNS overrides and return ALL parsed directives in failover order.
+pub fn evaluate_pac_directives_with_dns(
+    script: &str,
+    url: &str,
+    host: &str,
+    dns_overrides: HashMap<String, Option<String>>,
+) -> Vec<PacDirective> {
+    let Some(directive) = eval_pac_directive_with_dns(script, url, host, dns_overrides) else {
+        return Vec::new();
+    };
+    parse_pac_directives(&directive)
+}
+
+/// Evaluate a PAC script's `FindProxyForURL(url, host)` and return the primary proxy URL (`None` = `DIRECT`).
 pub fn evaluate_pac_script(script: &str, url: &str, host: &str) -> Option<String> {
     let directive = eval_pac_directive(script, url, host)?;
     parse_pac_directive(&directive)
@@ -147,6 +225,16 @@ pub fn dns_domain_is(host: &str, domain: &str) -> bool {
 
 pub fn is_plain_host_name(host: &str) -> bool {
     !host.contains('.')
+}
+
+pub fn local_host_or_domain_is(host: &str, hostdom: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    let d = hostdom.to_ascii_lowercase();
+    h == d || d.starts_with(&format!("{h}."))
+}
+
+pub fn dns_domain_levels(host: &str) -> usize {
+    host.bytes().filter(|&b| b == b'.').count()
 }
 
 pub fn is_in_net(host: &str, pattern: &str, mask: &str) -> bool {

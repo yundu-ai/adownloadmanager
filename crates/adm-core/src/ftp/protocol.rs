@@ -1,15 +1,68 @@
-//! Async RFC 959 / RFC 4217 FTP and FTPS (explicit TLS) protocol client.
+//! Async RFC 959 / RFC 2428 / RFC 4217 FTP and FTPS (explicit TLS) protocol client
+//! with Passive (EPSV/PASV), Active (PORT/EPRT), proxy tunneling, and control-channel reuse.
 
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::ClientConfig;
+use serde::{Deserialize, Serialize};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncReadExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{timeout, Duration};
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
 
+use super::wire::{
+    build_tls_client_config, parse_epsv_port, parse_pasv_addr, read_ftp_response, write_ftp_line,
+};
 use crate::error::{AdmError, Result};
+use crate::proxy::{
+    open_http_connect_tunnel, open_socks5_tunnel, split_proxy_url_auth, ProxyTarget,
+};
+
+/// FTP data connection transfer mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FtpDataMode {
+    /// Try Passive (EPSV/PASV) first, automatically fall back to Active (PORT/EPRT) on failure.
+    #[default]
+    Auto,
+    /// Passive mode only (EPSV -> PASV).
+    Passive,
+    /// Active mode only (PORT for IPv4 with EPRT fallback, EPRT for IPv6).
+    Active,
+}
+
+impl FtpDataMode {
+    pub fn from_setting_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "passive" | "pasv" => Self::Passive,
+            "active" | "port" | "eprt" => Self::Active,
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Resolved proxy transport for FTP control and data channels.
+#[derive(Debug, Clone)]
+pub enum FtpProxy {
+    HttpConnect(ProxyTarget),
+    Socks5(ProxyTarget),
+    FtpGateway(ProxyTarget),
+}
+
+impl FtpProxy {
+    pub fn from_proxy_url(proxy_url: &str) -> Result<Self> {
+        let target = split_proxy_url_auth(proxy_url)?;
+        if target.is_socks5() {
+            Ok(Self::Socks5(target))
+        } else if target.is_ftp() {
+            Ok(Self::FtpGateway(target))
+        } else {
+            Ok(Self::HttpConnect(target))
+        }
+    }
+}
 
 pub enum FtpStream {
     Plain(TcpStream),
@@ -33,20 +86,23 @@ enum ControlStream {
 pub struct FtpControl {
     stream: ControlStream,
     host: String,
+    port: u16,
+    local_addr: Option<SocketAddr>,
     use_tls: bool,
     tls_config: Option<Arc<ClientConfig>>,
+    proxy: Option<FtpProxy>,
     io_timeout: Duration,
 }
 
 impl FtpControl {
-    /// Connect to an FTP or explicit FTPS (`AUTH TLS` + `PBSZ 0` + `PROT P`) server.
+    /// Connect directly to an FTP or explicit FTPS (`AUTH TLS` + `PBSZ 0` + `PROT P`) server.
     pub async fn connect_clean(
         host: &str,
         port: u16,
         use_tls: bool,
         io_timeout: Duration,
     ) -> Result<Self> {
-        Self::connect_with_tls(host, port, use_tls, None, io_timeout).await
+        Self::connect_with_options(host, port, use_tls, None, None, io_timeout).await
     }
 
     /// Connect with an optional custom `rustls::ClientConfig` (used for custom roots / FTPS tests).
@@ -57,10 +113,42 @@ impl FtpControl {
         custom_tls: Option<Arc<ClientConfig>>,
         io_timeout: Duration,
     ) -> Result<Self> {
-        let tcp = timeout(io_timeout, TcpStream::connect((host, port)))
-            .await
-            .map_err(|_| AdmError::Protocol(format!("FTP connect timed out: {host}:{port}")))?
-            .map_err(AdmError::Io)?;
+        Self::connect_with_options(host, port, use_tls, custom_tls, None, io_timeout).await
+    }
+
+    /// Connect to FTP/FTPS optionally through an HTTP CONNECT, SOCKS5, or FTP Gateway proxy.
+    pub async fn connect_with_options(
+        host: &str,
+        port: u16,
+        use_tls: bool,
+        custom_tls: Option<Arc<ClientConfig>>,
+        proxy: Option<FtpProxy>,
+        io_timeout: Duration,
+    ) -> Result<Self> {
+        let tcp = match &proxy {
+            None => timeout(io_timeout, TcpStream::connect((host, port)))
+                .await
+                .map_err(|_| AdmError::Protocol(format!("FTP connect timed out: {host}:{port}")))?
+                .map_err(AdmError::Io)?,
+            Some(FtpProxy::HttpConnect(target)) => {
+                open_http_connect_tunnel(target, host, port, io_timeout).await?
+            }
+            Some(FtpProxy::Socks5(target)) => {
+                open_socks5_tunnel(target, host, port, io_timeout).await?
+            }
+            Some(FtpProxy::FtpGateway(target)) => {
+                timeout(io_timeout, TcpStream::connect((target.host.as_str(), target.port)))
+                    .await
+                    .map_err(|_| {
+                        AdmError::Protocol(format!(
+                            "FTP proxy connect timed out: {}:{}",
+                            target.host, target.port
+                        ))
+                    })?
+                    .map_err(AdmError::Io)?
+            }
+        };
+        let local_addr = tcp.local_addr().ok();
 
         let mut reader = BufReader::new(tcp);
         let (code, msg) = read_ftp_response(&mut reader, io_timeout).await?;
@@ -95,8 +183,11 @@ impl FtpControl {
             let mut ctrl = Self {
                 stream: ControlStream::Tls(Box::new(BufReader::new(tls))),
                 host: host.to_string(),
+                port,
+                local_addr,
                 use_tls: true,
                 tls_config: Some(cfg),
+                proxy,
                 io_timeout,
             };
             let _ = ctrl.command("PBSZ 0").await?;
@@ -111,14 +202,44 @@ impl FtpControl {
             Ok(Self {
                 stream: ControlStream::Plain(reader),
                 host: host.to_string(),
+                port,
+                local_addr,
                 use_tls: false,
                 tls_config: None,
+                proxy,
                 io_timeout,
             })
         }
     }
 
     pub async fn login(&mut self, username: &str, password: &str) -> Result<()> {
+        if let Some(FtpProxy::FtpGateway(gw)) = self.proxy.clone() {
+            if let Some(gw_auth) = &gw.auth {
+                let (c, m) = self.command(&format!("USER {}", gw_auth.username)).await?;
+                if c == 331 {
+                    let (pc, pm) = self.command(&format!("PASS {}", gw_auth.password)).await?;
+                    if pc != 230 && pc != 202 && pc != 332 {
+                        return Err(AdmError::Protocol(format!(
+                            "FTP proxy auth failed ({pc}): {pm}"
+                        )));
+                    }
+                } else if c != 230 && c != 332 {
+                    return Err(AdmError::Protocol(format!(
+                        "FTP proxy USER rejected ({c}): {m}"
+                    )));
+                }
+            }
+            let target_user = if self.port == 21 {
+                format!("{username}@{}", self.host)
+            } else {
+                format!("{username}@{}:{}", self.host, self.port)
+            };
+            return self.login_plain(&target_user, password).await;
+        }
+        self.login_plain(username, password).await
+    }
+
+    async fn login_plain(&mut self, username: &str, password: &str) -> Result<()> {
         let (code, msg) = self.command(&format!("USER {username}")).await?;
         match code {
             230 => Ok(()),
@@ -165,16 +286,48 @@ impl FtpControl {
         Ok(code == 350)
     }
 
-    /// Open passive data TCP socket, send optional `REST` + `RETR` (expecting `125`/`150`),
-    /// and perform RFC 4217 TLS handshake on the data channel AFTER `RETR` starts.
+    /// Open a data stream for `RETR` using the requested `FtpDataMode` (`Auto`, `Passive`, or `Active`).
+    pub async fn open_retr_stream_with_mode(
+        &mut self,
+        remote_path: &str,
+        start_offset: u64,
+        mode: FtpDataMode,
+    ) -> Result<FtpStream> {
+        match mode {
+            FtpDataMode::Passive => self.open_passive_retr_stream(remote_path, start_offset).await,
+            FtpDataMode::Active => self.open_active_retr_stream(remote_path, start_offset).await,
+            FtpDataMode::Auto => match self.open_passive_retr_stream(remote_path, start_offset).await
+            {
+                Ok(s) => Ok(s),
+                Err(_) if self.proxy.is_none() => {
+                    self.open_active_retr_stream(remote_path, start_offset).await
+                }
+                Err(e) => Err(e),
+            },
+        }
+    }
+
     pub async fn open_retr_stream(
         &mut self,
         remote_path: &str,
         start_offset: u64,
     ) -> Result<FtpStream> {
+        self.open_retr_stream_with_mode(remote_path, start_offset, FtpDataMode::Auto)
+            .await
+    }
+
+    async fn open_passive_retr_stream(
+        &mut self,
+        remote_path: &str,
+        start_offset: u64,
+    ) -> Result<FtpStream> {
+        let epsv_host = match &self.proxy {
+            Some(FtpProxy::FtpGateway(gw)) => gw.host.clone(),
+            _ => self.host.clone(),
+        };
         let (data_host, data_port) = match self.command("EPSV").await {
             Ok((229, msg)) => parse_epsv_port(&msg)
-                .map(|p| (self.host.clone(), p))
+                .map(|p| (epsv_host, p))
                 .ok_or_else(|| AdmError::Protocol(format!("invalid EPSV reply: {msg}")))?,
             _ => {
                 let (code, msg) = self.command("PASV").await?;
@@ -186,13 +339,77 @@ impl FtpControl {
             }
         };
 
-        let tcp = timeout(
-            self.io_timeout,
-            TcpStream::connect((data_host.as_str(), data_port)),
-        )
-        .await
-        .map_err(|_| AdmError::Protocol("FTP data connect timed out".into()))?
-        .map_err(AdmError::Io)?;
+        let tcp = match &self.proxy {
+            Some(FtpProxy::HttpConnect(target)) => {
+                open_http_connect_tunnel(target, &data_host, data_port, self.io_timeout).await?
+            }
+            Some(FtpProxy::Socks5(target)) => {
+                open_socks5_tunnel(target, &data_host, data_port, self.io_timeout).await?
+            }
+            None | Some(FtpProxy::FtpGateway(_)) => timeout(
+                self.io_timeout,
+                TcpStream::connect((data_host.as_str(), data_port)),
+            )
+            .await
+            .map_err(|_| AdmError::Protocol("FTP passive data connect timed out".into()))?
+            .map_err(AdmError::Io)?,
+        };
+
+        if start_offset > 0 && !self.rest(start_offset).await? {
+            return Err(AdmError::Protocol(format!(
+                "FTP REST {start_offset} rejected"
+            )));
+        }
+        self.start_retr(remote_path).await?;
+        self.wrap_data_stream(tcp).await
+    }
+
+    async fn open_active_retr_stream(
+        &mut self,
+        remote_path: &str,
+        start_offset: u64,
+    ) -> Result<FtpStream> {
+        let bind_ip = self
+            .local_addr
+            .map(|a| a.ip())
+            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let listener = TcpListener::bind((bind_ip, 0)).await?;
+        let listen_addr = listener.local_addr()?;
+
+        match listen_addr {
+            SocketAddr::V4(v4) => {
+                let oct = v4.ip().octets();
+                let port = v4.port();
+                let port_cmd = format!(
+                    "PORT {},{},{},{},{},{}",
+                    oct[0],
+                    oct[1],
+                    oct[2],
+                    oct[3],
+                    port >> 8,
+                    port & 0xFF
+                );
+                let (code, msg) = self.command(&port_cmd).await?;
+                if code != 200 {
+                    let eprt_cmd = format!("EPRT |1|{}|{port}|", v4.ip());
+                    let (ec, em) = self.command(&eprt_cmd).await?;
+                    if ec != 200 {
+                        return Err(AdmError::Protocol(format!(
+                            "FTP active PORT ({code}: {msg}) and EPRT ({ec}: {em}) failed"
+                        )));
+                    }
+                }
+            }
+            SocketAddr::V6(v6) => {
+                let eprt_cmd = format!("EPRT |2|{}|{}|", v6.ip(), v6.port());
+                let (ec, em) = self.command(&eprt_cmd).await?;
+                if ec != 200 {
+                    return Err(AdmError::Protocol(format!(
+                        "FTP active EPRT failed ({ec}): {em}"
+                    )));
+                }
+            }
+        }
 
         if start_offset > 0 && !self.rest(start_offset).await? {
             return Err(AdmError::Protocol(format!(
@@ -201,6 +418,14 @@ impl FtpControl {
         }
         self.start_retr(remote_path).await?;
 
+        let (tcp, _) = timeout(self.io_timeout, listener.accept())
+            .await
+            .map_err(|_| AdmError::Protocol("FTP active data accept timed out".into()))?
+            .map_err(AdmError::Io)?;
+        self.wrap_data_stream(tcp).await
+    }
+
+    async fn wrap_data_stream(&self, tcp: TcpStream) -> Result<FtpStream> {
         if self.use_tls {
             let cfg = self
                 .tls_config
@@ -230,6 +455,16 @@ impl FtpControl {
         }
     }
 
+    /// Drain the server's final transfer reply (`226`/`250`/`426`) after closing the data socket
+    /// so this authenticated control connection can be cleanly reused for the next segment.
+    pub async fn finish_transfer(&mut self) -> bool {
+        let drain_timeout = self.io_timeout.min(Duration::from_secs(2));
+        match timeout(drain_timeout, self.read_response()).await {
+            Ok(Ok((code, _))) => matches!(code, 226 | 250 | 426 | 425 | 450 | 451),
+            _ => false,
+        }
+    }
+
     pub async fn quit(&mut self) {
         let _ = self.command("QUIT").await;
     }
@@ -248,125 +483,4 @@ impl FtpControl {
             ControlStream::Tls(r) => read_ftp_response(r, self.io_timeout).await,
         }
     }
-}
-
-fn build_tls_client_config() -> Arc<ClientConfig> {
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    Arc::new(
-        ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
-    )
-}
-
-async fn write_ftp_line<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    cmd: &str,
-    io_timeout: Duration,
-) -> Result<()> {
-    if cmd.contains('\r') || cmd.contains('\n') {
-        return Err(AdmError::Protocol(
-            "FTP command contains illegal CR/LF characters".into(),
-        ));
-    }
-    let line = format!("{cmd}\r\n");
-    timeout(io_timeout, writer.write_all(line.as_bytes()))
-        .await
-        .map_err(|_| AdmError::Protocol("FTP control write timed out".into()))?
-        .map_err(AdmError::Io)?;
-    timeout(io_timeout, writer.flush())
-        .await
-        .map_err(|_| AdmError::Protocol("FTP control flush timed out".into()))?
-        .map_err(AdmError::Io)?;
-    Ok(())
-}
-
-async fn read_ftp_response<R: AsyncRead + Unpin>(
-    reader: &mut BufReader<R>,
-    io_timeout: Duration,
-) -> Result<(u16, String)> {
-    let mut first_line = String::new();
-    let n = timeout(io_timeout, reader.read_line(&mut first_line))
-        .await
-        .map_err(|_| AdmError::Protocol("FTP control read timed out".into()))?
-        .map_err(AdmError::Io)?;
-    if n == 0 {
-        return Err(AdmError::Protocol("unexpected EOF on FTP control channel".into()));
-    }
-    let trimmed = first_line.trim_end_matches(['\r', '\n']);
-    if trimmed.len() < 3 {
-        return Err(AdmError::Protocol(format!("malformed FTP response: {trimmed}")));
-    }
-    let code: u16 = trimmed[..3]
-        .parse()
-        .map_err(|_| AdmError::Protocol(format!("invalid FTP status code: {trimmed}")))?;
-    let is_multiline = trimmed.as_bytes().get(3) == Some(&b'-');
-    let mut body = trimmed.get(4..).unwrap_or("").trim().to_string();
-
-    if is_multiline {
-        let end_prefix = format!("{code:03} ");
-        loop {
-            let mut next = String::new();
-            let rn = timeout(io_timeout, reader.read_line(&mut next))
-                .await
-                .map_err(|_| AdmError::Protocol("FTP multiline read timed out".into()))?
-                .map_err(AdmError::Io)?;
-            if rn == 0 {
-                break;
-            }
-            let t = next.trim_end_matches(['\r', '\n']);
-            if let Some(rest) = t.strip_prefix(&end_prefix) {
-                body = rest.trim().to_string();
-                break;
-            }
-        }
-    }
-    Ok((code, body))
-}
-
-pub(crate) fn parse_epsv_port(msg: &str) -> Option<u16> {
-    let start = msg.find('(')?;
-    let end = msg[start + 1..].find(')')?;
-    let inner = &msg[start + 1..start + 1 + end];
-    let mut chars = inner.chars();
-    let delim = chars.next()?;
-    let parts: Vec<&str> = inner.split(delim).collect();
-    // Format: |||port| -> ["", "", "", "port", ""]
-    parts.get(3)?.parse::<u16>().ok()
-}
-
-pub(crate) fn parse_pasv_addr(msg: &str) -> Option<(String, u16)> {
-    let start = msg.find('(')?;
-    let end = msg[start + 1..].find(')')?;
-    let nums: Vec<u16> = msg[start + 1..start + 1 + end]
-        .split(',')
-        .filter_map(|s| s.trim().parse::<u16>().ok())
-        .collect();
-    if nums.len() != 6 {
-        return None;
-    }
-    let host = format!("{}.{}.{}.{}", nums[0], nums[1], nums[2], nums[3]);
-    let port = (nums[4] << 8) | nums[5];
-    Some((host, port))
-}
-
-pub(crate) fn percent_decode_path(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
-                    out.push(val);
-                    i += 3;
-                    continue;
-                }
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }

@@ -68,6 +68,7 @@ async fn verifies_md5_sha1_sha256_pass_and_mismatch_on_completed_task() {
             method: None,
             post_body_b64: None,
             expected_checksum: Some(format!("sha256:{expected_sha256}")),
+            proxy_override: None,
         },
     )
     .await;
@@ -225,6 +226,7 @@ async fn completion_triggers_os_notification_and_post_process_command() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;

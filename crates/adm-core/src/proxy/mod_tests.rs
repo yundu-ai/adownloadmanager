@@ -63,6 +63,7 @@ fn select_proxy_for_url_routes_bypassed_direct_and_others_proxied_for_manual_and
         url: Some("http://127.0.0.1:7897".into()),
         source: "macos-system-proxy",
         pac_script: None,
+        per_protocol: None,
     };
     let bypass = vec!["direct.test".into(), "*.bypass.test".into()];
 

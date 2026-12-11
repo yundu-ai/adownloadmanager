@@ -292,6 +292,7 @@ async fn host_connection_limit_and_post_download_over_websocket_e2e() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -341,6 +342,7 @@ async fn host_connection_limit_and_post_download_over_websocket_e2e() {
             method: Some("POST".into()),
             post_body_b64: Some(base64_encode(&form_body)),
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;

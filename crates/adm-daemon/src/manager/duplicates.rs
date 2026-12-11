@@ -35,6 +35,7 @@ pub struct DirectDownloadInput {
     pub method: Option<String>,
     pub post_body_b64: Option<String>,
     pub expected_checksum: Option<String>,
+    pub proxy_override: Option<String>,
 }
 
 struct ExistingTaskMatch {
@@ -72,6 +73,10 @@ impl DownloadManager {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
             description: None,
+            proxy_override: input
+                .proxy_override
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
         };
 
         match self.check_duplicate_and_handle(params, false, None).await {
@@ -344,12 +349,15 @@ impl DownloadManager {
         existing_task_id: &str,
         mut fallback_params: FileDownloadParams,
     ) -> String {
-        if !fallback_params.headers.is_empty() {
+        if !fallback_params.headers.is_empty() || fallback_params.proxy_override.is_some() {
             if let Some(entry) = self.tasks.write().await.get_mut(existing_task_id) {
                 for (k, v) in &fallback_params.headers {
                     entry.headers.insert(k.clone(), v.clone());
                 }
                 entry.status.headers = adm_ipc::filter_non_sensitive_headers(&entry.headers);
+                if fallback_params.proxy_override.is_some() {
+                    entry.proxy_override = fallback_params.proxy_override.clone();
+                }
             }
         }
         if self.redownload_task(existing_task_id).await {

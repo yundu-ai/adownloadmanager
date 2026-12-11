@@ -87,7 +87,7 @@ fn dl_file(url: String, filename: Option<&str>, conflict_policy: Option<Conflict
     MessageBody::DownloadFile {
         url, filename: filename.map(str::to_string), headers: HashMap::new(),
         max_connections: Some(2), speed_limit_bps: None, conflict_policy,
-        method: None, post_body_b64: None, expected_checksum: None,
+        method: None, post_body_b64: None, expected_checksum: None, proxy_override: None,
     }
 }
 
@@ -166,7 +166,7 @@ async fn duplicate_url_ask_all_four_actions_and_offer_resolution() {
     let dec_open = send_req(&mut ws, seq, MessageBody::OfferDownload {
         browser_download_id: Some(501), url: orig_url.clone(), final_url: None, filename: Some("bundle.zip".into()),
         mime: None, file_size: None, referer: None, cookies: None, user_agent: None,
-        headers: HashMap::new(), method: None, post_body_b64: None,
+        headers: HashMap::new(), method: None, post_body_b64: None, proxy_override: None,
     }).await;
     let MessageBody::DownloadDecision { accepted: false, pending_confirmation: true, offer_id: Some(pid2), .. } = dec_open.body else {
         panic!("expected pending duplicate OfferDownload, got {:?}", dec_open.body);
@@ -359,7 +359,7 @@ async fn clear_completed_batch_relocate_properties_headers_and_clipboard_import(
                 ("Accept-Language".into(), "zh-CN".into()),
             ]),
             max_connections: Some(2), speed_limit_bps: None, conflict_policy: None,
-            method: None, post_body_b64: None, expected_checksum: None,
+            method: None, post_body_b64: None, expected_checksum: None, proxy_override: None,
         },
     ).await.body else { panic!() };
     assert_eq!(wait_status(&mut ws, &tid_done).await.0, "completed");

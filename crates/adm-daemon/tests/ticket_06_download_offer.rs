@@ -144,6 +144,7 @@ async fn offer_download_probes_metadata_and_start_now_applies_user_overrides() {
             headers: HashMap::new(),
             method: None,
             post_body_b64: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -241,6 +242,7 @@ async fn offer_download_later_persists_paused_task_and_cancels_browser_download(
             headers: HashMap::new(),
             method: None,
             post_body_b64: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -331,6 +333,7 @@ async fn offer_download_reject_returns_to_browser_without_persisting_task() {
             headers: HashMap::new(),
             method: None,
             post_body_b64: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -428,6 +431,7 @@ async fn silent_download_mode_skips_offer_dialog_and_starts_immediately() {
             headers: HashMap::new(),
             method: None,
             post_body_b64: None,
+            proxy_override: None,
         },
     )
     .await;

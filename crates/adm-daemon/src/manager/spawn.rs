@@ -32,6 +32,7 @@ pub struct FileDownloadParams {
     pub known_total_bytes: Option<u64>,
     pub expected_checksum: Option<String>,
     pub description: Option<String>,
+    pub proxy_override: Option<String>,
 }
 
 impl DownloadManager {
@@ -86,6 +87,7 @@ impl DownloadManager {
             known_total_bytes: None,
             expected_checksum: None,
             description: None,
+            proxy_override: None,
         })
         .await
     }
@@ -108,6 +110,7 @@ impl DownloadManager {
             known_total_bytes,
             expected_checksum,
             description,
+            proxy_override,
         } = params;
 
         let normalized_method = method
@@ -133,6 +136,7 @@ impl DownloadManager {
                     start_paused,
                     expected_checksum,
                     selection: None,
+                    proxy_override,
                 })
                 .await;
         }
@@ -317,6 +321,7 @@ impl DownloadManager {
                     headers: headers.clone(),
                     method: normalized_method.clone(),
                     post_body_b64: post_body_b64.clone(),
+                    proxy_override: proxy_override.clone(),
                     max_connections: effective_conns,
                     explicit_max_connections,
                     speed_limit_bps,
@@ -351,6 +356,7 @@ impl DownloadManager {
                 headers,
                 normalized_method,
                 post_body_b64,
+                proxy_override,
                 effective_conns,
                 speed_limit_bps,
                 effective_policy,

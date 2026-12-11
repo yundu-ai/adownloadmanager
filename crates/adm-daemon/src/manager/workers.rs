@@ -35,6 +35,7 @@ impl DownloadManager {
         headers: HashMap<String, String>,
         method: String,
         post_body_b64: Option<String>,
+        proxy_override: Option<String>,
         max_connections: usize,
         speed_limit_bps: Option<u64>,
         conflict_policy: ConflictPolicy,
@@ -55,6 +56,7 @@ impl DownloadManager {
         req.body = post_body_b64
             .as_deref()
             .and_then(adm_core::auth::crypto::base64_decode);
+        req.proxy_override = proxy_override;
         req.max_connections = max_connections;
         req.speed_limit_bps = speed_limit_bps;
         req.conflict_policy = to_core_conflict_policy(conflict_policy);
@@ -143,7 +145,9 @@ impl DownloadManager {
         let tid = task_id;
         tokio::spawn(async move {
             let engine = mgr.current_engine().await;
-            req.temp_dir = mgr.temp_download_dir().await;
+            let cfg = mgr.settings().await;
+            req.temp_dir = super::temp_paths::configured_temp_dir(&cfg.temp_download_dir);
+            req.ftp_mode = adm_core::FtpDataMode::from_setting_str(&cfg.ftp_data_mode);
             if req.auth.is_none() && !skip_site_login {
                 req.auth = mgr.resolve_site_auth(&req.url).await;
             }

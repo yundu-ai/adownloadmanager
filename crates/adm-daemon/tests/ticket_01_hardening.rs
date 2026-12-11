@@ -89,6 +89,7 @@ async fn queue_with_completed_and_failed_task_does_not_trigger_power_action() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -130,6 +131,7 @@ async fn queue_with_completed_and_failed_task_does_not_trigger_power_action() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -229,6 +231,7 @@ async fn manual_stop_queue_cancels_active_power_action_countdown() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -330,6 +333,7 @@ async fn task_completion_action_persists_across_daemon_restart_and_redacts_secre
                 method: None,
                 post_body_b64: None,
                 expected_checksum: None,
+                proxy_override: None,
             },
         )
         .await;

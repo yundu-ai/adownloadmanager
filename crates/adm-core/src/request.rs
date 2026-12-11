@@ -7,6 +7,7 @@ use tokio::time::Duration;
 use crate::auth::HttpAuth;
 use crate::conflict::ConflictPolicy;
 use crate::error::{AdmError, Result};
+use crate::ftp::FtpDataMode;
 use crate::scheduler::Segment;
 
 /// Configuration for a single download task.
@@ -20,6 +21,12 @@ pub struct DownloadRequest {
     pub body: Option<Vec<u8>>,
     #[serde(default)]
     pub auth: Option<HttpAuth>,
+    /// Optional per-task proxy override (e.g. forwarded from browser extension); still obeys bypass rules.
+    #[serde(default)]
+    pub proxy_override: Option<String>,
+    /// FTP transfer mode (`auto` = passive with active fallback, `passive`, or `active`).
+    #[serde(default)]
+    pub ftp_mode: FtpDataMode,
     #[serde(default = "default_stall_timeout_secs")]
     pub stall_timeout_secs: u64,
     #[serde(default)]
@@ -75,6 +82,8 @@ impl DownloadRequest {
             method: default_method(),
             body: None,
             auth: None,
+            proxy_override: None,
+            ftp_mode: FtpDataMode::Auto,
             stall_timeout_secs: default_stall_timeout_secs(),
             stall_timeout_ms: None,
             max_connections: default_connections(),
@@ -93,6 +102,17 @@ impl DownloadRequest {
         self.temp_dir
             .as_deref()
             .filter(|p| !p.as_os_str().is_empty())
+    }
+
+    pub fn with_proxy_override(mut self, proxy: impl Into<String>) -> Self {
+        let trimmed = proxy.into();
+        self.proxy_override = (!trimmed.trim().is_empty()).then_some(trimmed);
+        self
+    }
+
+    pub fn with_ftp_mode(mut self, mode: FtpDataMode) -> Self {
+        self.ftp_mode = mode;
+        self
     }
 
     pub fn effective_stall_timeout(&self) -> Duration {

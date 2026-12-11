@@ -101,6 +101,7 @@ async fn probes_multi_bitrate_dash_and_downloads_selected_variant() {
                 subtitle_id: None,
                 audio_only: false,
             }),
+            proxy_override: None,
         },
     )
     .await;
@@ -203,6 +204,7 @@ seg0.ts\n\
             headers: HashMap::new(),
             remux_backend: RemuxBackendPreference::Auto,
             selection: None,
+            proxy_override: None,
         },
     )
     .await;

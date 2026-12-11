@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Duration;
 use url::Url;
 
-use crate::auth::{send_with_auth, HttpAuth};
+use crate::auth::{send_with_auth_and_proxy, HttpAuth};
 use crate::error::{AdmError, Result};
 
 /// Metadata discovered from probing a remote URL before launching workers.
@@ -63,18 +63,37 @@ pub async fn probe_request(
     auth: Option<&HttpAuth>,
     timeout: Option<Duration>,
 ) -> Result<ProbeOutcome> {
+    probe_request_with_proxy_auth(client, url, method, body, extra_headers, auth, None, None, timeout)
+        .await
+}
+
+/// Probe a URL supporting both origin `401` and HTTP proxy `407` authentication.
+#[allow(clippy::too_many_arguments)]
+pub async fn probe_request_with_proxy_auth(
+    client: &Client,
+    url: &str,
+    method: &Method,
+    body: Option<&Bytes>,
+    extra_headers: &HeaderMap,
+    auth: Option<&HttpAuth>,
+    proxy_auth: Option<&HttpAuth>,
+    proxy_url_no_auth: Option<&str>,
+    timeout: Option<Duration>,
+) -> Result<ProbeOutcome> {
     let parsed = Url::parse(url)?;
     let mut headers = extra_headers.clone();
     headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
     headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
 
-    let mut resp = send_with_auth(
+    let mut resp = send_with_auth_and_proxy(
         client,
         method,
         parsed.as_str(),
         &headers,
         body,
         auth,
+        proxy_auth,
+        proxy_url_no_auth,
         timeout,
     )
     .await?;
@@ -94,13 +113,15 @@ pub async fn probe_request(
             drop(resp);
             let mut plain_headers = extra_headers.clone();
             plain_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-            resp = send_with_auth(
+            resp = send_with_auth_and_proxy(
                 client,
                 method,
                 parsed.as_str(),
                 &plain_headers,
                 body,
                 auth,
+                proxy_auth,
+                proxy_url_no_auth,
                 timeout,
             )
             .await?;

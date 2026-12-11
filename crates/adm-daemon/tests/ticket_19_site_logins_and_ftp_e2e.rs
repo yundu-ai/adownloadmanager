@@ -182,6 +182,7 @@ async fn site_login_redacts_in_ipc_and_auto_authenticates_ftp_and_loads_pac() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;

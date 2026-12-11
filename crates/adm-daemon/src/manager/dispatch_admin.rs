@@ -37,6 +37,7 @@ impl DownloadManager {
         headers: std::collections::HashMap<String, String>,
         remux_backend: RemuxBackendPreference,
         selection: Option<adm_ipc::MediaSelectionDto>,
+        proxy_override: Option<String>,
     ) -> MessageBody {
         let raw_name = filename.unwrap_or_default();
         let backend = to_remux_backend(remux_backend);
@@ -53,6 +54,9 @@ impl DownloadManager {
                 start_paused: false,
                 expected_checksum: None,
                 selection,
+                proxy_override: proxy_override
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
             })
             .await;
         MessageBody::DownloadDecision {

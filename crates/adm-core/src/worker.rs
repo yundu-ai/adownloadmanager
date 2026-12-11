@@ -10,7 +10,7 @@ use tokio::sync::{broadcast, Notify};
 use tokio::time::{Duration, Instant};
 use tracing::{debug, warn};
 
-use crate::auth::{send_with_auth, HttpAuth};
+use crate::auth::{send_with_auth_and_proxy, HttpAuth};
 use crate::engine::{DownloadControl, ProgressEvent};
 use crate::error::{AdmError, Result};
 use crate::probe::ProbeInfo;
@@ -25,6 +25,8 @@ pub(crate) struct WorkerConfig {
     pub base_headers: HeaderMap,
     pub body: Option<Bytes>,
     pub auth: Option<HttpAuth>,
+    pub proxy_auth: Option<HttpAuth>,
+    pub proxy_url_no_auth: Option<String>,
     pub if_range: Option<String>,
     pub max_retries: u32,
     pub stall_timeout: Duration,
@@ -164,13 +166,15 @@ async fn fetch_segment(
 
     let resp = tokio::select! {
         _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-        r = send_with_auth(
+        r = send_with_auth_and_proxy(
             &cfg.client,
             &cfg.method,
             &cfg.url,
             &headers,
             cfg.body.as_ref(),
             cfg.auth.as_ref(),
+            cfg.proxy_auth.as_ref(),
+            cfg.proxy_url_no_auth.as_deref(),
             Some(cfg.stall_timeout),
         ) => {
             match r {

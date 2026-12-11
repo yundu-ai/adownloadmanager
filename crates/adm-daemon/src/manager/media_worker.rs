@@ -25,6 +25,7 @@ impl DownloadManager {
         manifest_url: String,
         output_path: PathBuf,
         headers: HashMap<String, String>,
+        proxy_override: Option<String>,
         backend: RemuxBackend,
         selection: Option<MediaSelectionDto>,
         cancel_flag: Arc<AtomicBool>,
@@ -107,7 +108,9 @@ impl DownloadManager {
         let mgr = self.clone();
         let tid_main = task_id.clone();
         let main_handle = tokio::spawn(async move {
-            let media = mgr.current_media().await;
+            let media = mgr
+                .media_downloader_for_override(proxy_override.as_deref())
+                .await;
             let cfg = mgr.settings().await;
             let conflict_policy = to_core_conflict_policy(cfg.conflict_policy);
             let ffmpeg_path = {

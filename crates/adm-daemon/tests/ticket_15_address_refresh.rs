@@ -159,6 +159,7 @@ async fn file_download_expires_403_and_address_refresh_resumes_remaining_bytes_o
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -372,6 +373,7 @@ async fn media_hls_expires_403_and_address_refresh_reuses_persisted_fragments() 
             headers: HashMap::new(),
             remux_backend: RemuxBackendPreference::Native,
             selection: None,
+            proxy_override: None,
         },
     )
     .await;

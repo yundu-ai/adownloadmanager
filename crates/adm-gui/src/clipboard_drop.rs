@@ -301,6 +301,7 @@ fn submit_offer(client: &DaemonClient, url: String) {
         headers: HashMap::new(),
         method: None,
         post_body_b64: None,
+        proxy_override: None,
     });
 }
 

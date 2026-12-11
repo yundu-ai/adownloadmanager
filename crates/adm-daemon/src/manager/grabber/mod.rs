@@ -249,6 +249,7 @@ impl DownloadManager {
                     known_total_bytes: res.size_bytes,
                     expected_checksum: None,
                     description: Some(format!("Grabber: {}", config.name)),
+                    proxy_override: None,
                 })
                 .await;
             task_ids.push(tid);

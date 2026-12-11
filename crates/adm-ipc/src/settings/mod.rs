@@ -51,6 +51,9 @@ pub struct AppSettings {
     /// Optional independent proxy settings per protocol (HTTP, HTTPS, FTP, SOCKS5).
     #[serde(default)]
     pub per_protocol_proxies: PerProtocolProxies,
+    /// FTP data transfer mode: `"auto"` (passive with active fallback) | `"passive"` | `"active"`.
+    #[serde(default = "default_ftp_data_mode")]
+    pub ftp_data_mode: String,
     #[serde(default)]
     pub conflict_policy: ConflictPolicy,
     #[serde(default)]
@@ -172,6 +175,10 @@ fn default_live_recording_max_gb() -> u64 {
     20
 }
 
+fn default_ftp_data_mode() -> String {
+    "auto".to_string()
+}
+
 fn default_quick_update_interval_days() -> u32 {
     7
 }
@@ -198,6 +205,7 @@ impl Default for AppSettings {
             proxy_pac_url: String::new(),
             proxy_bypass_list: Vec::new(),
             per_protocol_proxies: PerProtocolProxies::default(),
+            ftp_data_mode: default_ftp_data_mode(),
             conflict_policy: ConflictPolicy::default(),
             duplicate_url_policy: DuplicateUrlPolicy::default(),
             temp_download_dir: String::new(),
@@ -262,6 +270,7 @@ impl fmt::Debug for AppSettings {
             .field("proxy_pac_url", &self.proxy_pac_url)
             .field("proxy_bypass_list", &self.proxy_bypass_list)
             .field("per_protocol_proxies", &self.per_protocol_proxies)
+            .field("ftp_data_mode", &self.ftp_data_mode)
             .field("conflict_policy", &self.conflict_policy)
             .field("duplicate_url_policy", &self.duplicate_url_policy)
             .field("temp_download_dir", &self.temp_download_dir)

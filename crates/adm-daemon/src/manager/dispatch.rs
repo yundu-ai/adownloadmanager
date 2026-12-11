@@ -1,8 +1,4 @@
-use adm_core::{
-    resolve_max_connections, select_best_host_match, HostConnectionRule, HttpAuth, ProxyConfig,
-};
 use adm_ipc::{Envelope, MessageBody, PROTOCOL_VERSION};
-use adm_store::AppSettings;
 use tracing::info;
 
 use super::duplicates::DirectDownloadInput;
@@ -11,71 +7,7 @@ use super::refresh::RefreshCompletionInput;
 use super::task_ops::UpdateTaskPropertiesInput;
 use super::DownloadManager;
 
-pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
-    match s.proxy_mode.as_str() {
-        "direct" => ProxyConfig::Direct,
-        "manual" => s
-            .manual_proxy_url()
-            .map(ProxyConfig::Custom)
-            .unwrap_or(ProxyConfig::Direct),
-        "pac" => {
-            let src = s.proxy_pac_url.trim().to_string();
-            if src.is_empty() {
-                ProxyConfig::System
-            } else {
-                ProxyConfig::Pac {
-                    source: src,
-                    script: None,
-                }
-            }
-        }
-        _ => ProxyConfig::System,
-    }
-}
-
 impl DownloadManager {
-    pub async fn resolve_effective_connections(
-        &self,
-        url: &str,
-        explicit: Option<usize>,
-    ) -> usize {
-        let cfg = self.settings().await;
-        let rules: Vec<HostConnectionRule> = cfg
-            .host_connection_rules
-            .iter()
-            .map(|r| HostConnectionRule::new(r.pattern.clone(), r.max_connections))
-            .collect();
-        resolve_max_connections(url, cfg.default_max_connections, explicit, &rules)
-    }
-
-    pub async fn resolve_site_auth(&self, url: &str) -> Option<HttpAuth> {
-        let cfg = self.settings().await;
-        let scheme = url
-            .split_once("://")
-            .map(|(s, _)| s.to_ascii_lowercase())
-            .unwrap_or_else(|| "http".to_string());
-        let is_ftp = scheme == "ftp" || scheme == "ftps";
-        let matching: Vec<_> = cfg
-            .site_logins
-            .iter()
-            .filter(|l| {
-                let p = l.protocol.trim().to_ascii_lowercase();
-                if p.is_empty() || p == "all" {
-                    true
-                } else if is_ftp {
-                    p == "ftp" || p == "ftps"
-                } else {
-                    p == "http" || p == "https"
-                }
-            })
-            .cloned()
-            .collect();
-        let login = select_best_host_match(url, &matching, |l| l.pattern.as_str())?;
-        let mut auth = HttpAuth::new(login.username.clone(), login.password.clone());
-        auth.domain = login.domain.clone();
-        Some(auth)
-    }
-
     pub async fn handle_envelope(&self, env: Envelope) -> Envelope {
         let reply_seq = self.next_seq();
         let body = match env.body {
@@ -116,6 +48,7 @@ impl DownloadManager {
                 headers,
                 method,
                 post_body_b64,
+                proxy_override,
             } => {
                 self.handle_offer_download(OfferInput {
                     browser_download_id,
@@ -130,6 +63,7 @@ impl DownloadManager {
                     headers,
                     method,
                     post_body_b64,
+                    proxy_override,
                 })
                 .await
             }
@@ -177,6 +111,7 @@ impl DownloadManager {
                 method,
                 post_body_b64,
                 expected_checksum,
+                proxy_override,
             } => {
                 self.handle_download_file(DirectDownloadInput {
                     url,
@@ -188,6 +123,7 @@ impl DownloadManager {
                     method,
                     post_body_b64,
                     expected_checksum,
+                    proxy_override,
                 })
                 .await
             }
@@ -232,9 +168,17 @@ impl DownloadManager {
                 headers,
                 remux_backend,
                 selection,
+                proxy_override,
             } => {
-                self.handle_download_media(manifest_url, filename, headers, remux_backend, selection)
-                    .await
+                self.handle_download_media(
+                    manifest_url,
+                    filename,
+                    headers,
+                    remux_backend,
+                    selection,
+                    proxy_override,
+                )
+                .await
             }
             MessageBody::ListTasks => MessageBody::TaskList {
                 tasks: self.list_tasks_snapshot().await,

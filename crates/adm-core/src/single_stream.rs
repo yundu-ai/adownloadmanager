@@ -1,21 +1,25 @@
+//! Single-stream HTTP/HTTPS download execution (non-Range responses and single-use POST streams).
+
 use bytes::Bytes;
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING};
-use reqwest::{Client, Method, Response};
+use reqwest::{Method, Response};
 use tokio::sync::broadcast;
 use tokio::time::{Duration, Instant};
 
-use crate::auth::send_with_auth;
+use crate::auth::send_with_auth_and_proxy;
 use crate::conflict::{finalize_part_file, part_path_in_temp};
 use crate::error::{AdmError, Result};
 use crate::probe::ProbeInfo;
+use crate::proxy::session::HttpTransport;
 use crate::rate_limiter::DownloadControl;
 use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
+use crate::scheduler::{Segment, SegmentState};
 use crate::storage::{remove_checkpoint_for_part, RandomAccessFile};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn download_single_stream(
-    client: &Client,
+    transport: &HttpTransport,
     req: DownloadRequest,
     method: Method,
     body: Option<Bytes>,
@@ -32,13 +36,15 @@ pub(crate) async fn download_single_stream(
     } else {
         let mut headers = extra_headers;
         headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-        let r = send_with_auth(
-            client,
+        let r = send_with_auth_and_proxy(
+            &transport.client,
             &method,
             &probe.final_url,
             &headers,
             body.as_ref(),
             req.auth.as_ref(),
+            transport.proxy_auth.as_ref(),
+            transport.proxy_url_no_auth.as_deref(),
             Some(stall_timeout),
         )
         .await?;
@@ -106,12 +112,12 @@ pub(crate) async fn download_single_stream(
                     speed_bps: speed,
                     active_workers: 1,
                     total_splits: 0,
-                    segments: vec![crate::scheduler::Segment {
+                    segments: vec![Segment {
                         id: 1,
                         start: 0,
                         current: offset,
                         end: probe.total_size.unwrap_or(offset),
-                        state: crate::scheduler::SegmentState::Active,
+                        state: SegmentState::Active,
                     }],
                     segment_speeds: seg_speeds,
                 });

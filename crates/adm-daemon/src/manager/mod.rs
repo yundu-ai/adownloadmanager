@@ -15,6 +15,7 @@ mod queue;
 mod refresh;
 mod relocate;
 pub mod retry;
+mod routing;
 pub mod scheduler;
 mod spawn;
 mod spawn_media;
@@ -41,7 +42,7 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 use tracing::warn;
 
-use dispatch::proxy_config_from_settings;
+use routing::proxy_config_from_settings;
 pub use title::is_media_manifest_url;
 pub(crate) use title::infer_name_from_url;
 
@@ -50,6 +51,7 @@ pub struct TaskEntry {
     pub headers: HashMap<String, String>,
     pub method: String,
     pub post_body_b64: Option<String>,
+    pub proxy_override: Option<String>,
     pub max_connections: usize,
     pub explicit_max_connections: Option<usize>,
     pub speed_limit_bps: Option<u64>,
@@ -237,6 +239,7 @@ impl DownloadManager {
                         headers: r.headers,
                         method: r.method,
                         post_body_b64: r.post_body_b64,
+                        proxy_override: None,
                         max_connections: r.max_connections,
                         explicit_max_connections: None,
                         speed_limit_bps: r.speed_limit_bps,
@@ -335,11 +338,7 @@ impl DownloadManager {
     }
 
     pub async fn resolved_proxy_label(&self) -> String {
-        let r = self.resolved_proxy().await;
-        match r.url {
-            Some(u) => format!("{} ({})", adm_core::redact_proxy_url(&u), r.source),
-            None => r.source.to_string(),
-        }
+        self.resolved_proxy().await.display_label()
     }
 
     pub async fn settings(&self) -> AppSettings {
@@ -435,7 +434,7 @@ impl DownloadManager {
         match &config {
             ProxyConfig::System => s.proxy_mode = "system".into(),
             ProxyConfig::Direct => s.proxy_mode = "direct".into(),
-            ProxyConfig::Custom(_) => s.proxy_mode = "manual".into(),
+            ProxyConfig::Custom(_) | ProxyConfig::PerProtocol(_) => s.proxy_mode = "manual".into(),
             ProxyConfig::Pac { source, .. } => {
                 s.proxy_mode = "pac".into();
                 s.proxy_pac_url = source.clone();

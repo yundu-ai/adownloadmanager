@@ -61,6 +61,7 @@ async fn open_file_and_reveal_in_folder_invoke_os_platform_contract() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -128,6 +129,7 @@ async fn update_task_properties_and_redownload_task_over_websocket() {
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -249,6 +251,7 @@ async fn move_task_across_category_and_queue_and_delete_with_local_file() {
                 method: None,
                 post_body_b64: None,
                 expected_checksum: None,
+                proxy_override: None,
             },
         )
         .await;

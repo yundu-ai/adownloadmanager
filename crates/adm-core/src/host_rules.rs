@@ -1,4 +1,4 @@
-//! Per-domain maximum concurrent connection limit rules (e.g. `example.com`, `*.cdn.example.com`).
+//! Per-domain host matching rules (connection limits and directory-scoped Site Logins).
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -38,11 +38,74 @@ pub fn extract_host(url_or_host: &str) -> Option<String> {
     (!norm.is_empty()).then_some(norm)
 }
 
+/// Extract the URL path component (always beginning with `/`), defaulting to `"/"` for bare hosts.
+pub fn extract_url_path(url_or_host: &str) -> String {
+    let trimmed = url_or_host.trim();
+    if let Ok(parsed) = Url::parse(trimmed) {
+        let p = parsed.path();
+        return if p.is_empty() {
+            "/".to_string()
+        } else {
+            p.to_string()
+        };
+    }
+    "/".to_string()
+}
+
 fn normalize_host(host: &str) -> String {
     host.trim()
         .trim_matches(['[', ']'])
         .trim_end_matches('.')
         .to_ascii_lowercase()
+}
+
+/// Normalize a `SiteLogin` directory `path_prefix`:
+/// - Empty / whitespace -> `""` (matches entire host as lowest priority)
+/// - `"/"` or `"///"` -> `"/"`
+/// - `"private/docs/"` -> `"/private/docs"` (leading `/`, no trailing `/`)
+pub fn normalize_path_prefix(prefix: &str) -> String {
+    let trimmed = prefix.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let stripped = trimmed.trim_end_matches('/');
+    if stripped.is_empty() {
+        return "/".to_string();
+    }
+    if stripped.starts_with('/') {
+        stripped.to_string()
+    } else {
+        format!("/{stripped}")
+    }
+}
+
+/// Segment-boundary-safe directory prefix match.
+///
+/// Returns `Some(specificity)` when `url_path` matches `prefix`:
+/// - Empty `prefix` -> `Some(0)` (matches entire host with lowest priority)
+/// - `"/"` -> `Some(1)` (matches any path starting with `/`)
+/// - `"/private"` -> matches `"/private"` and `"/private/a.zip"` (`Some(8)`),
+///   does NOT match `"/private2/a.zip"`.
+pub fn matches_path_prefix(prefix: &str, url_path: &str) -> Option<usize> {
+    let norm = normalize_path_prefix(prefix);
+    if norm.is_empty() {
+        return Some(0);
+    }
+    let path_clean = if url_path.starts_with('/') {
+        url_path.to_string()
+    } else {
+        format!("/{url_path}")
+    };
+    if norm == "/" {
+        return Some(1);
+    }
+    if path_clean == norm {
+        return Some(norm.len());
+    }
+    if path_clean.starts_with(&norm) && path_clean.as_bytes().get(norm.len()) == Some(&b'/') {
+        return Some(norm.len());
+    }
+    None
 }
 
 /// Returns true if `host` matches `pattern`.
@@ -71,6 +134,16 @@ pub fn matches_host_pattern(pattern: &str, host: &str) -> bool {
     h == pat
 }
 
+fn host_pattern_rank(pat: &str) -> (u8, usize) {
+    if pat == "*" {
+        (0u8, 0usize)
+    } else if let Some(suffix) = pat.strip_prefix("*.") {
+        (1u8, suffix.len())
+    } else {
+        (2u8, pat.len())
+    }
+}
+
 /// Select the most specific matching item for `url_or_host`:
 /// exact match > longest wildcard suffix > `*`.
 pub fn select_best_host_match<'a, T>(
@@ -78,31 +151,41 @@ pub fn select_best_host_match<'a, T>(
     items: &'a [T],
     pattern_of: impl Fn(&'a T) -> &'a str,
 ) -> Option<&'a T> {
+    select_best_host_and_path_match(url_or_host, items, pattern_of, |_| "")
+}
+
+/// Select the most specific matching item by host specificity first
+/// (exact > longest `*.suffix` > `*`), and within equal host specificity
+/// by longest matching segment-safe `path_prefix` (empty prefix = lowest priority).
+pub fn select_best_host_and_path_match<'a, T>(
+    url_or_host: &str,
+    items: &'a [T],
+    host_pattern_of: impl Fn(&'a T) -> &'a str,
+    path_prefix_of: impl Fn(&'a T) -> &'a str,
+) -> Option<&'a T> {
     let host = extract_host(url_or_host)?;
-    let mut best: Option<(u8, usize, &'a T)> = None;
+    let url_path = extract_url_path(url_or_host);
+    let mut best: Option<(u8, usize, usize, &'a T)> = None;
 
     for item in items {
-        let pat = normalize_host(pattern_of(item));
+        let pat = normalize_host(host_pattern_of(item));
         if !matches_host_pattern(&pat, &host) {
             continue;
         }
-        let (rank, specificity) = if pat == "*" {
-            (0u8, 0usize)
-        } else if let Some(suffix) = pat.strip_prefix("*.") {
-            (1u8, suffix.len())
-        } else {
-            (2u8, pat.len())
+        let Some(path_spec) = matches_path_prefix(path_prefix_of(item), &url_path) else {
+            continue;
         };
+        let (rank, host_spec) = host_pattern_rank(&pat);
         let better = match best {
             None => true,
-            Some((b_rank, b_spec, _)) => (rank, specificity) > (b_rank, b_spec),
+            Some((b_rank, b_host, b_path, _)) => (rank, host_spec, path_spec) > (b_rank, b_host, b_path),
         };
         if better {
-            best = Some((rank, specificity, item));
+            best = Some((rank, host_spec, path_spec, item));
         }
     }
 
-    best.map(|(_, _, item)| item)
+    best.map(|(_, _, _, item)| item)
 }
 
 /// Select the most specific matching rule for `url_or_host`:
@@ -116,11 +199,6 @@ pub fn match_host_rule<'a>(
 
 /// Resolve the effective `max_connections` for a URL given global default, optional per-request
 /// explicit value, and per-host rules.
-///
-/// - When a host rule matches (with cap `R = rule.max_connections.max(1)`):
-///   - If the caller requested an explicit connection count `N`, clamp it to `N.max(1).min(R)`.
-///   - Otherwise override the default with `R`.
-/// - When no rule matches, use `explicit.unwrap_or(default_max).max(1)`.
 pub fn resolve_max_connections(
     url: &str,
     default_max: usize,
@@ -181,5 +259,47 @@ mod tests {
             resolve_max_connections("https://other.org/file.bin", 8, None, &rules),
             6
         );
+    }
+
+    #[test]
+    fn directory_path_prefix_matching_is_segment_safe_and_host_first() {
+        let entries = vec![
+            ("*.example.com", "/private/deep", "wildcard_deep"),
+            ("files.example.com", "", "exact_root"),
+            ("files.example.com", "/private", "exact_private"),
+            ("files.example.com", "private/team/", "exact_team"),
+        ];
+
+        let pick = |u: &str| {
+            select_best_host_and_path_match(u, &entries, |e| e.0, |e| e.1).map(|e| e.2)
+        };
+
+        // Host specificity wins over wildcard even when wildcard has longer path
+        assert_eq!(
+            pick("https://files.example.com/private/deep/a.zip"),
+            Some("exact_private")
+        );
+        // Longest path prefix wins within same host
+        assert_eq!(
+            pick("https://files.example.com/private/team/b.zip"),
+            Some("exact_team")
+        );
+        // Exact directory match without trailing file
+        assert_eq!(
+            pick("https://files.example.com/private"),
+            Some("exact_private")
+        );
+        // Segment boundary safety: /private must NOT match /private2/a.zip -> falls back to root
+        assert_eq!(
+            pick("https://files.example.com/private2/a.zip"),
+            Some("exact_root")
+        );
+        // Wildcard subdomain uses wildcard_deep when matching /private/deep
+        assert_eq!(
+            pick("https://cdn.example.com/private/deep/c.zip"),
+            Some("wildcard_deep")
+        );
+        // Non-matching path on wildcard has no fallback
+        assert_eq!(pick("https://cdn.example.com/public/c.zip"), None);
     }
 }

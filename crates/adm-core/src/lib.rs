@@ -11,12 +11,13 @@ pub mod proxy;
 pub mod rate_limiter;
 pub mod request;
 pub mod scheduler;
+mod single_stream;
 pub mod storage;
-mod stream_download;
 mod worker;
 
 pub use auth::{
-    build_basic_header, parse_www_authenticate, send_with_auth, AuthChallenge, HttpAuth,
+    build_basic_header, parse_proxy_authenticate, parse_www_authenticate, percent_decode_str,
+    send_with_auth, send_with_auth_and_proxy, AuthChallenge, HttpAuth,
 };
 pub use checksum::{
     compute_file_checksum, parse_expected_checksum, verify_file_checksum, ChecksumAlgorithm,
@@ -33,19 +34,28 @@ pub use engine::{
     DEFAULT_USER_AGENT,
 };
 pub use error::{format_error_chain, AdmError, Result};
-pub use ftp::{download_ftp, is_ftp_url};
+pub use ftp::{
+    download_ftp, download_ftp_with_options, download_ftp_with_tls, is_ftp_url, FtpDataMode,
+    FtpOptions, FtpProxy,
+};
 pub use host_rules::{
-    extract_host, match_host_rule, matches_host_pattern, resolve_max_connections,
+    extract_host, extract_url_path, match_host_rule, matches_host_pattern, matches_path_prefix,
+    normalize_path_prefix, resolve_max_connections, select_best_host_and_path_match,
     select_best_host_match, HostConnectionRule,
 };
 pub use pac::{
-    detect_system_pac_url, eval_pac_directive, evaluate_pac_script, is_in_net,
-    load_pac_script_async, load_pac_script_blocking, parse_pac_directive, sh_exp_match,
+    clear_dns_cache, detect_system_pac_url, dns_domain_levels, dns_resolve, eval_pac_directive,
+    eval_pac_directive_with_dns, evaluate_pac_directives, evaluate_pac_directives_with_dns,
+    evaluate_pac_script, is_in_net, load_pac_script_async, load_pac_script_blocking,
+    local_host_or_domain_is, my_ip_address, parse_pac_directive, parse_pac_directives,
+    sh_exp_match, with_scoped_dns_overrides, DnsOverrideGuard, PacDirective,
 };
-pub use probe::{probe_request, probe_url, ProbeInfo, ProbeOutcome};
+pub use probe::{probe_request, probe_request_with_proxy_auth, probe_url, ProbeInfo, ProbeOutcome};
 pub use proxy::{
-    apply_proxy, apply_proxy_with_bypass, is_host_bypassed, normalize_proxy_url, redact_proxy_url,
-    resolve_proxy, select_proxy_for_url, ProxyConfig, ResolvedProxy,
+    apply_proxy, apply_proxy_with_bypass, is_host_bypassed, normalize_proxy_url,
+    open_http_connect_tunnel, open_socks5_tunnel, parse_proxy_override, redact_proxy_url,
+    resolve_proxy, select_proxy_candidates_for_url, select_proxy_for_url, split_proxy_url_auth,
+    ConnectAuthBridge, ProtocolProxies, ProxyConfig, ProxyTarget, ResolvedProxy,
 };
 pub use rate_limiter::{TokenBucketLimiter, TwoTierLimiter};
 pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};

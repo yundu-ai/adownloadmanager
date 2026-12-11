@@ -70,6 +70,7 @@ pub enum MessageBody {
         #[serde(default)] headers: HashMap<String, String>,
         #[serde(default)] method: Option<String>,
         #[serde(default)] post_body_b64: Option<String>,
+        #[serde(default)] proxy_override: Option<String>,
     },
     /// Explicit direct file download request initiated from GUI or CLI.
     DownloadFile {
@@ -82,6 +83,7 @@ pub enum MessageBody {
         #[serde(default)] method: Option<String>,
         #[serde(default)] post_body_b64: Option<String>,
         #[serde(default)] expected_checksum: Option<String>,
+        #[serde(default)] proxy_override: Option<String>,
     },
     /// Batch-submit multiple captured links (e.g., from extension bulk link picker) into a target Queue.
     BatchDownloadFiles {
@@ -222,6 +224,8 @@ pub enum MessageBody {
         remux_backend: RemuxBackendPreference,
         #[serde(default)]
         selection: Option<MediaSelectionDto>,
+        #[serde(default)]
+        proxy_override: Option<String>,
     },
     ListTasks,
     TaskList { tasks: Vec<TaskStatusDto> },

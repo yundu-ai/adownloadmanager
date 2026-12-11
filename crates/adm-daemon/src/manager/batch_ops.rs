@@ -104,6 +104,7 @@ impl DownloadManager {
                         .description
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty()),
+                    proxy_override: None,
                 })
                 .await;
             task_ids.push(tid);

@@ -188,6 +188,7 @@ struct SyncCandidate {
     url: String,
     output_path: PathBuf,
     headers: HashMap<String, String>,
+    proxy_override: Option<String>,
     stored_etag: Option<String>,
     stored_last_modified: Option<String>,
     stored_total_bytes: Option<u64>,
@@ -243,6 +244,7 @@ impl DownloadManager {
                             url: e.status.url.clone(),
                             output_path: PathBuf::from(&e.status.output_path),
                             headers: e.headers.clone(),
+                            proxy_override: e.proxy_override.clone(),
                             stored_etag: e.server_etag.clone(),
                             stored_last_modified: e.server_last_modified.clone(),
                             stored_total_bytes: e.status.total_bytes,
@@ -257,6 +259,7 @@ impl DownloadManager {
         };
 
         let client = self.current_engine().await.client().clone();
+        let settings = self.settings().await;
         let mut redownload_count = 0usize;
 
         for cand in candidates {
@@ -269,9 +272,21 @@ impl DownloadManager {
             } else {
                 self.resolve_site_auth(&cand.url).await
             };
+            let probe_client = match cand.proxy_override.as_deref().and_then(|ov| {
+                super::routing::build_client_with_proxy_override(
+                    ov,
+                    &settings.proxy_bypass_list,
+                    &settings.default_user_agent,
+                )
+            }) {
+                Some(c) => c,
+                None => client.clone(),
+            };
             let now_unix = unix_now();
 
-            match probe_remote_validators(&client, &cand.url, &cand.headers, auth.as_ref()).await {
+            match probe_remote_validators(&probe_client, &cand.url, &cand.headers, auth.as_ref())
+                .await
+            {
                 Ok(remote) => {
                     let local_ok = cand.completed && cand.output_path.exists();
                     let decision = compare_sync_validators(

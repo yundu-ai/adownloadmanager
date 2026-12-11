@@ -27,6 +27,7 @@ pub struct MediaDownloadParams {
     pub start_paused: bool,
     pub expected_checksum: Option<String>,
     pub selection: Option<MediaSelectionDto>,
+    pub proxy_override: Option<String>,
 }
 
 impl DownloadManager {
@@ -145,6 +146,7 @@ impl DownloadManager {
             start_paused: false,
             expected_checksum: None,
             selection: None,
+            proxy_override: None,
         })
         .await
     }
@@ -162,6 +164,7 @@ impl DownloadManager {
             start_paused,
             expected_checksum,
             selection,
+            proxy_override,
         } = params;
 
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
@@ -328,6 +331,7 @@ impl DownloadManager {
                     headers: headers.clone(),
                     method: "GET".into(),
                     post_body_b64: None,
+                    proxy_override: proxy_override.clone(),
                     max_connections: 8,
                     explicit_max_connections: None,
                     speed_limit_bps,
@@ -355,6 +359,7 @@ impl DownloadManager {
                 manifest_url,
                 output_path,
                 headers,
+                proxy_override,
                 backend,
                 selection,
                 cancel_flag,

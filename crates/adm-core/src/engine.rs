@@ -1,34 +1,47 @@
 use bytes::Bytes;
 use reqwest::header::HeaderMap;
-use reqwest::{Client, Method};
+use reqwest::{Certificate, Client, Method};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{broadcast, Notify};
 use tokio::time::{Duration, Instant};
 use tracing::info;
+use url::Url;
 
 use crate::conflict::{
     finalize_part_file, part_path_in_temp, precheck_disk_conflict_in_temp, PrecheckDecision,
 };
 use crate::error::{AdmError, Result};
-use crate::probe::{probe_request, sanitize_filename, ProbeInfo};
-use crate::proxy::{apply_proxy_with_bypass, ProxyConfig, ResolvedProxy};
+use crate::ftp::{download_ftp_with_options, is_ftp_url, FtpOptions};
+use crate::pac::PacDirective;
+use crate::probe::{sanitize_filename, ProbeInfo};
+use crate::proxy::session::{probe_with_failover, ClientTemplate, HttpTransport};
+use crate::proxy::{
+    apply_proxy_with_bypass, effective_bypass_list, select_proxy_candidates_for_url, ProxyConfig,
+    ResolvedProxy,
+};
 pub use crate::rate_limiter::DownloadControl;
 pub use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
 use crate::scheduler::DynamicSegmentScheduler;
+use crate::single_stream::download_single_stream;
 use crate::storage::{
     has_valid_resume_checkpoint_for_part, load_checkpoint_for_part, remove_checkpoint_for_part,
     save_checkpoint_atomic_for_part, DownloadCheckpoint, RandomAccessFile,
 };
-use crate::stream_download::download_single_stream;
 use crate::worker::{build_header_map, spawn_reporter, worker_loop, WorkerConfig};
 
 pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-/// High-performance multi-connection download engine with dynamic work-stealing segmentation.
+/// High-performance multi-connection download engine with dynamic work-stealing segmentation,
+/// JS PAC multi-directive failover, per-protocol proxies, 407 proxy auth, and FTP upgrades.
 pub struct DownloadEngine {
     client: Client,
+    proxy_config: ProxyConfig,
     resolved_proxy: ResolvedProxy,
+    bypass_list: Vec<String>,
+    template: ClientTemplate,
+    custom_client: bool,
 }
 
 impl DownloadEngine {
@@ -54,32 +67,82 @@ impl DownloadEngine {
         } else {
             user_agent.trim()
         };
-        let builder = Client::builder()
-            .pool_max_idle_per_host(32)
-            .tcp_keepalive(Some(Duration::from_secs(30)))
-            .connect_timeout(Duration::from_secs(20))
-            .user_agent(ua);
-        let (builder, resolved_proxy) = apply_proxy_with_bypass(builder, proxy, bypass_list);
+        let template = ClientTemplate {
+            user_agent: ua.to_string(),
+            extra_root_certs: Vec::new(),
+            dns_resolves: Vec::new(),
+        };
+        let (builder, resolved_proxy) =
+            apply_proxy_with_bypass(template.base_builder(), proxy, bypass_list);
         let client = builder.build()?;
+        let effective_bypass = effective_bypass_list(proxy, bypass_list);
         Ok(Self {
             client,
+            proxy_config: proxy.clone(),
             resolved_proxy,
+            bypass_list: effective_bypass,
+            template,
+            custom_client: false,
         })
     }
 
     pub fn with_client(client: Client) -> Self {
         Self {
             client,
+            proxy_config: ProxyConfig::Direct,
             resolved_proxy: ResolvedProxy {
                 url: None,
                 source: "custom-client",
                 pac_script: None,
+                per_protocol: None,
             },
+            bypass_list: Vec::new(),
+            template: ClientTemplate {
+                user_agent: DEFAULT_USER_AGENT.to_string(),
+                extra_root_certs: Vec::new(),
+                dns_resolves: Vec::new(),
+            },
+            custom_client: true,
         }
+    }
+
+    /// Add a trusted TLS root certificate (propagated to both the base client and proxy transports).
+    pub fn with_root_certificate(mut self, cert: Certificate) -> Result<Self> {
+        self.template.extra_root_certs.push(cert);
+        self.rebuild_base_client()?;
+        Ok(self)
+    }
+
+    /// Add a static DNS resolution override (propagated to direct & proxy failover transports).
+    pub fn with_dns_resolve(
+        mut self,
+        domain: impl Into<String>,
+        addr: SocketAddr,
+    ) -> Result<Self> {
+        self.template.dns_resolves.push((domain.into(), addr));
+        self.rebuild_base_client()?;
+        Ok(self)
+    }
+
+    fn rebuild_base_client(&mut self) -> Result<()> {
+        if self.custom_client {
+            return Ok(());
+        }
+        let (builder, _) = apply_proxy_with_bypass(
+            self.template.base_builder(),
+            &self.proxy_config,
+            &self.bypass_list,
+        );
+        self.client = builder.build()?;
+        Ok(())
     }
 
     pub fn resolved_proxy(&self) -> &ResolvedProxy {
         &self.resolved_proxy
+    }
+
+    pub fn bypass_list(&self) -> &[String] {
+        &self.bypass_list
     }
 
     pub fn client(&self) -> &Client {
@@ -92,23 +155,48 @@ impl DownloadEngine {
         control: DownloadControl,
         progress_tx: Option<broadcast::Sender<ProgressEvent>>,
     ) -> Result<DownloadSummary> {
-        if crate::ftp::is_ftp_url(&req.url) {
-            return crate::ftp::download_ftp(req, control, progress_tx).await;
+        let parsed_url = Url::parse(&req.url)?;
+        let candidates = if self.custom_client && req.proxy_override.is_none() {
+            vec![PacDirective::Direct]
+        } else {
+            select_proxy_candidates_for_url(
+                &self.resolved_proxy,
+                &self.bypass_list,
+                &parsed_url,
+                req.proxy_override.as_deref(),
+            )
+        };
+
+        if is_ftp_url(&req.url) {
+            return download_ftp_with_options(
+                req,
+                control,
+                progress_tx,
+                FtpOptions {
+                    proxy_candidates: candidates,
+                    ..FtpOptions::default()
+                },
+            )
+            .await;
         }
+
         let started = Instant::now();
         let method = req.parsed_method()?;
         let body_bytes = req.body.as_ref().map(|b| Bytes::copy_from_slice(b));
         let stall_timeout = req.effective_stall_timeout();
         let extra_headers = build_header_map(&req.headers)?;
 
-        let outcome = probe_request(
+        let (transport, outcome) = probe_with_failover(
+            &self.template,
             &self.client,
+            self.custom_client,
+            &candidates,
             &req.url,
             &method,
             body_bytes.as_ref(),
             &extra_headers,
             req.auth.as_ref(),
-            Some(stall_timeout),
+            stall_timeout,
         )
         .await?;
         let probe = outcome.info;
@@ -178,6 +266,7 @@ impl DownloadEngine {
         match (probe.supports_range, probe.total_size) {
             (true, Some(total_size)) if total_size > 0 => {
                 self.download_segmented(
+                    &transport,
                     req,
                     method,
                     body_bytes,
@@ -198,7 +287,8 @@ impl DownloadEngine {
                     file.sync_all()?;
                 }
                 remove_checkpoint_for_part(&part_path);
-                let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
+                let finalized =
+                    finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
                 Ok(DownloadSummary {
                     final_url: probe.final_url,
                     output_path: finalized.final_path,
@@ -214,7 +304,7 @@ impl DownloadEngine {
             }
             _ => {
                 download_single_stream(
-                    &self.client,
+                    &transport,
                     req,
                     method,
                     body_bytes,
@@ -234,6 +324,7 @@ impl DownloadEngine {
     #[allow(clippy::too_many_arguments)]
     async fn download_segmented(
         &self,
+        transport: &HttpTransport,
         req: DownloadRequest,
         method: Method,
         body: Option<Bytes>,
@@ -290,12 +381,14 @@ impl DownloadEngine {
 
         let work_notify = Arc::new(Notify::new());
         let worker_cfg = Arc::new(WorkerConfig {
-            client: self.client.clone(),
+            client: transport.client.clone(),
             method,
             url: probe.final_url.clone(),
             base_headers: extra_headers,
             body,
             auth: req.auth.clone(),
+            proxy_auth: transport.proxy_auth.clone(),
+            proxy_url_no_auth: transport.proxy_url_no_auth.clone(),
             if_range: probe.if_range_validator().map(|s| s.to_string()),
             max_retries: req.max_retries,
             stall_timeout,

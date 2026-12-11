@@ -267,6 +267,7 @@ async fn queue_completion_triggers_cancellable_countdown_and_executes_power_acti
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -348,6 +349,7 @@ async fn queue_completion_triggers_cancellable_countdown_and_executes_power_acti
                 method: None,
                 post_body_b64: None,
                 expected_checksum: None,
+                proxy_override: None,
             },
         )
         .await;

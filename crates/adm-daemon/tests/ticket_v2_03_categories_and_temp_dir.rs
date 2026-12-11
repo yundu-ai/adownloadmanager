@@ -30,6 +30,7 @@ async fn submit_file(ws: &mut WsClient, seq: u64, url: &str, filename: &str) -> 
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -65,6 +66,7 @@ async fn offer_and_get_pending(
             headers: HashMap::new(),
             method: None,
             post_body_b64: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -452,7 +454,7 @@ async fn independent_temp_dir_isolates_media_fragments_resumes_and_finalizes() {
 
     let dec = send_req(&mut ws, 3, MessageBody::DownloadMedia {
         manifest_url: m3u8_url, filename: Some("clip.mp4".into()), headers: HashMap::new(),
-        remux_backend: RemuxBackendPreference::Native, selection: None,
+        remux_backend: RemuxBackendPreference::Native, selection: None, proxy_override: None,
     }).await;
     let MessageBody::DownloadDecision { accepted: true, task_id: Some(tid), .. } = dec.body else {
         panic!("expected accepted media DownloadDecision");

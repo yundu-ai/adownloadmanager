@@ -181,6 +181,7 @@ async fn main() {
                     method: None,
                     post_body_b64: None,
                     expected_checksum: None,
+                    proxy_override: None,
                 },
                 detach,
             )
@@ -199,6 +200,7 @@ async fn main() {
                     headers: HashMap::new(),
                     remux_backend: backend.into(),
                     selection: None,
+                    proxy_override: None,
                 },
                 detach,
             )

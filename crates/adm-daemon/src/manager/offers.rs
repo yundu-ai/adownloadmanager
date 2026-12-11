@@ -17,6 +17,7 @@ pub struct PendingOffer {
     pub dto: DownloadOfferDto,
     pub headers: HashMap<String, String>,
     pub post_body_b64: Option<String>,
+    pub proxy_override: Option<String>,
 }
 
 pub struct OfferInput {
@@ -32,6 +33,7 @@ pub struct OfferInput {
     pub headers: HashMap<String, String>,
     pub method: Option<String>,
     pub post_body_b64: Option<String>,
+    pub proxy_override: Option<String>,
 }
 
 pub struct OfferResponseInput {
@@ -102,6 +104,11 @@ impl DownloadManager {
             .map(str::to_ascii_uppercase)
             .unwrap_or_else(|| "GET".to_string());
 
+        let proxy_override = input
+            .proxy_override
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         let explicit_offer_name = input
             .filename
             .clone()
@@ -126,6 +133,7 @@ impl DownloadManager {
             known_total_bytes: input.file_size,
             expected_checksum: None,
             description: None,
+            proxy_override: proxy_override.clone(),
         };
         let dup_params = match self
             .check_duplicate_and_handle(dup_params, true, input.browser_download_id)
@@ -155,7 +163,16 @@ impl DownloadManager {
         let mut probed_mime = input.mime.clone();
 
         if normalized_method == "GET" && !is_media_manifest_url(&target_url) {
-            let client = self.current_engine().await.client().clone();
+            let client = match proxy_override.as_deref().and_then(|ov| {
+                super::routing::build_client_with_proxy_override(
+                    ov,
+                    &settings.proxy_bypass_list,
+                    &settings.default_user_agent,
+                )
+            }) {
+                Some(c) => c,
+                None => self.current_engine().await.client().clone(),
+            };
             let auth = self.resolve_site_auth(&target_url).await;
             let header_map = to_header_map(&input.headers);
             if let Ok(outcome) = probe_request(
@@ -222,6 +239,7 @@ impl DownloadManager {
                 dto: dto.clone(),
                 headers: input.headers,
                 post_body_b64: input.post_body_b64,
+                proxy_override,
             },
         );
 
@@ -322,6 +340,7 @@ impl DownloadManager {
                             .map(|s| s.trim().to_string())
                             .filter(|s| !s.is_empty()),
                         description: None,
+                        proxy_override: pending.proxy_override,
                     })
                     .await;
 

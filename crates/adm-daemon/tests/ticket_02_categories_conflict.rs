@@ -40,6 +40,7 @@ async fn submit_file(
             method: None,
             post_body_b64: None,
             expected_checksum: None,
+            proxy_override: None,
         },
     )
     .await;
@@ -220,6 +221,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
             headers: HashMap::new(),
             method: None,
             post_body_b64: None,
+            proxy_override: None,
         },
     )
     .await;
