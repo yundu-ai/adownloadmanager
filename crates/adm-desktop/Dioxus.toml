@@ -1,0 +1,37 @@
+[application]
+name = "ADM"
+default_platform = "desktop"
+
+[web.app]
+title = "ADM — A Download Manager"
+
+[bundle]
+identifier = "com.adownloadmanager.adm"
+publisher = "ADM Contributors"
+icon = [
+    "../../packaging/icons/adm.png",
+    "../../packaging/icons/adm.ico",
+    "../../packaging/icons/adm.icns",
+]
+short_description = "Modern cross-platform high-speed download manager"
+long_description = "ADM is a pure-Rust cross-platform download manager featuring dynamic multi-segment acceleration, HLS/DASH remuxing & live recording, Sync Queues, Download Quotas, Site Grabber, and 5-browser integration."
+copyright = "Copyright (c) ADM Contributors. MIT License."
+category = "Network"
+
+[bundle.macos]
+minimum_system_version = "12.0"
+
+[bundle.windows]
+icon_path = "../../packaging/icons/adm.ico"
+
+[bundle.deb]
+depends = [
+    "libgtk-3-0",
+    "libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37",
+    "libayatana-appindicator3-1 | libappindicator3-1",
+]
+section = "net"
+priority = "optional"
+
+[bundle.appimage]
+bundle_media_framework = false

@@ -1,0 +1,167 @@
+name: Release Cross-Platform Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version override (e.g. 0.1.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    name: Windows (NSIS Setup + Portable ZIP)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Resolve Release Version
+        id: ver
+        shell: pwsh
+        run: |
+          $raw = "${{ inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($raw)) {
+            $raw = "${{ github.ref_name }}"
+          }
+          $clean = $raw.TrimStart('v', 'V')
+          if ($clean -notmatch '^\d+\.\d+\.\d+') {
+            $toml = Get-Content Cargo.toml -Raw
+            if ($toml -match '(?m)^version\s*=\s*"([^"]+)"') { $clean = $Matches[1] } else { $clean = "0.1.0" }
+          }
+          "version=$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Ensure NSIS Installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+      - name: Build Windows Installer & Portable ZIP
+        shell: pwsh
+        run: |
+          .\packaging\windows\build.ps1 -Version "${{ steps.ver.outputs.version }}" -OutDir dist\windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adm-windows-x64
+          path: |
+            dist/windows/*.exe
+            dist/windows/*.zip
+
+  build-macos:
+    name: macOS (${{ matrix.arch }} DMG)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+          - runner: macos-13
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Resolve Release Version
+        id: ver
+        run: |
+          RAW="${{ inputs.version }}"
+          if [[ -z "$RAW" ]]; then RAW="${{ github.ref_name }}"; fi
+          CLEAN="${RAW#v}"
+          if [[ ! "$CLEAN" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            CLEAN="$(awk -F'"' '/^version[[:space:]]*=/{print $2; exit}' Cargo.toml)"
+          fi
+          echo "version=${CLEAN:-0.1.0}" >> "$GITHUB_OUTPUT"
+      - name: Build macOS ADM.app & DMG
+        run: |
+          chmod +x packaging/macos/build_dmg.sh
+          ./packaging/macos/build_dmg.sh \
+            --version "${{ steps.ver.outputs.version }}" \
+            --arch "${{ matrix.arch }}" \
+            --out-dir dist/macos \
+            --portable-tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adm-macos-${{ matrix.arch }}
+          path: |
+            dist/macos/*.dmg
+            dist/macos/*.tar.gz
+
+  build-linux:
+    name: Linux (DEB + AppImage + Portable)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux Desktop & Packaging Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            libxdo-dev \
+            librsvg2-dev \
+            patchelf \
+            fuse \
+            file
+          curl -fsSL -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
+      - name: Resolve Release Version
+        id: ver
+        run: |
+          RAW="${{ inputs.version }}"
+          if [[ -z "$RAW" ]]; then RAW="${{ github.ref_name }}"; fi
+          CLEAN="${RAW#v}"
+          if [[ ! "$CLEAN" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            CLEAN="$(awk -F'"' '/^version[[:space:]]*=/{print $2; exit}' Cargo.toml)"
+          fi
+          echo "version=${CLEAN:-0.1.0}" >> "$GITHUB_OUTPUT"
+      - name: Build Linux DEB, AppImage & Portable Tarball
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          chmod +x packaging/linux/build_packages.sh
+          ./packaging/linux/build_packages.sh \
+            --version "${{ steps.ver.outputs.version }}" \
+            --out-dir dist/linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adm-linux-x86_64
+          path: |
+            dist/linux/*.deb
+            dist/linux/*.AppImage
+            dist/linux/*.tar.gz
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create GitHub Release & Upload Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

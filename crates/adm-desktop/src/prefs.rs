@@ -219,6 +219,8 @@ pub struct DesktopUiPrefs {
     pub show_complete_window: bool,
     #[serde(default)]
     pub progress_start_minimized: bool,
+    #[serde(default)]
+    pub last_update_check_unix: Option<u64>,
 }
 
 impl Default for DesktopUiPrefs {
@@ -241,6 +243,7 @@ impl Default for DesktopUiPrefs {
             url_history: Vec::new(),
             show_complete_window: true,
             progress_start_minimized: false,
+            last_update_check_unix: None,
         }
     }
 }

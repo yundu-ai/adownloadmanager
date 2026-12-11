@@ -13,5 +13,6 @@ pub mod sound_player;
 pub mod state;
 pub mod styles;
 pub mod tray;
+pub mod updater;
 pub mod window_ops;
 pub mod windows;

@@ -5,6 +5,7 @@ pub mod batch_ops;
 pub mod clipboard_import;
 pub mod media_probe;
 pub mod task_properties;
+pub mod update_modal;
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]
@@ -21,6 +22,7 @@ use crate::components::dialogs::batch_ops::{
 };
 use crate::components::dialogs::clipboard_import::ClipboardImportDialog;
 use crate::components::dialogs::task_properties::TaskPropertiesDialog;
+use crate::components::dialogs::update_modal::UpdateAvailableModal;
 use crate::state::{ActiveDialog, DesktopState};
 
 /// Central modal host mounting active task action dialogs and queued duplicate-URL prompts.
@@ -54,6 +56,9 @@ pub fn DialogHost(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 },
                 ActiveDialog::DeleteTasks { task_ids } => rsx! {
                     DeleteTasksDialog { state, ipc: ipc.clone(), task_ids }
+                },
+                ActiveDialog::UpdateAvailable => rsx! {
+                    UpdateAvailableModal { state, ipc: ipc.clone() }
                 },
             }
         }

@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 use crate::i18n::Language;
 use crate::prefs::{DensityMode, DesktopUiPrefs, ThemeMode, VisualPreset};
+use crate::updater::{UpdateCheckOutcome, UpdateCheckStatus};
 
 pub use tasks::{
     can_move_task_to_queue, can_move_tasks_to_queue, is_completed_status, is_failed_status,
@@ -197,6 +198,7 @@ pub enum ActiveDialog {
     BatchIo { initial_tab: BatchIoTab },
     BatchSaveDir { task_ids: Vec<String> },
     DeleteTasks { task_ids: Vec<String> },
+    UpdateAvailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +299,8 @@ pub struct DesktopState {
     pub grabber_templates: Vec<GrabberTemplateDto>,
     pub pending_offers: Vec<DownloadOfferDto>,
     pub pending_duplicates: Vec<DuplicateUrlPending>,
+    pub update_status: UpdateCheckStatus,
+    pub update_banner_dismissed: bool,
     pub ui: UiState,
     pub prefs: DesktopUiPrefs,
 }
@@ -365,9 +369,44 @@ impl DesktopState {
             grabber_templates: Vec::new(),
             pending_offers: Vec::new(),
             pending_duplicates: Vec::new(),
+            update_status: UpdateCheckStatus::Idle,
+            update_banner_dismissed: false,
             ui,
             prefs,
         }
+    }
+
+    /// Record a completed Quick Update check into state + prefs, optionally opening the modal.
+    pub fn record_update_outcome(
+        &mut self,
+        outcome: UpdateCheckOutcome,
+        open_modal_if_available: bool,
+    ) -> DesktopUiPrefs {
+        match outcome {
+            UpdateCheckOutcome::UpToDate {
+                latest_version,
+                checked_at_unix,
+                ..
+            } => {
+                self.prefs.last_update_check_unix = Some(checked_at_unix);
+                self.update_status = UpdateCheckStatus::UpToDate {
+                    latest_version,
+                    checked_at_unix,
+                };
+            }
+            UpdateCheckOutcome::UpdateAvailable {
+                info,
+                checked_at_unix,
+            } => {
+                self.prefs.last_update_check_unix = Some(checked_at_unix);
+                self.update_status = UpdateCheckStatus::Available(info);
+                self.update_banner_dismissed = false;
+                if open_modal_if_available {
+                    self.ui.active_dialog = Some(ActiveDialog::UpdateAvailable);
+                }
+            }
+        }
+        self.sync_prefs_from_ui()
     }
 
     pub fn sync_prefs_from_ui(&mut self) -> DesktopUiPrefs {

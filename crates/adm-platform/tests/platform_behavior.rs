@@ -189,6 +189,7 @@ fn portable_override_routes_token_locks_locales_and_socket_under_data_dir() {
 
     assert!(is_portable_mode());
     assert_eq!(data_dir(), custom_dir);
+    assert_eq!(default_download_dir(), custom_dir.join("downloads"));
     assert_eq!(ipc_token_path(), custom_dir.join("ipc_token"));
     assert_eq!(daemon_lock_path(), custom_dir.join("adm-daemon.lock"));
     assert_eq!(gui_lock_path(), custom_dir.join("adm-gui.lock"));

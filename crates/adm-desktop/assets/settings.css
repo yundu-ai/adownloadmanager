@@ -423,6 +423,24 @@
   min-width: 0;
 }
 
+.adm-update-check-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: var(--border-width) solid var(--border);
+}
+
+.adm-update-check-meta,
+.adm-update-check-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 960px) {
   .adm-settings-body {
     grid-template-columns: 184px minmax(0, 1fr);

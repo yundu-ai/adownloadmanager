@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 
 use crate::bootstrap::DesktopLaunchContext;
 use crate::clipboard_monitor::run_clipboard_monitor_loop;
+use crate::components::dialogs::update_modal::maybe_spawn_auto_update_check;
 use crate::components::dialogs::DialogHost;
 use crate::components::scheduler::PowerCountdownModal;
 use crate::components::shell::ShellFrame;
@@ -245,6 +246,7 @@ pub fn App() -> Element {
         let maybe_rx: Option<mpsc::UnboundedReceiver<WsEvent>> = rx_slot.borrow_mut().take();
         if let Some(mut rx) = maybe_rx {
             let mut st_sig = state;
+            let mut auto_update_checked = false;
             spawn(async move {
                 while let Some(ev) = rx.recv().await {
                     match ev {
@@ -253,12 +255,17 @@ pub fn App() -> Element {
                             bridge_corr.publish(st_sig.peek().clone());
                         }
                         WsEvent::Message(msg) => {
+                            let is_settings_snap = matches!(msg, MessageBody::SettingsSnapshot { .. });
                             let (outcome, snap) = {
                                 let mut guard = st_sig.write();
                                 let out = guard.apply_message(msg);
                                 (out, guard.clone())
                             };
                             bridge_corr.publish(snap.clone());
+                            if is_settings_snap && !auto_update_checked {
+                                auto_update_checked = true;
+                                maybe_spawn_auto_update_check(st_sig);
+                            }
                             if outcome.needs_task_list_refresh {
                                 ipc_corr.send(MessageBody::ListTasks);
                             }

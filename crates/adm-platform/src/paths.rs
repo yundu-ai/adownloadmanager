@@ -98,7 +98,12 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// Default download directory across Windows, macOS, and Linux.
+/// In Portable Mode, defaults to `<data_dir>/downloads` so nothing is created in the host OS home dir.
 pub fn default_download_dir() -> PathBuf {
+    let (dir, portable) = resolve_current_data_dir();
+    if portable {
+        return dir.join("downloads");
+    }
     #[cfg(target_os = "windows")]
     {
         if let Some(profile) = std::env::var_os("USERPROFILE") {
@@ -140,7 +145,6 @@ pub fn exe_name(stem: &str) -> String {
     }
 }
 
-#[cfg(windows)]
 fn fnv1a_64_hex(input: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in input.as_bytes() {
@@ -152,7 +156,9 @@ fn fnv1a_64_hex(input: &str) -> String {
 
 /// Cross-platform local IPC socket endpoint:
 /// - Windows: Named Pipe (`\\.\pipe\adm-ipc-v1`, or scoped per portable `data_dir`)
-/// - macOS / Linux: Unix Domain Socket (`adm-ipc-v1.sock`, always under `data_dir()` in Portable Mode)
+/// - macOS / Linux: Unix Domain Socket (`adm-ipc-v1.sock`, always under `data_dir()` in Portable Mode,
+///   falling back to a deterministic hashed `/tmp/adm-ipc-<hash>.sock` only when the path would
+///   exceed the 104-byte Unix `sockaddr_un.sun_path` kernel limit).
 pub fn local_socket_endpoint() -> String {
     let (dir, portable) = resolve_current_data_dir();
     #[cfg(windows)]
@@ -167,13 +173,19 @@ pub fn local_socket_endpoint() -> String {
     #[cfg(unix)]
     {
         let base = if portable {
-            dir
+            dir.clone()
         } else {
             std::env::var_os("XDG_RUNTIME_DIR")
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
-                .unwrap_or(dir)
+                .unwrap_or_else(|| dir.clone())
         };
-        base.join("adm-ipc-v1.sock").display().to_string()
+        let candidate = base.join("adm-ipc-v1.sock").display().to_string();
+        if candidate.len() <= 96 {
+            candidate
+        } else {
+            let hash = fnv1a_64_hex(&dir.to_string_lossy());
+            format!("/tmp/adm-ipc-{hash}.sock")
+        }
     }
 }

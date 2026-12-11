@@ -4,10 +4,13 @@ use std::path::Path;
 
 use super::helpers::{normalize_hex_accent, ACCENT_PRESETS, FONT_PRESETS};
 use super::LocalWindowPrefs;
+use crate::components::dialogs::update_modal::trigger_manual_update_check;
+use crate::format::format_local_timestamp;
 use crate::i18n::{tr, Language};
-use crate::icons::{IconFolder, IconPalette};
+use crate::icons::{IconCheckCircle, IconFolder, IconPalette, IconRefresh};
 use crate::prefs::{DensityMode, ThemeMode, VisualPreset};
-use crate::state::DesktopState;
+use crate::state::{ActiveDialog, DesktopState};
+use crate::updater::{UpdateCheckStatus, CURRENT_VERSION};
 use crate::window_ops::pick_directory;
 
 #[component]
@@ -357,9 +360,17 @@ pub fn GeneralTab(
                 }
             }
 
-            // 3. Quick Update Settings
+            // 3. Quick Update Settings & Manual Check
             section { class: "adm-settings-card",
-                h3 { class: "adm-settings-card-title", "{t.sec_quick_update}" }
+                div { class: "adm-settings-card-head",
+                    h3 { class: "adm-settings-card-title",
+                        IconRefresh { size: 15 }
+                        span { "{t.sec_quick_update}" }
+                    }
+                    span { class: "adm-field-hint num",
+                        "{t.update_current_ver}: v{CURRENT_VERSION}"
+                    }
+                }
                 div { class: "adm-form-grid-2",
                     div { class: "adm-field adm-field-check-align",
                         label { class: "adm-check-label",
@@ -386,6 +397,69 @@ pub fn GeneralTab(
                                     draft.write().quick_update_interval_days = days.clamp(1, 90);
                                 }
                             },
+                        }
+                    }
+                }
+                {
+                    let (update_status, last_checked) = {
+                        let st = state.read();
+                        (st.update_status.clone(), st.prefs.last_update_check_unix)
+                    };
+                    let checking = matches!(update_status, UpdateCheckStatus::Checking);
+                    let last_label = match last_checked {
+                        Some(ts) if ts > 0 => format_local_timestamp(ts as i64),
+                        _ => t.update_never_checked.to_string(),
+                    };
+                    rsx! {
+                        div { class: "adm-update-check-bar",
+                            div { class: "adm-update-check-meta",
+                                span { class: "adm-field-hint num",
+                                    "{t.update_last_checked}: {last_label}"
+                                }
+                                match update_status {
+                                    UpdateCheckStatus::Idle => rsx! {},
+                                    UpdateCheckStatus::Checking => rsx! {
+                                        span { class: "adm-json-status", "data-testid": "update-status-checking",
+                                            "{t.update_checking}"
+                                        }
+                                    },
+                                    UpdateCheckStatus::UpToDate { ref latest_version, .. } => rsx! {
+                                        span { class: "adm-json-status is-ok num", "data-testid": "update-status-uptodate",
+                                            IconCheckCircle { size: 13 }
+                                            span { "{t.update_up_to_date} (v{latest_version})" }
+                                        }
+                                    },
+                                    UpdateCheckStatus::Available(ref info) => rsx! {
+                                        span { class: "adm-json-status is-ok num", "data-testid": "update-status-available",
+                                            IconCheckCircle { size: 13 }
+                                            span { "{t.update_available_title}: v{info.latest_version}" }
+                                        }
+                                    },
+                                    UpdateCheckStatus::Error(ref err) => rsx! {
+                                        span { class: "adm-json-status is-err", "data-testid": "update-status-error",
+                                            "{t.update_check_failed}: {err}"
+                                        }
+                                    },
+                                }
+                            }
+                            div { class: "adm-update-check-actions",
+                                if matches!(state.read().update_status, UpdateCheckStatus::Available(_)) {
+                                    button {
+                                        class: "adm-btn adm-btn-primary adm-btn-sm",
+                                        "data-testid": "btn-settings-open-update",
+                                        onclick: move |_| state.write().open_dialog(ActiveDialog::UpdateAvailable),
+                                        "{t.btn_view_update}"
+                                    }
+                                }
+                                button {
+                                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                    disabled: checking,
+                                    "data-testid": "btn-check-updates-now",
+                                    onclick: move |_| trigger_manual_update_check(state),
+                                    IconRefresh { size: 13 }
+                                    span { "{t.btn_check_updates_now}" }
+                                }
+                            }
                         }
                     }
                 }

@@ -192,6 +192,7 @@ fn ssr_renders_all_9_settings_tabs_in_zh_cn_and_en() {
         assert!(general.contains("Inter"));
         assert!(general.contains(r#"data-testid="chk-reduced-motion""#));
         assert!(general.contains(r#"data-testid="chk-quick-update-enabled""#));
+        assert!(general.contains(r#"data-testid="btn-check-updates-now""#));
         for &tab in SettingsTab::ALL {
             assert!(
                 general.contains(&format!(r#"data-testid="settings-nav-{}""#, tab.as_str())),
@@ -283,5 +284,50 @@ fn ssr_renders_all_9_settings_tabs_in_zh_cn_and_en() {
         }
         assert!(diag.contains("Opera"));
         assert!(diag.contains(r#"data-testid="btn-install-all-browsers""#));
+    }
+}
+
+#[test]
+fn ssr_renders_quick_update_banner_and_release_notes_modal_bilingually() {
+    use crate::state::ActiveDialog;
+    use crate::updater::{UpdateCheckOutcome, UpdateInfo};
+
+    for (lang, preserve_keyword) in [
+        (Language::ZhCn, "SQLite"),
+        (Language::En, "Safe Upgrade Guarantee"),
+    ] {
+        let mut st = rich_settings_state(lang, SettingsTab::General);
+        let outcome = UpdateCheckOutcome::UpdateAvailable {
+            info: UpdateInfo {
+                current_version: "0.1.0".into(),
+                latest_version: "1.5.0".into(),
+                tag_name: "v1.5.0".into(),
+                release_name: "ADM v1.5.0".into(),
+                release_notes: "- Cross-platform installers\n- Portable mode E2E".into(),
+                html_url: "https://github.com/adownloadmanager/adownloadmanager/releases/tag/v1.5.0"
+                    .into(),
+                published_at: Some("2026-12-12T00:00:00Z".into()),
+                asset_name: Some("ADM-1.5.0-macos-arm64.dmg".into()),
+                asset_download_url: Some("https://example.com/ADM-1.5.0-macos-arm64.dmg".into()),
+                asset_size: Some(18 * 1024 * 1024),
+            },
+            checked_at_unix: 1_765_000_000,
+        };
+        let prefs = st.record_update_outcome(outcome, true);
+        assert_eq!(prefs.last_update_check_unix, Some(1_765_000_000));
+        assert_eq!(st.ui.active_dialog, Some(ActiveDialog::UpdateAvailable));
+
+        let html = render_settings(st);
+        assert!(html.contains(r#"data-testid="update-available-banner""#));
+        assert!(html.contains(r#"data-testid="btn-settings-open-update""#));
+        assert!(html.contains(r#"data-testid="dialog-update-available""#));
+        assert!(html.contains(r#"data-testid="update-matched-asset""#));
+        assert!(html.contains(r#"data-testid="update-preserve-notice""#));
+        assert!(html.contains(r#"data-testid="update-release-notes""#));
+        assert!(html.contains(r#"data-testid="btn-update-download""#));
+        assert!(html.contains(r#"data-testid="btn-update-open-release""#));
+        assert!(html.contains("ADM-1.5.0-macos-arm64.dmg"));
+        assert!(html.contains("Cross-platform installers"));
+        assert!(html.contains(preserve_keyword));
     }
 }

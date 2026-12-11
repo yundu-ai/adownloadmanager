@@ -175,6 +175,7 @@ dependencies = [
  "dioxus-ssr",
  "futures-util",
  "muda",
+ "reqwest",
  "rfd 0.15.4",
  "serde",
  "serde_json",

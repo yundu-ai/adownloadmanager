@@ -13,6 +13,7 @@ clap.workspace = true
 dioxus = { version = "0.7", features = ["desktop"] }
 futures-util.workspace = true
 muda = "0.17"
+reqwest.workspace = true
 rfd = "0.15"
 serde.workspace = true
 serde_json.workspace = true

@@ -16,8 +16,9 @@ use crate::components::shell::top_bar::TopBar;
 use crate::components::tasks::TaskTable;
 use crate::format::format_speed;
 use crate::i18n::tr;
-use crate::icons::{IconAlertTriangle, IconX};
-use crate::state::{ActiveView, DesktopState};
+use crate::icons::{IconAlertTriangle, IconCheckCircle, IconX};
+use crate::state::{ActiveDialog, ActiveView, DesktopState};
+use crate::updater::UpdateCheckStatus;
 
 #[component]
 pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
@@ -30,12 +31,44 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let total_speed = snap.total_speed_bps();
     let resolved_proxy = snap.resolved_proxy.clone();
     let transient_notice = snap.ui.transient_notice.clone();
+    let available_update = if !snap.update_banner_dismissed {
+        match &snap.update_status {
+            UpdateCheckStatus::Available(info) => Some(info.clone()),
+            _ => None,
+        }
+    } else {
+        None
+    };
     drop(snap);
 
     let s = tr(lang);
 
     rsx! {
         TopBar { state, ipc: ipc.clone() }
+        if let Some(info) = available_update {
+            div { class: "adm-update-banner", "data-testid": "update-available-banner",
+                span { class: "adm-update-banner-msg",
+                    IconCheckCircle { size: 14 }
+                    span { "{s.settings.update_available_banner}: " }
+                    strong { class: "num", "v{info.latest_version}" }
+                }
+                div { class: "adm-update-banner-actions",
+                    button {
+                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        "data-testid": "btn-open-update-modal",
+                        onclick: move |_| state.write().open_dialog(ActiveDialog::UpdateAvailable),
+                        "{s.settings.btn_view_update}"
+                    }
+                    button {
+                        class: "adm-mini-btn",
+                        title: "{s.scheduler.dismiss_notice}",
+                        "data-testid": "btn-dismiss-update-banner",
+                        onclick: move |_| state.write().update_banner_dismissed = true,
+                        IconX { size: 12 }
+                    }
+                }
+            }
+        }
         if let Some(notice) = transient_notice {
             div { class: "adm-notice-banner", "data-testid": "transient-notice-banner",
                 span { class: "adm-notice-banner-msg",
