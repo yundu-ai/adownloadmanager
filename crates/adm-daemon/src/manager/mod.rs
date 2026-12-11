@@ -212,6 +212,7 @@ impl DownloadManager {
                     force_sync_without_validator: r.force_sync_without_validator,
                     is_live_recording: r.is_live_recording,
                     recorded_duration_secs: r.recorded_duration_secs,
+                    server_last_modified: r.server_last_modified.clone(),
                     referer: r.referer.clone().or_else(|| {
                         r.headers
                             .iter()
@@ -480,7 +481,14 @@ impl DownloadManager {
 
     pub async fn list_tasks_snapshot(&self) -> Vec<TaskStatusDto> {
         let guard = self.tasks.read().await;
-        let mut out: Vec<TaskStatusDto> = guard.values().map(|e| e.status.clone()).collect();
+        let mut out: Vec<TaskStatusDto> = guard
+            .values()
+            .map(|e| {
+                let mut dto = e.status.clone();
+                dto.server_last_modified = e.server_last_modified.clone();
+                dto
+            })
+            .collect();
         out.sort_by(|a, b| {
             a.queue_order
                 .cmp(&b.queue_order)

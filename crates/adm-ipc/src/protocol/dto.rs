@@ -261,6 +261,8 @@ pub struct TaskStatusDto {
     #[serde(default)]
     pub recorded_duration_secs: u64,
     #[serde(default)]
+    pub server_last_modified: Option<String>,
+    #[serde(default)]
     pub referer: Option<String>,
     #[serde(default)]
     pub description: Option<String>,

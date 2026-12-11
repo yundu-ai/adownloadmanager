@@ -17,6 +17,8 @@ import {
 } from './tablePrefs';
 
 export type ActiveView = 'tasks' | 'scheduler' | 'grabber' | 'settings';
+export type SchedulerTab = 'schedule' | 'files' | 'quota';
+export type ActionBannerTone = 'info' | 'warning' | 'success';
 export type LanguageCode = 'zh-CN' | 'en';
 
 export const UI_STORAGE_KEY = 'adm.desktop.ui.v1';
@@ -40,10 +42,16 @@ export interface PersistedUiPreferences {
 
 export interface UiState extends PersistedUiPreferences {
   activeView: ActiveView;
+  schedulerTab: SchedulerTab;
+  selectedSchedulerQueueId: string | null;
   actionBanner: string | null;
+  actionBannerTone: ActionBannerTone;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
   setActiveView: (view: ActiveView) => void;
+  setSchedulerTab: (tab: SchedulerTab) => void;
+  setSelectedSchedulerQueueId: (queueId: string | null) => void;
+  openQuotaPanel: () => void;
   setTheme: (theme: ThemeMode) => void;
   cycleTheme: () => void;
   setPreset: (preset: VisualPreset) => void;
@@ -54,7 +62,7 @@ export interface UiState extends PersistedUiPreferences {
   toggleLanguage: () => void;
   setShowCompleteWindow: (enabled: boolean) => void;
   setStartProgressMinimized: (enabled: boolean) => void;
-  setActionBanner: (msg: string | null) => void;
+  setActionBanner: (msg: string | null, tone?: ActionBannerTone) => void;
   toggleColumnVisibility: (id: TaskColumnId) => void;
   setColumnWidth: (id: TaskColumnId, width: number) => void;
   reorderColumns: (fromId: TaskColumnId, toId: TaskColumnId) => void;
@@ -233,10 +241,16 @@ export const useUiStore = create<UiState>((set, get) => {
   return {
     ...loadPersistedUi(),
     activeView: 'tasks',
+    schedulerTab: 'schedule',
+    selectedSchedulerQueueId: null,
     actionBanner: null,
+    actionBannerTone: 'info',
     setSidebarCollapsed: (sidebarCollapsed) => updatePersisted({ sidebarCollapsed }),
     toggleSidebar: () => updatePersisted({ sidebarCollapsed: !get().sidebarCollapsed }),
     setActiveView: (activeView) => set({ activeView }),
+    setSchedulerTab: (schedulerTab) => set({ schedulerTab }),
+    setSelectedSchedulerQueueId: (selectedSchedulerQueueId) => set({ selectedSchedulerQueueId }),
+    openQuotaPanel: () => set({ activeView: 'scheduler', schedulerTab: 'quota' }),
     setTheme: (theme) => updatePersisted({ theme }),
     cycleTheme: () => {
       const order: ThemeMode[] = ['system', 'light', 'dark'];
@@ -254,7 +268,8 @@ export const useUiStore = create<UiState>((set, get) => {
       updatePersisted({ showCompleteWindow }),
     setStartProgressMinimized: (startProgressMinimized) =>
       updatePersisted({ startProgressMinimized }),
-    setActionBanner: (actionBanner) => set({ actionBanner }),
+    setActionBanner: (actionBanner, tone = 'info') =>
+      set({ actionBanner, actionBannerTone: actionBanner ? tone : 'info' }),
     toggleColumnVisibility: (id) => {
       const cols = get().tableColumns;
       const visibleCount = cols.filter((c) => c.visible).length;
@@ -339,7 +354,14 @@ export const useUiStore = create<UiState>((set, get) => {
         window.localStorage.removeItem(UI_STORAGE_KEY);
       }
       const defaults = createDefaultUiPrefs();
-      set({ ...defaults, activeView: 'tasks', actionBanner: null });
+      set({
+        ...defaults,
+        activeView: 'tasks',
+        schedulerTab: 'schedule',
+        selectedSchedulerQueueId: null,
+        actionBanner: null,
+        actionBannerTone: 'info',
+      });
       applyUiPreferencesToDom(defaults);
     },
   };

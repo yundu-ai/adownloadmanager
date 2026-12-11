@@ -8,21 +8,14 @@ import {
   CheckCircle2,
   Clock,
   Folder,
-  Gauge,
   Globe,
   HardDrive,
   Layers,
-  ListOrdered,
-  Play,
-  RefreshCw,
   Settings,
-  Square,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { Badge } from '@/components/ui/badge';
 import { useI18n } from '@/i18n';
-import { sendIpcCommand } from '@/ipc/dispatch';
-import { formatBytes, formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useCategoriesStore } from '@/stores/categories';
 import { useConnectionStore } from '@/stores/connection';
@@ -33,6 +26,8 @@ import {
   type TaskStatusFilter,
 } from '@/stores/tasks';
 import { shouldReduceMotion, useUiStore } from '@/stores/ui';
+import { QueueNavList } from './QueueNavList';
+import { QuotaMiniGauge } from './QuotaMiniGauge';
 
 gsap.registerPlugin(useGSAP);
 
@@ -51,14 +46,11 @@ export function Sidebar() {
   const queueFilter = useTasksStore((s) => s.queueFilter);
   const setStatusFilter = useTasksStore((s) => s.setStatusFilter);
   const setCategoryFilter = useTasksStore((s) => s.setCategoryFilter);
-  const setQueueFilter = useTasksStore((s) => s.setQueueFilter);
 
   const counts = useTasksStore(
     useShallow((s) => computeTaskStatusCounts(s.byId, s.order)),
   );
   const categories = useCategoriesStore((s) => s.categories);
-  const queues = useQueuesStore((s) => s.queues);
-  const quota = useQueuesStore((s) => s.quota);
   const grabberCount = useQueuesStore((s) => s.grabberProjects.length);
   const connStatus = useConnectionStore((s) => s.status);
   const portableMode = useConnectionStore((s) => s.portableMode);
@@ -124,12 +116,6 @@ export function Sidebar() {
     ],
     [counts, t],
   );
-
-  const quotaPct =
-    quota.enabled && quota.limit_bytes > 0
-      ? Math.min(100, Math.round((quota.used_bytes / quota.limit_bytes) * 100))
-      : 0;
-  const quotaPausedCount = quota.quota_paused_task_ids.length;
 
   const connDotColor =
     connStatus === 'connected'
@@ -271,80 +257,8 @@ export function Sidebar() {
           </div>
         )}
 
-        {/* Queues (Download Queue vs Sync Queue) */}
-        {!sidebarCollapsed && queues.length > 0 && (
-          <div className="rail-label">
-            <div className="mb-1 px-2 text-[11.5px] font-medium text-[var(--fg-muted)]">
-              {t.nav.queuesSection}
-            </div>
-            <div className="space-y-0.5">
-              {queues.map((q) => {
-                const isSync = q.queue_type === 'sync';
-                const hasSchedule =
-                  q.schedule.start_enabled ||
-                  q.schedule.stop_enabled ||
-                  q.schedule.start_on_startup;
-                const active = activeView === 'tasks' && queueFilter === q.queue_id;
-                return (
-                  <div
-                    key={q.queue_id}
-                    className={cn(
-                      'group flex items-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1 text-[12.5px] transition-colors',
-                      active
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-brand)]'
-                        : 'text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveView('tasks');
-                        setQueueFilter(q.queue_id);
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
-                    >
-                      {isSync ? (
-                        <RefreshCw className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                      ) : (
-                        <ListOrdered className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                      )}
-                      <span className="truncate">{q.name}</span>
-                      <Badge
-                        variant={isSync ? 'success' : 'neutral'}
-                        className="px-1.5 py-0 text-[10px]"
-                      >
-                        {isSync ? t.nav.syncQueueBadge : t.nav.downloadQueueBadge}
-                      </Badge>
-                      {hasSchedule && (
-                        <span title={t.nav.scheduledTooltip}>
-                          <Clock className="h-3 w-3 shrink-0 text-[var(--fg-muted)]" />
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      title={q.running ? t.nav.stopQueue : t.nav.startQueue}
-                      aria-label={`${q.running ? t.nav.stopQueue : t.nav.startQueue} ${q.name}`}
-                      onClick={() =>
-                        sendIpcCommand({
-                          type: q.running ? 'stop_queue' : 'start_queue',
-                          queue_id: q.queue_id,
-                        })
-                      }
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-[var(--bg-muted)] cursor-pointer"
-                    >
-                      {q.running ? (
-                        <Square className="h-2.5 w-2.5 fill-current text-[var(--accent-brand)]" />
-                      ) : (
-                        <Play className="h-2.5 w-2.5 fill-current text-[var(--fg-muted)]" />
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {/* Queues (Download Queue vs Sync Queue) with cross-queue DnD */}
+        {!sidebarCollapsed && <QueueNavList />}
 
         {/* Tools / Workspace */}
         <div>
@@ -402,63 +316,7 @@ export function Sidebar() {
 
       {/* Bottom Quota Mini-Gauge + Settings */}
       <div className="shrink-0 space-y-2 border-t border-[var(--border-subtle)] p-2.5">
-        {!sidebarCollapsed ? (
-          <div
-            data-testid="quota-mini-gauge"
-            className="rail-label rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2"
-          >
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--fg-secondary)]">
-                <Gauge className="h-3.5 w-3.5 text-[var(--fg-muted)]" />
-                {t.quota.title}
-              </span>
-              {quotaPausedCount > 0 && (
-                <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
-                  {t.quota.pausedPill} ({quotaPausedCount})
-                </Badge>
-              )}
-            </div>
-            {quota.enabled ? (
-              <div className="mt-1.5 space-y-1">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]">
-                  <div
-                    className={cn(
-                      'h-full rounded-full transition-all duration-300',
-                      quotaPausedCount > 0 || quotaPct >= 95
-                        ? 'bg-[var(--status-warning)]'
-                        : 'bg-[var(--accent-brand)]',
-                    )}
-                    style={{ width: `${quotaPct}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-[var(--fg-muted)]">
-                  <span className="num">
-                    {formatBytes(quota.used_bytes)} / {formatBytes(quota.limit_bytes)}
-                  </span>
-                  {quota.reset_in_secs > 0 && (
-                    <span className="num">
-                      {formatDuration(quota.reset_in_secs)} {t.quota.resetIn}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="mt-1 text-[11px] text-[var(--fg-muted)]">{t.quota.disabled}</div>
-            )}
-          </div>
-        ) : (
-          <div
-            title={`${t.quota.title}: ${quota.enabled ? `${quotaPct}%` : t.quota.disabled}`}
-            className="flex justify-center py-1"
-          >
-            <Gauge
-              className={cn(
-                'h-4 w-4',
-                quotaPausedCount > 0 ? 'text-[var(--status-warning)]' : 'text-[var(--fg-muted)]',
-              )}
-            />
-          </div>
-        )}
+        <QuotaMiniGauge collapsed={sidebarCollapsed} />
 
         <button
           type="button"

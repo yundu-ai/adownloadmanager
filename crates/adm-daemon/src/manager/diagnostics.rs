@@ -60,6 +60,7 @@ impl DownloadManager {
                 FFMPEG_MISSING_NOTE.to_string()
             },
             antivirus_presets,
+            wake_timer_note: Some(self.platform.wake_timer_capability_note()),
         }
     }
 

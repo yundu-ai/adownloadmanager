@@ -158,6 +158,15 @@ export function dispatchIncomingEnvelope(
       useQueuesStore.getState().cancelPowerCountdown(env.countdown_id);
       break;
 
+    case 'sync_queue_event':
+      useQueuesStore.getState().addSyncEvent({
+        queue_id: env.queue_id,
+        task_id: env.task_id,
+        outcome: env.outcome,
+        message: env.message,
+      });
+      break;
+
     case 'category_list':
       useCategoriesStore.getState().setCategories(env.categories);
       break;

@@ -4,15 +4,17 @@ import gsap from 'gsap';
 import { X } from 'lucide-react';
 import { DialogHost } from '@/components/dialogs/DialogHost';
 import { InspectorDrawer } from '@/components/inspector/Drawer';
+import { PowerCountdownModal } from '@/components/scheduler/PowerCountdownModal';
+import { SchedulerWorkbench } from '@/components/scheduler/Workbench';
 import { Sidebar } from '@/components/shell/Sidebar';
 import { TopBar } from '@/components/shell/TopBar';
 import { ViewPlaceholder } from '@/components/shell/ViewPlaceholder';
 import { TaskTable } from '@/components/tasks/Table';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { useI18n } from '@/i18n';
 import { getSharedWsClient, sendIpcCommand } from '@/ipc/dispatch';
 import { useClipboardMonitor } from '@/lib/clipboardMonitor';
 import { listenTrayAction } from '@/lib/tauriBridge';
+import { cn } from '@/lib/utils';
 import { useDialogsStore } from '@/stores/dialogs';
 import { useSettingsStore } from '@/stores/settings';
 import {
@@ -33,7 +35,6 @@ export interface AppProps {
 }
 
 export function App({ autoConnect = true, windowRoute }: AppProps) {
-  const { t } = useI18n();
   const mainRef = useRef<HTMLDivElement>(null);
   const route = useMemo(
     () => windowRoute ?? getCurrentWindowRoute(),
@@ -44,6 +45,7 @@ export function App({ autoConnect = true, windowRoute }: AppProps) {
   const activeView = useUiStore((s) => s.activeView);
   const reducedMotion = useUiStore((s) => s.reducedMotion);
   const actionBanner = useUiStore((s) => s.actionBanner);
+  const actionBannerTone = useUiStore((s) => s.actionBannerTone);
   const setActionBanner = useUiStore((s) => s.setActionBanner);
 
   // Sync persisted theme/preset/density/language to DOM & react to OS theme changes.
@@ -151,14 +153,21 @@ export function App({ autoConnect = true, windowRoute }: AppProps) {
           <TopBar />
           {actionBanner && (
             <div
-              role="status"
-              className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] text-[var(--accent-brand)]"
+              role={actionBannerTone === 'warning' ? 'alert' : 'status'}
+              data-testid="action-banner"
+              className={cn(
+                'flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-1.5 text-[12px]',
+                actionBannerTone === 'warning'
+                  ? 'bg-amber-500/12 text-[var(--status-warning)]'
+                  : actionBannerTone === 'success'
+                    ? 'bg-emerald-500/12 text-[var(--status-success)]'
+                    : 'bg-[var(--accent-soft)] text-[var(--accent-brand)]',
+              )}
             >
-              <span>
-                {t.views.trayNotified} {actionBanner}
-              </span>
+              <span>{actionBanner}</span>
               <button
                 type="button"
+                aria-label="Dismiss"
                 onClick={() => setActionBanner(null)}
                 className="flex h-5 w-5 items-center justify-center rounded hover:bg-[var(--bg-surface)] cursor-pointer"
               >
@@ -172,6 +181,8 @@ export function App({ autoConnect = true, windowRoute }: AppProps) {
                 <TaskTable />
                 <InspectorDrawer />
               </div>
+            ) : activeView === 'scheduler' ? (
+              <SchedulerWorkbench />
             ) : (
               <ViewPlaceholder view={activeView} />
             )}
@@ -179,6 +190,7 @@ export function App({ autoConnect = true, windowRoute }: AppProps) {
         </div>
       </div>
       <DialogHost />
+      <PowerCountdownModal />
       <WindowOverlays />
     </TooltipProvider>
   );

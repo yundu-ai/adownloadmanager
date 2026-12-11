@@ -15,10 +15,19 @@ export interface PowerCountdownState {
   remaining_secs: number;
 }
 
+export interface SyncQueueEventEntry {
+  queue_id: string;
+  task_id: string;
+  outcome: string;
+  message: string;
+  received_at: number;
+}
+
 export interface QueuesState {
   queues: QueueDto[];
   quota: QuotaStatusSnapshot;
   powerCountdown: PowerCountdownState | null;
+  syncEvents: SyncQueueEventEntry[];
   grabberProjects: GrabberProjectStatusDto[];
   pendingOffers: DownloadOfferDto[];
   duplicatePrompts: DuplicateUrlPrompt[];
@@ -26,6 +35,7 @@ export interface QueuesState {
   setQuota: (quota: QuotaStatusSnapshot) => void;
   setPowerCountdown: (countdown: PowerCountdownState | null) => void;
   cancelPowerCountdown: (countdownId: string) => void;
+  addSyncEvent: (entry: Omit<SyncQueueEventEntry, 'received_at'>) => void;
   setGrabberProjects: (projects: GrabberProjectStatusDto[]) => void;
   upsertGrabberProject: (project: GrabberProjectStatusDto) => void;
   setPendingOffers: (offers: DownloadOfferDto[]) => void;
@@ -50,6 +60,7 @@ const initialState = {
   queues: [] as QueueDto[],
   quota: defaultQuota,
   powerCountdown: null as PowerCountdownState | null,
+  syncEvents: [] as SyncQueueEventEntry[],
   grabberProjects: [] as GrabberProjectStatusDto[],
   pendingOffers: [] as DownloadOfferDto[],
   duplicatePrompts: [] as DuplicateUrlPrompt[],
@@ -66,6 +77,13 @@ export const useQueuesStore = create<QueuesState>((set) => ({
         ? { powerCountdown: null }
         : prev,
     ),
+  addSyncEvent: (entry) =>
+    set((prev) => ({
+      syncEvents: [
+        { ...entry, received_at: Date.now() },
+        ...prev.syncEvents,
+      ].slice(0, 50),
+    })),
   setGrabberProjects: (grabberProjects) => set({ grabberProjects }),
   upsertGrabberProject: (project) =>
     set((prev) => {

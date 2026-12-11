@@ -1,4 +1,4 @@
-import { CalendarClock, Globe, ListOrdered, RefreshCw, Settings } from 'lucide-react';
+import { Globe, Settings } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/i18n';
@@ -13,9 +13,12 @@ import { toggleDropTargetHost, useWindowsStore } from '@/stores/windows';
 
 const ACCENT_SWATCHES = ['#2563eb', '#0284c7', '#059669', '#7c3aed', '#d97706', '#dc2626'];
 
-export function ViewPlaceholder({ view }: { view: Exclude<ActiveView, 'tasks'> }) {
+export function ViewPlaceholder({
+  view,
+}: {
+  view: Exclude<ActiveView, 'tasks' | 'scheduler'>;
+}) {
   const { t } = useI18n();
-  const queues = useQueuesStore((s) => s.queues);
   const grabberProjects = useQueuesStore((s) => s.grabberProjects);
   const conn = useConnectionStore();
   const resolvedProxy = useSettingsStore((s) => s.resolvedProxy);
@@ -36,72 +39,6 @@ export function ViewPlaceholder({ view }: { view: Exclude<ActiveView, 'tasks'> }
   const setReducedMotion = useUiStore((s) => s.setReducedMotion);
   const setShowCompleteWindow = useUiStore((s) => s.setShowCompleteWindow);
   const setStartProgressMinimized = useUiStore((s) => s.setStartProgressMinimized);
-
-  if (view === 'scheduler') {
-    return (
-      <div className="h-full overflow-auto bg-[var(--bg-surface)] p-6">
-        <div className="max-w-3xl space-y-5">
-          <div>
-            <div className="flex items-center gap-2">
-              <CalendarClock className="h-5 w-5 text-[var(--accent-brand)]" />
-              <h1 className="text-[16px] font-semibold">{t.views.schedulerTitle}</h1>
-            </div>
-            <p className="mt-1 text-[12.5px] text-[var(--fg-secondary)]">
-              {t.views.schedulerHint}
-            </p>
-          </div>
-
-          <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-            {queues.length === 0 ? (
-              <div className="p-4 text-[12.5px] text-[var(--fg-muted)]">
-                0 {t.views.queuesCount}
-              </div>
-            ) : (
-              queues.map((q) => (
-                <div
-                  key={q.queue_id}
-                  className="flex items-center justify-between gap-4 px-4 py-3"
-                >
-                  <div className="flex items-center gap-2.5">
-                    {q.queue_type === 'sync' ? (
-                      <RefreshCw className="h-4 w-4 text-emerald-500" />
-                    ) : (
-                      <ListOrdered className="h-4 w-4 text-[var(--fg-secondary)]" />
-                    )}
-                    <div>
-                      <div className="flex items-center gap-2 font-medium">
-                        <span>{q.name}</span>
-                        <Badge variant={q.queue_type === 'sync' ? 'success' : 'neutral'}>
-                          {q.queue_type === 'sync'
-                            ? t.nav.syncQueueBadge
-                            : t.nav.downloadQueueBadge}
-                        </Badge>
-                      </div>
-                      <div className="num text-[11.5px] text-[var(--fg-muted)]">
-                        max_concurrent={q.max_concurrent} | retry={q.max_retries}x/{q.retry_interval_secs}s
-                      </div>
-                    </div>
-                  </div>
-                  <Button
-                    variant={q.running ? 'secondary' : 'primary'}
-                    size="xs"
-                    onClick={() =>
-                      sendIpcCommand({
-                        type: q.running ? 'stop_queue' : 'start_queue',
-                        queue_id: q.queue_id,
-                      })
-                    }
-                  >
-                    {q.running ? t.nav.stopQueue : t.nav.startQueue}
-                  </Button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (view === 'grabber') {
     return (

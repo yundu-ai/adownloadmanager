@@ -53,6 +53,11 @@ export interface TasksState {
   patchTaskProgress: (patch: TaskProgressPatch) => boolean;
   patchTaskChecksum: (taskId: string, actual: string, status: string) => void;
   patchTaskAddressRefresh: (taskId: string, awaiting: boolean) => void;
+  patchTaskFlags: (
+    taskId: string,
+    patch: Partial<Pick<TaskStatusDto, 'ignore_quota' | 'force_sync_without_validator' | 'queue_id'>>,
+  ) => void;
+  optimisticReorderQueueTasks: (queueId: string, orderedTaskIds: string[]) => void;
   selectOnly: (taskId: string) => void;
   toggleSelect: (taskId: string) => void;
   selectRange: (targetId: string, visibleOrder: string[]) => void;
@@ -160,6 +165,31 @@ export const useTasksStore = create<TasksState>((set, get) => ({
         },
       },
     }));
+  },
+  patchTaskFlags: (taskId, patch) => {
+    const existing = get().byId[taskId];
+    if (!existing) return;
+    set((prev) => ({
+      byId: {
+        ...prev.byId,
+        [taskId]: {
+          ...existing,
+          ...patch,
+        },
+      },
+    }));
+  },
+  optimisticReorderQueueTasks: (queueId, orderedTaskIds) => {
+    set((prev) => {
+      const nextById = { ...prev.byId };
+      orderedTaskIds.forEach((taskId, idx) => {
+        const task = nextById[taskId];
+        if (task && task.queue_id === queueId) {
+          nextById[taskId] = { ...task, queue_order: idx + 1 };
+        }
+      });
+      return { byId: nextById };
+    });
   },
   selectOnly: (taskId) =>
     set({ selectedIds: [taskId], activeInspectorId: taskId }),

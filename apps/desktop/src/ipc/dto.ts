@@ -127,6 +127,7 @@ export interface TaskStatusDto {
   force_sync_without_validator: boolean;
   is_live_recording: boolean;
   recorded_duration_secs: number;
+  server_last_modified?: string | null;
   referer?: string | null;
   description?: string | null;
   expected_checksum?: string | null;
@@ -163,6 +164,7 @@ export interface HealthDiagnosticsDto {
   ffmpeg_version?: string | null;
   ffmpeg_capability_note: string;
   antivirus_presets: AntivirusPresetDto[];
+  wake_timer_note?: string | null;
 }
 
 export interface MediaVariantDto {

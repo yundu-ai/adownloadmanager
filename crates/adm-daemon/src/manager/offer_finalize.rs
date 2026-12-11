@@ -320,6 +320,7 @@ impl DownloadManager {
             force_sync_without_validator: false,
             is_live_recording: false,
             recorded_duration_secs: 0,
+            server_last_modified: prefetch.state.last_modified.clone(),
             referer: referer_val,
             description,
             expected_checksum: expected_checksum.clone(),

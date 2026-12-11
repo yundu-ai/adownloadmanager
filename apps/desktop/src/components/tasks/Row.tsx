@@ -15,6 +15,7 @@ import {
   isCompletedTaskStatus,
 } from '@/lib/format';
 import { launchProgressWindow } from '@/stores/windows';
+import { clearActiveDraggedTaskIds, writeTaskDragPayload } from '@/lib/taskDrag';
 import { cn } from '@/lib/utils';
 import type { TaskColumnConfig } from '@/stores/tablePrefs';
 import { useTasksStore } from '@/stores/tasks';
@@ -92,6 +93,19 @@ export const TaskRow = React.memo(function TaskRow({
   const handleContextMenu = (e: React.MouseEvent<HTMLTableRowElement>) => {
     e.preventDefault();
     onContextMenuRequest(e.clientX, e.clientY, taskId);
+  };
+
+  const handleDragStart = (e: React.DragEvent<HTMLTableRowElement>) => {
+    const currentSelected = useTasksStore.getState().selectedIds;
+    const draggedIds =
+      currentSelected.includes(taskId) && currentSelected.length > 0
+        ? currentSelected
+        : [taskId];
+    writeTaskDragPayload(e.dataTransfer, draggedIds);
+  };
+
+  const handleDragEnd = () => {
+    clearActiveDraggedTaskIds();
   };
 
   const renderCell = (col: TaskColumnConfig) => {
@@ -282,6 +296,9 @@ export const TaskRow = React.memo(function TaskRow({
     <tr
       data-testid={`task-row-${task.task_id}`}
       data-selected={String(selected)}
+      draggable
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
       onClick={handleRowClick}
       onDoubleClick={handleRowDoubleClick}
       onContextMenu={handleContextMenu}

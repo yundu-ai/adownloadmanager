@@ -28,6 +28,7 @@ fn sample_task(id: &str, name: &str, total: u64, speed: u64, created: i64) -> Ta
         force_sync_without_validator: false,
         is_live_recording: false,
         recorded_duration_secs: 0,
+        server_last_modified: None,
         referer: None,
         description: None,
         expected_checksum: None,

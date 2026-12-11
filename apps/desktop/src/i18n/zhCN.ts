@@ -1,3 +1,5 @@
+import { schedulerZhCN } from './scheduler';
+
 export const zhCN = {
   app: {
     name: 'ADM',
@@ -367,6 +369,7 @@ export const zhCN = {
     dropTargetToggleLabel: '显示悬浮置顶拖放篮',
     clipboardMonitorLabel: '启用后台系统剪贴板链接自动监听',
   },
+  scheduler: schedulerZhCN,
 } as const;
 
 type DeepString<T> = {

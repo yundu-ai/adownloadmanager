@@ -1,3 +1,4 @@
+import { schedulerEn } from './scheduler';
 import type { TranslationDict } from './zhCN';
 
 export const en: TranslationDict = {
@@ -374,4 +375,5 @@ export const en: TranslationDict = {
     dropTargetToggleLabel: 'Show floating always-on-top Drop Target',
     clipboardMonitorLabel: 'Monitor system clipboard for download URLs',
   },
+  scheduler: schedulerEn,
 } as const;

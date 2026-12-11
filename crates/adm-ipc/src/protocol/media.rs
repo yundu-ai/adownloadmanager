@@ -40,6 +40,8 @@ pub struct HealthDiagnosticsDto {
     pub ffmpeg_capability_note: String,
     #[serde(default)]
     pub antivirus_presets: Vec<AntivirusPresetDto>,
+    #[serde(default)]
+    pub wake_timer_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
