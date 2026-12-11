@@ -1,16 +1,14 @@
 use bytes::Bytes;
-use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING};
-use reqwest::{Client, Method, Response};
+use reqwest::header::HeaderMap;
+use reqwest::{Client, Method};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{broadcast, Notify};
 use tokio::time::{Duration, Instant};
 use tracing::info;
 
-use crate::auth::send_with_auth;
 use crate::conflict::{
-    finalize_part_file, part_path_for, precheck_disk_conflict, PrecheckDecision,
+    finalize_part_file, part_path_in_temp, precheck_disk_conflict_in_temp, PrecheckDecision,
 };
 use crate::error::{AdmError, Result};
 use crate::probe::{probe_request, sanitize_filename, ProbeInfo};
@@ -19,9 +17,10 @@ pub use crate::rate_limiter::DownloadControl;
 pub use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
 use crate::scheduler::DynamicSegmentScheduler;
 use crate::storage::{
-    has_valid_resume_checkpoint, load_checkpoint, remove_checkpoint, save_checkpoint_atomic,
-    DownloadCheckpoint, RandomAccessFile,
+    has_valid_resume_checkpoint_for_part, load_checkpoint_for_part, remove_checkpoint_for_part,
+    save_checkpoint_atomic_for_part, DownloadCheckpoint, RandomAccessFile,
 };
+use crate::stream_download::download_single_stream;
 use crate::worker::{build_header_map, spawn_reporter, worker_loop, WorkerConfig};
 
 pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -132,17 +131,23 @@ impl DownloadEngine {
         );
 
         // Evaluate disk conflict policy AFTER probing resolves final filename and BEFORE fetching body bytes.
+        let initial_part_path = part_path_in_temp(&req.output_path, req.effective_temp_dir());
         let has_valid_checkpoint = req.resume
             && probe.supports_range
             && probe.total_size.is_some_and(|total| {
-                has_valid_resume_checkpoint(
-                    &req.output_path,
+                has_valid_resume_checkpoint_for_part(
+                    &initial_part_path,
                     total,
                     probe.etag.as_deref(),
                     probe.last_modified.as_deref(),
                 )
             });
-        match precheck_disk_conflict(&req.output_path, req.conflict_policy, has_valid_checkpoint)? {
+        match precheck_disk_conflict_in_temp(
+            &req.output_path,
+            req.effective_temp_dir(),
+            req.conflict_policy,
+            has_valid_checkpoint,
+        )? {
             PrecheckDecision::Skip { target_path } => {
                 drop(outcome.single_stream_response);
                 return Ok(DownloadSummary {
@@ -187,12 +192,12 @@ impl DownloadEngine {
                 .await
             }
             (_, Some(0)) => {
-                let part_path = part_path_for(&req.output_path);
+                let part_path = part_path_in_temp(&req.output_path, req.effective_temp_dir());
                 {
                     let file = RandomAccessFile::open_or_create(&part_path, Some(0), true)?;
                     file.sync_all()?;
                 }
-                remove_checkpoint(&req.output_path);
+                remove_checkpoint_for_part(&part_path);
                 let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
                 Ok(DownloadSummary {
                     final_url: probe.final_url,
@@ -208,7 +213,8 @@ impl DownloadEngine {
                 })
             }
             _ => {
-                self.download_single_stream(
+                download_single_stream(
+                    &self.client,
                     req,
                     method,
                     body_bytes,
@@ -240,11 +246,11 @@ impl DownloadEngine {
         started: Instant,
     ) -> Result<DownloadSummary> {
         let max_conns = req.max_connections.max(1);
-        let part_path = part_path_for(&req.output_path);
+        let part_path = part_path_in_temp(&req.output_path, req.effective_temp_dir());
         let mut resumed_from_checkpoint = false;
 
         let scheduler = if req.resume {
-            if let Ok(Some(cp)) = load_checkpoint(&req.output_path) {
+            if let Ok(Some(cp)) = load_checkpoint_for_part(&part_path) {
                 let validator_ok = cp.total_size == total_size
                     && (cp.etag.is_none() || cp.etag == probe.etag)
                     && (cp.last_modified.is_none() || cp.last_modified == probe.last_modified);
@@ -275,7 +281,7 @@ impl DownloadEngine {
         let reporter_done = Arc::new(AtomicBool::new(false));
         let reporter = spawn_reporter(
             scheduler.clone(),
-            req.output_path.clone(),
+            part_path.clone(),
             req.url.clone(),
             probe.clone(),
             progress_tx.clone(),
@@ -340,13 +346,13 @@ impl DownloadEngine {
                 last_modified: probe.last_modified,
                 segments: snap.segments,
             };
-            let _ = save_checkpoint_atomic(&req.output_path, &cp);
+            let _ = save_checkpoint_atomic_for_part(&part_path, &cp);
             return Err(first_err.unwrap_or(AdmError::Cancelled));
         }
 
         file.sync_all()?;
         drop(file);
-        remove_checkpoint(&req.output_path);
+        remove_checkpoint_for_part(&part_path);
         let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
 
         if let Some(tx) = &progress_tx {
@@ -369,131 +375,6 @@ impl DownloadEngine {
             total_splits: snap.total_splits,
             used_dynamic_segmentation: true,
             resumed_from_checkpoint,
-            skipped: finalized.skipped,
-            etag: probe.etag,
-            last_modified: probe.last_modified,
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn download_single_stream(
-        &self,
-        req: DownloadRequest,
-        method: Method,
-        body: Option<Bytes>,
-        probe: ProbeInfo,
-        existing_resp: Option<Response>,
-        extra_headers: HeaderMap,
-        stall_timeout: Duration,
-        control: DownloadControl,
-        progress_tx: Option<broadcast::Sender<ProgressEvent>>,
-        started: Instant,
-    ) -> Result<DownloadSummary> {
-        let resp = if let Some(r) = existing_resp {
-            r
-        } else {
-            let mut headers = extra_headers;
-            headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-            let r = send_with_auth(
-                &self.client,
-                &method,
-                &probe.final_url,
-                &headers,
-                body.as_ref(),
-                req.auth.as_ref(),
-                Some(stall_timeout),
-            )
-            .await?;
-            if !r.status().is_success() {
-                return Err(AdmError::HttpStatus {
-                    status: r.status().as_u16(),
-                    url: probe.final_url,
-                });
-            }
-            r
-        };
-
-        let part_path = part_path_for(&req.output_path);
-        let file = RandomAccessFile::open_or_create(&part_path, probe.total_size, true)?;
-        let mut stream = resp.bytes_stream();
-        let mut offset = 0u64;
-        let mut last_tick = Instant::now();
-        let mut last_bytes = 0u64;
-        let mut stall_deadline = Instant::now() + stall_timeout;
-
-        loop {
-            if control.is_cancelled() {
-                return Err(AdmError::Cancelled);
-            }
-            let next_item = tokio::select! {
-                _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-                res = tokio::time::timeout_at(stall_deadline, stream.next()) => {
-                    match res {
-                        Ok(item) => item,
-                        Err(_) => {
-                            return Err(AdmError::Stalled {
-                                segment_id: 0,
-                                timeout_ms: stall_timeout.as_millis() as u64,
-                            });
-                        }
-                    }
-                }
-            };
-            let Some(item) = next_item else {
-                break;
-            };
-            let chunk = item?;
-            if chunk.is_empty() {
-                continue;
-            }
-            tokio::select! {
-                _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-                _ = control.acquire_rate(chunk.len()) => {}
-            }
-            stall_deadline = Instant::now() + stall_timeout;
-            file.write_all_at(offset, &chunk)?;
-            offset += chunk.len() as u64;
-
-            if last_tick.elapsed() >= Duration::from_millis(250) {
-                let dt = last_tick.elapsed().as_secs_f64().max(0.001);
-                let speed = ((offset - last_bytes) as f64 / dt) as u64;
-                last_bytes = offset;
-                last_tick = Instant::now();
-                if let Some(tx) = &progress_tx {
-                    let mut seg_speeds = std::collections::HashMap::new();
-                    seg_speeds.insert(1, speed);
-                    let _ = tx.send(ProgressEvent {
-                        downloaded_bytes: offset,
-                        total_bytes: probe.total_size,
-                        speed_bps: speed,
-                        active_workers: 1,
-                        total_splits: 0,
-                        segments: vec![crate::scheduler::Segment {
-                            id: 1,
-                            start: 0,
-                            current: offset,
-                            end: probe.total_size.unwrap_or(offset),
-                            state: crate::scheduler::SegmentState::Active,
-                        }],
-                        segment_speeds: seg_speeds,
-                    });
-                }
-            }
-        }
-
-        file.sync_all()?;
-        drop(file);
-        remove_checkpoint(&req.output_path);
-        let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
-
-        Ok(DownloadSummary {
-            final_url: probe.final_url,
-            output_path: finalized.final_path,
-            total_bytes: offset,
-            elapsed_ms: started.elapsed().as_millis() as u64,
-            total_splits: 0,
-            used_dynamic_segmentation: false,
-            resumed_from_checkpoint: false,
             skipped: finalized.skipped,
             etag: probe.etag,
             last_modified: probe.last_modified,

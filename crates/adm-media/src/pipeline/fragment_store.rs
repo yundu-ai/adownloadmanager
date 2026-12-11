@@ -21,6 +21,15 @@ pub fn default_media_work_dir(output_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// Deterministic Media Fragment work directory placed inside `temp_dir` when configured,
+/// otherwise beside `output_path` (`<output>.admmedia`).
+pub fn media_work_dir_in_temp(output_path: &Path, temp_dir: Option<&Path>) -> PathBuf {
+    let Some(dir) = temp_dir.filter(|p| !p.as_os_str().is_empty()) else {
+        return default_media_work_dir(output_path);
+    };
+    dir.join(format!("{}.admmedia", adm_core::temp_stem_for(output_path)))
+}
+
 pub struct FragmentStore {
     work_dir: PathBuf,
     index_path: PathBuf,
@@ -122,5 +131,39 @@ impl FragmentStore {
     /// Remove the entire temporary fragment directory once final remux + atomic rename succeed.
     pub fn cleanup(self) {
         let _ = fs::remove_dir_all(&self.work_dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pipeline::MediaDownloadOptions;
+
+    #[test]
+    fn media_temp_dir_isolates_work_dir_and_part_path_collision_free() {
+        let out_a = PathBuf::from("/dl/Video/clip.mp4");
+        let out_b = PathBuf::from("/dl/Other/clip.mp4");
+        let tmp = PathBuf::from("/tmp/adm_media_tmp");
+
+        assert_eq!(media_work_dir_in_temp(&out_a, None), default_media_work_dir(&out_a));
+        assert_eq!(
+            media_work_dir_in_temp(&out_a, Some(Path::new(""))),
+            default_media_work_dir(&out_a)
+        );
+
+        let mut opts_a = MediaDownloadOptions::simple("https://example.com/a.m3u8".into(), out_a);
+        opts_a.temp_dir = Some(tmp.clone());
+        let mut opts_b = MediaDownloadOptions::simple("https://example.com/b.m3u8".into(), out_b);
+        opts_b.temp_dir = Some(tmp.clone());
+
+        let wd_a = opts_a.effective_work_dir();
+        let wd_b = opts_b.effective_work_dir();
+        assert_eq!(wd_a.parent(), Some(tmp.as_path()));
+        assert_ne!(wd_a, wd_b);
+        assert!(wd_a.to_string_lossy().ends_with(".admmedia"));
+
+        let part_a = opts_a.effective_part_path();
+        assert_eq!(part_a.parent(), Some(tmp.as_path()));
+        assert!(part_a.to_string_lossy().ends_with(".mp4.admpart"));
     }
 }

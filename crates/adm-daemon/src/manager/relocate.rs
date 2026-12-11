@@ -17,6 +17,7 @@ impl DownloadManager {
         }
         let target_path = PathBuf::from(dir_trimmed);
         std::fs::create_dir_all(&target_path).map_err(|e| e.to_string())?;
+        let temp_dir = self.temp_download_dir().await;
 
         let mut moved = 0usize;
         let mut first_err: Option<String> = None;
@@ -50,7 +51,13 @@ impl DownloadManager {
                     None => Err(format!("task '{task_id}' not found")),
                     Some(entry) => {
                         let fname = entry.status.filename.clone();
-                        match relocate_entry_output_path(entry, &target_path, &fname, true) {
+                        match relocate_entry_output_path(
+                            entry,
+                            &target_path,
+                            &fname,
+                            true,
+                            temp_dir.as_deref(),
+                        ) {
                             Ok(()) => Ok((entry.status.clone(), entry_to_stored_task(entry))),
                             Err(e) => Err(e),
                         }
@@ -94,6 +101,7 @@ pub(crate) fn relocate_entry_output_path(
     target_dir: &Path,
     new_name: &str,
     allow_conflict_rename: bool,
+    temp_dir: Option<&Path>,
 ) -> Result<(), String> {
     if !target_dir.as_os_str().is_empty() {
         std::fs::create_dir_all(target_dir).map_err(|e| e.to_string())?;
@@ -121,18 +129,24 @@ pub(crate) fn relocate_entry_output_path(
             move_file_best_effort(&old_path, &dest_path)?;
         }
     } else {
-        let old_part = adm_core::part_path_for(&old_path);
-        let new_part = adm_core::part_path_for(&dest_path);
+        let (old_part, old_cp) =
+            super::temp_paths::find_existing_part_and_checkpoint(&old_path, temp_dir);
+        let new_part = adm_core::part_path_in_temp(&dest_path, temp_dir);
+        let new_cp = adm_core::checkpoint_path_for_part(&new_part);
         if old_part.exists() && old_part != new_part {
             move_file_best_effort(&old_part, &new_part)?;
         }
-        let old_cp = adm_core::checkpoint_path_for(&old_path);
-        let new_cp = adm_core::checkpoint_path_for(&dest_path);
         if old_cp.exists() && old_cp != new_cp {
             move_file_best_effort(&old_cp, &new_cp)?;
         }
-        let old_work = adm_media::default_media_work_dir(&old_path);
-        let new_work = adm_media::default_media_work_dir(&dest_path);
+        let temp_work = adm_media::media_work_dir_in_temp(&old_path, temp_dir);
+        let old_work = if temp_work.exists() || temp_dir.is_none() {
+            temp_work
+        } else {
+            let legacy = adm_media::default_media_work_dir(&old_path);
+            if legacy.exists() { legacy } else { temp_work }
+        };
+        let new_work = adm_media::media_work_dir_in_temp(&dest_path, temp_dir);
         if old_work.exists() && old_work != new_work {
             move_dir_best_effort(&old_work, &new_work)?;
         }

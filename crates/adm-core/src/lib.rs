@@ -12,6 +12,7 @@ pub mod rate_limiter;
 pub mod request;
 pub mod scheduler;
 pub mod storage;
+mod stream_download;
 mod worker;
 
 pub use auth::{
@@ -22,8 +23,10 @@ pub use checksum::{
     ChecksumVerification,
 };
 pub use conflict::{
-    finalize_part_file, numbered_candidate, part_path_for, pick_unique_target_path,
-    precheck_disk_conflict, ConflictPolicy, FinalizeOutcome, PrecheckDecision,
+    finalize_part_file, numbered_candidate, part_path_for, part_path_in_temp,
+    pick_unique_target_path, pick_unique_target_path_in_temp, precheck_disk_conflict,
+    precheck_disk_conflict_in_temp, temp_stem_for, ConflictPolicy, FinalizeOutcome,
+    PrecheckDecision,
 };
 pub use engine::{
     DownloadControl, DownloadEngine, DownloadRequest, DownloadSummary, ProgressEvent,
@@ -47,6 +50,8 @@ pub use proxy::{
 pub use rate_limiter::{TokenBucketLimiter, TwoTierLimiter};
 pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};
 pub use storage::{
-    checkpoint_path_for, load_checkpoint, save_checkpoint_atomic, DownloadCheckpoint,
-    RandomAccessFile,
+    checkpoint_path_for, checkpoint_path_for_part, checkpoint_path_in_temp,
+    has_valid_resume_checkpoint_for_part, load_checkpoint, load_checkpoint_for_part,
+    remove_checkpoint_for_part, save_checkpoint_atomic, save_checkpoint_atomic_for_part,
+    DownloadCheckpoint, RandomAccessFile,
 };

@@ -11,6 +11,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::queue::active_count_in_queue;
+use super::temp_paths::has_existing_part_artifact;
 use super::title::is_media_manifest_url;
 use super::{DownloadManager, TaskEntry};
 
@@ -148,7 +149,7 @@ impl DownloadManager {
                 (cat, dir)
             }
             (None, Some(dir)) => {
-                let (cat, _) = self.resolve_category_and_dir(&filename, "file").await;
+                let (cat, _) = self.resolve_category_and_dir(&url, &filename, "file").await;
                 let _ = std::fs::create_dir_all(&dir);
                 (cat, dir)
             }
@@ -162,9 +163,10 @@ impl DownloadManager {
                 let _ = std::fs::create_dir_all(&dir);
                 (rule.map(|r| r.name.clone()).unwrap_or(cat), dir)
             }
-            (None, None) => self.resolve_category_and_dir(&filename, "file").await,
+            (None, None) => self.resolve_category_and_dir(&url, &filename, "file").await,
         };
         let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
+        let temp_dir = self.temp_download_dir().await;
         let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);
         let requested_queue = queue_id
@@ -188,7 +190,8 @@ impl DownloadManager {
                 let mut candidate = target_path.clone();
                 let mut suffix = 1u32;
                 while (has_explicit_filename
-                    && (candidate.exists() || adm_core::part_path_for(&candidate).exists()))
+                    && (candidate.exists()
+                        || has_existing_part_artifact(&candidate, temp_dir.as_deref())))
                     || tasks_guard.values().any(|e| {
                         (super::queue::is_active_status(&e.status.status)
                             || e.status.status == "queued")

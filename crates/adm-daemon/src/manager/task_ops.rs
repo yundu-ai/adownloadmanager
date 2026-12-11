@@ -10,6 +10,7 @@ use tracing::warn;
 
 use super::queue::is_active_status;
 use super::relocate::{move_file_best_effort, relocate_entry_output_path};
+use super::temp_paths::remove_task_temp_artifacts;
 use super::{DownloadManager, TaskEntry};
 
 pub struct UpdateTaskPropertiesInput {
@@ -74,6 +75,7 @@ impl DownloadManager {
         &self,
         req: UpdateTaskPropertiesInput,
     ) -> Result<(), String> {
+        let temp_dir = self.temp_download_dir().await;
         let (control_update, dto, stored) = {
             let mut guard = self.tasks.write().await;
             let entry = guard
@@ -83,7 +85,11 @@ impl DownloadManager {
             if let Some(url) = req.url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
                 if url != entry.status.url && entry.status.task_kind != "media" {
                     let p = PathBuf::from(&entry.status.output_path);
-                    super::refresh::relax_checkpoint_validators_for_refresh(&p, &url);
+                    super::refresh::relax_checkpoint_validators_for_refresh(
+                        &p,
+                        &url,
+                        temp_dir.as_deref(),
+                    );
                 }
                 entry.status.url = url;
             }
@@ -114,7 +120,13 @@ impl DownloadManager {
                         return Err("cannot relocate or rename an actively downloading task".into());
                     }
                     let changing_dir = requested_dir.is_some();
-                    relocate_entry_output_path(entry, &target_dir, &target_name, changing_dir)?;
+                    relocate_entry_output_path(
+                        entry,
+                        &target_dir,
+                        &target_name,
+                        changing_dir,
+                        temp_dir.as_deref(),
+                    )?;
                 }
             }
             if let Some(headers) = req.headers {
@@ -274,6 +286,7 @@ impl DownloadManager {
     }
 
     pub async fn redownload_task(&self, task_id: &str) -> bool {
+        let temp_dir = self.temp_download_dir().await;
         let reset_info = {
             let mut guard = self.tasks.write().await;
             let Some(entry) = guard.get_mut(task_id) else {
@@ -291,9 +304,7 @@ impl DownloadManager {
             entry.launch_id = 0;
 
             let out_path = PathBuf::from(&entry.status.output_path);
-            let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&out_path));
-            let _ = std::fs::remove_file(adm_core::part_path_for(&out_path));
-            let _ = std::fs::remove_dir_all(adm_media::default_media_work_dir(&out_path));
+            remove_task_temp_artifacts(&out_path, temp_dir.as_deref());
 
             entry.status.downloaded_bytes = 0;
             entry.status.total_splits = 0;

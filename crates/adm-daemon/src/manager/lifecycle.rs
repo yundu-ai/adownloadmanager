@@ -7,6 +7,7 @@ use tracing::warn;
 
 use super::post_process::CompletedTaskHook;
 use super::queue::{active_count_in_queue, is_active_status};
+use super::temp_paths::{find_existing_part_and_checkpoint, remove_task_temp_artifacts};
 use super::DownloadManager;
 
 pub(crate) fn is_completed_or_skipped_status(status: &str) -> bool {
@@ -160,11 +161,10 @@ impl DownloadManager {
         for h in entry.abort_handles {
             h.abort();
         }
+        let temp_dir = self.temp_download_dir().await;
         let _ = self.store.delete_task(task_id);
         let p = PathBuf::from(&entry.status.output_path);
-        let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&p));
-        let _ = std::fs::remove_file(adm_core::part_path_for(&p));
-        let _ = std::fs::remove_dir_all(adm_media::default_media_work_dir(&p));
+        remove_task_temp_artifacts(&p, temp_dir.as_deref());
         if delete_file {
             let _ = std::fs::remove_file(&p);
         }
@@ -249,6 +249,8 @@ impl DownloadManager {
             return false;
         }
 
+        let temp_dir = self.temp_download_dir().await;
+
         // Fast-path Skip: no further network traffic needed.
         if policy == ConflictPolicy::Skip {
             let (dto, qid) = {
@@ -260,8 +262,7 @@ impl DownloadManager {
                     return false;
                 }
                 let out_path = PathBuf::from(&entry.status.output_path);
-                let _ = std::fs::remove_file(adm_core::part_path_for(&out_path));
-                let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&out_path));
+                remove_task_temp_artifacts(&out_path, temp_dir.as_deref());
                 entry.conflict_policy = Some(ConflictPolicy::Skip);
                 entry.status.status = "skipped".into();
                 entry.status.speed_bps = 0;
@@ -294,8 +295,8 @@ impl DownloadManager {
             }
             entry.conflict_policy = Some(policy);
             let target_path = PathBuf::from(&entry.status.output_path);
-            let part_path = adm_core::part_path_for(&target_path);
-            let cp_path = adm_core::checkpoint_path_for(&target_path);
+            let (part_path, cp_path) =
+                find_existing_part_and_checkpoint(&target_path, temp_dir.as_deref());
             if part_path.exists() && !cp_path.exists() {
                 let core_policy = match policy {
                     ConflictPolicy::AutoRename => CoreConflictPolicy::AutoRename,

@@ -8,7 +8,7 @@ use adm_core::{format_error_chain, ConflictPolicy, TokenBucketLimiter, TwoTierLi
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use thiserror::Error;
@@ -18,7 +18,9 @@ use crate::dash::DashError;
 use crate::hls::HlsError;
 use crate::remux::{RemuxBackend, RemuxError};
 use fetch::{build_headers, fetch_text_retry};
-pub use fragment_store::{default_media_work_dir, FragmentIndex, FragmentStore};
+pub use fragment_store::{
+    default_media_work_dir, media_work_dir_in_temp, FragmentIndex, FragmentStore,
+};
 
 #[derive(Debug, Error)]
 pub enum MediaPipelineError {
@@ -56,6 +58,9 @@ pub struct MediaDownloadOptions {
     pub max_segment_retries: u32,
     #[serde(default)]
     pub work_dir: Option<PathBuf>,
+    /// Optional independent temporary directory for `.admmedia` fragments and intermediate `.admpart` remux output.
+    #[serde(default)]
+    pub temp_dir: Option<PathBuf>,
     #[serde(default)]
     pub conflict_policy: ConflictPolicy,
     #[serde(default)]
@@ -88,6 +93,7 @@ impl MediaDownloadOptions {
             headers: HashMap::new(),
             max_segment_retries: default_segment_retries(),
             work_dir: None,
+            temp_dir: None,
             conflict_policy: ConflictPolicy::default(),
             ffmpeg_path: None,
             selected_video_id: None,
@@ -99,10 +105,20 @@ impl MediaDownloadOptions {
         }
     }
 
+    pub fn effective_temp_dir(&self) -> Option<&Path> {
+        self.temp_dir
+            .as_deref()
+            .filter(|p| !p.as_os_str().is_empty())
+    }
+
     pub fn effective_work_dir(&self) -> PathBuf {
-        self.work_dir
-            .clone()
-            .unwrap_or_else(|| default_media_work_dir(&self.output_path))
+        self.work_dir.clone().unwrap_or_else(|| {
+            media_work_dir_in_temp(&self.output_path, self.effective_temp_dir())
+        })
+    }
+
+    pub fn effective_part_path(&self) -> PathBuf {
+        adm_core::part_path_in_temp(&self.output_path, self.effective_temp_dir())
     }
 }
 

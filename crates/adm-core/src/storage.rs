@@ -86,15 +86,22 @@ fn write_at_impl(file: &File, buf: &[u8], offset: u64) -> std::io::Result<usize>
     file.write_at(buf, offset)
 }
 
-pub fn checkpoint_path_for(output_path: &Path) -> PathBuf {
-    let part = crate::conflict::part_path_for(output_path);
-    let mut name = part.into_os_string();
+pub fn checkpoint_path_for_part(part_path: &Path) -> PathBuf {
+    let mut name = part_path.as_os_str().to_os_string();
     name.push(".adm.json");
     PathBuf::from(name)
 }
 
-pub fn load_checkpoint(output_path: &Path) -> Result<Option<DownloadCheckpoint>> {
-    let cp_path = checkpoint_path_for(output_path);
+pub fn checkpoint_path_in_temp(output_path: &Path, temp_dir: Option<&Path>) -> PathBuf {
+    checkpoint_path_for_part(&crate::conflict::part_path_in_temp(output_path, temp_dir))
+}
+
+pub fn checkpoint_path_for(output_path: &Path) -> PathBuf {
+    checkpoint_path_in_temp(output_path, None)
+}
+
+pub fn load_checkpoint_for_part(part_path: &Path) -> Result<Option<DownloadCheckpoint>> {
+    let cp_path = checkpoint_path_for_part(part_path);
     if !cp_path.exists() {
         return Ok(None);
     }
@@ -103,10 +110,19 @@ pub fn load_checkpoint(output_path: &Path) -> Result<Option<DownloadCheckpoint>>
     Ok(Some(cp))
 }
 
-/// Atomically save checkpoint via write-to-temp + rename so sudden process termination
-/// never leaves a half-written JSON metadata file.
-pub fn save_checkpoint_atomic(output_path: &Path, cp: &DownloadCheckpoint) -> Result<()> {
-    let cp_path = checkpoint_path_for(output_path);
+pub fn load_checkpoint(output_path: &Path) -> Result<Option<DownloadCheckpoint>> {
+    load_checkpoint_for_part(&crate::conflict::part_path_for(output_path))
+}
+
+/// Atomically save checkpoint next to `part_path` via write-to-temp + rename so sudden process
+/// termination never leaves a half-written JSON metadata file.
+pub fn save_checkpoint_atomic_for_part(part_path: &Path, cp: &DownloadCheckpoint) -> Result<()> {
+    let cp_path = checkpoint_path_for_part(part_path);
+    if let Some(parent) = cp_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
     let mut tmp = cp_path.as_os_str().to_os_string();
     tmp.push(".tmp");
     let tmp_path = PathBuf::from(tmp);
@@ -122,9 +138,38 @@ pub fn save_checkpoint_atomic(output_path: &Path, cp: &DownloadCheckpoint) -> Re
     Ok(())
 }
 
-pub fn remove_checkpoint(output_path: &Path) {
-    let cp_path = checkpoint_path_for(output_path);
+pub fn save_checkpoint_atomic(output_path: &Path, cp: &DownloadCheckpoint) -> Result<()> {
+    save_checkpoint_atomic_for_part(&crate::conflict::part_path_for(output_path), cp)
+}
+
+pub fn remove_checkpoint_for_part(part_path: &Path) {
+    let cp_path = checkpoint_path_for_part(part_path);
     let _ = std::fs::remove_file(cp_path);
+}
+
+pub fn remove_checkpoint(output_path: &Path) {
+    remove_checkpoint_for_part(&crate::conflict::part_path_for(output_path));
+}
+
+/// Returns true when `part_path` exists alongside a persisted checkpoint matching `total_size`
+/// and optional HTTP validators.
+pub fn has_valid_resume_checkpoint_for_part(
+    part_path: &Path,
+    total_size: u64,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> bool {
+    if total_size == 0 || !part_path.exists() {
+        return false;
+    }
+    load_checkpoint_for_part(part_path)
+        .ok()
+        .flatten()
+        .is_some_and(|cp| {
+            cp.total_size == total_size
+                && (cp.etag.is_none() || cp.etag.as_deref() == etag)
+                && (cp.last_modified.is_none() || cp.last_modified.as_deref() == last_modified)
+        })
 }
 
 /// Returns true when `output_path` has both an existing `.admpart` file and a persisted checkpoint
@@ -135,15 +180,10 @@ pub fn has_valid_resume_checkpoint(
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> bool {
-    if total_size == 0 || !crate::conflict::part_path_for(output_path).exists() {
-        return false;
-    }
-    load_checkpoint(output_path)
-        .ok()
-        .flatten()
-        .is_some_and(|cp| {
-            cp.total_size == total_size
-                && (cp.etag.is_none() || cp.etag.as_deref() == etag)
-                && (cp.last_modified.is_none() || cp.last_modified.as_deref() == last_modified)
-        })
+    has_valid_resume_checkpoint_for_part(
+        &crate::conflict::part_path_for(output_path),
+        total_size,
+        etag,
+        last_modified,
+    )
 }

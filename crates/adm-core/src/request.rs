@@ -1,7 +1,7 @@
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::time::Duration;
 
 use crate::auth::HttpAuth;
@@ -42,6 +42,10 @@ pub struct DownloadRequest {
     /// file name before pre-download conflict checks and transfer begin.
     #[serde(default)]
     pub allow_probe_filename_override: bool,
+    /// Optional independent temporary directory for `.admpart` and `.admpart.adm.json`.
+    /// When `None` or empty, writes directly beside `output_path` (zero-copy default).
+    #[serde(default)]
+    pub temp_dir: Option<PathBuf>,
 }
 
 fn default_method() -> String {
@@ -81,7 +85,14 @@ impl DownloadRequest {
             resume: true,
             conflict_policy: ConflictPolicy::default(),
             allow_probe_filename_override: false,
+            temp_dir: None,
         }
+    }
+
+    pub fn effective_temp_dir(&self) -> Option<&Path> {
+        self.temp_dir
+            .as_deref()
+            .filter(|p| !p.as_os_str().is_empty())
     }
 
     pub fn effective_stall_timeout(&self) -> Duration {

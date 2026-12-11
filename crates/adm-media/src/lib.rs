@@ -14,8 +14,8 @@ pub use dash::{
 pub use hls::{decrypt_aes128_cbc, parse_m3u8, HlsMediaPlaylist, HlsPlaylist};
 pub use mp4_mux::{mux_fmp4_tracks, parse_boxes, Mp4Box};
 pub use pipeline::{
-    default_media_work_dir, FragmentIndex, FragmentStore, MediaDownloadOptions,
-    MediaDownloadSummary, MediaDownloader, MediaProgressEvent,
+    default_media_work_dir, media_work_dir_in_temp, FragmentIndex, FragmentStore,
+    MediaDownloadOptions, MediaDownloadSummary, MediaDownloader, MediaProgressEvent,
 };
 pub use probe::{MediaProbeReport, MediaVariantInfo};
 pub use remux::{

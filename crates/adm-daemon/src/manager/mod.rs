@@ -7,6 +7,7 @@ mod dispatch_admin;
 mod duplicates;
 pub mod grabber;
 mod lifecycle;
+mod media_worker;
 mod offers;
 pub mod post_process;
 mod power;
@@ -19,6 +20,7 @@ mod spawn;
 mod spawn_media;
 pub mod sync_queue;
 mod task_ops;
+mod temp_paths;
 pub mod title;
 mod workers;
 
@@ -378,6 +380,9 @@ impl DownloadManager {
         }
         if !next.download_dir.trim().is_empty() {
             let _ = std::fs::create_dir_all(&next.download_dir);
+        }
+        if !next.temp_download_dir.trim().is_empty() {
+            let _ = std::fs::create_dir_all(&next.temp_download_dir);
         }
         let mut proxy = proxy_config_from_settings(&next);
         if let ProxyConfig::Pac {

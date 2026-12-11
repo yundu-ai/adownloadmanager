@@ -1,4 +1,4 @@
-use adm_core::{finalize_part_file, part_path_for, TwoTierLimiter};
+use adm_core::{finalize_part_file, TwoTierLimiter};
 use reqwest::header::HeaderMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -181,12 +181,12 @@ impl MediaDownloader {
             let _ = tx.send(tracker.snapshot(0, "remuxing".into()));
         }
 
-        if let Some(parent) = opts.output_path.parent() {
+        let part_path = opts.effective_part_path();
+        if let Some(parent) = part_path.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
             }
         }
-        let part_path = part_path_for(&opts.output_path);
         let sub_slice: Vec<&Path> = s_opt.into_iter().collect();
 
         let remux_res = match (v_opt, a_opt) {

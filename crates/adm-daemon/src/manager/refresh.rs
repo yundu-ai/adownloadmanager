@@ -1,4 +1,4 @@
-use adm_core::{load_checkpoint, save_checkpoint_atomic};
+use adm_core::{load_checkpoint_for_part, save_checkpoint_atomic_for_part};
 use adm_ipc::{Envelope, MessageBody};
 use adm_store::unix_now;
 use std::collections::HashMap;
@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 use tracing::{info, warn};
 
 use super::task_ops::entry_to_stored_task;
+use super::temp_paths::find_existing_part_and_checkpoint;
 use super::DownloadManager;
 
 #[derive(Debug, Clone)]
@@ -162,6 +163,7 @@ impl DownloadManager {
             return Err("refreshed URL cannot be empty".into());
         }
 
+        let temp_dir = self.temp_download_dir().await;
         let (dto, stored, output_path) = {
             let mut guard = self.tasks.write().await;
             let entry = guard
@@ -187,7 +189,11 @@ impl DownloadManager {
 
             let out_path = PathBuf::from(&entry.status.output_path);
             if entry.status.task_kind != "media" {
-                relax_checkpoint_validators_for_refresh(&out_path, &trimmed_url);
+                relax_checkpoint_validators_for_refresh(
+                    &out_path,
+                    &trimmed_url,
+                    temp_dir.as_deref(),
+                );
             }
             (
                 entry.status.clone(),
@@ -223,12 +229,17 @@ impl DownloadManager {
 
 /// Preserve all downloaded segments and `total_size` in the `.adm.json` checkpoint while clearing
 /// stale URL / ETag / Last-Modified validators so refreshed CDN signed mirrors resume seamlessly.
-pub(crate) fn relax_checkpoint_validators_for_refresh(output_path: &Path, new_url: &str) {
-    if let Ok(Some(mut cp)) = load_checkpoint(output_path) {
+pub(crate) fn relax_checkpoint_validators_for_refresh(
+    output_path: &Path,
+    new_url: &str,
+    temp_dir: Option<&Path>,
+) {
+    let (part_path, _) = find_existing_part_and_checkpoint(output_path, temp_dir);
+    if let Ok(Some(mut cp)) = load_checkpoint_for_part(&part_path) {
         cp.url = new_url.to_string();
         cp.final_url = new_url.to_string();
         cp.etag = None;
         cp.last_modified = None;
-        let _ = save_checkpoint_atomic(output_path, &cp);
+        let _ = save_checkpoint_atomic_for_part(&part_path, &cp);
     }
 }

@@ -15,7 +15,7 @@ use crate::engine::{DownloadControl, ProgressEvent};
 use crate::error::{AdmError, Result};
 use crate::probe::ProbeInfo;
 use crate::scheduler::DynamicSegmentScheduler;
-use crate::storage::{save_checkpoint_atomic, DownloadCheckpoint, RandomAccessFile};
+use crate::storage::{save_checkpoint_atomic_for_part, DownloadCheckpoint, RandomAccessFile};
 
 #[derive(Clone)]
 pub(crate) struct WorkerConfig {
@@ -264,7 +264,7 @@ pub(crate) fn build_header_map(map: &HashMap<String, String>) -> Result<HeaderMa
 
 pub(crate) fn spawn_reporter(
     scheduler: Arc<DynamicSegmentScheduler>,
-    output_path: PathBuf,
+    part_path: PathBuf,
     url: String,
     probe: ProbeInfo,
     progress_tx: Option<broadcast::Sender<ProgressEvent>>,
@@ -313,7 +313,7 @@ pub(crate) fn spawn_reporter(
                 last_modified: probe.last_modified.clone(),
                 segments: snap.segments,
             };
-            let _ = save_checkpoint_atomic(&output_path, &cp);
+            let _ = save_checkpoint_atomic_for_part(&part_path, &cp);
         }
     })
 }

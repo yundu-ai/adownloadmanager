@@ -1,6 +1,7 @@
 use adm_ipc::CategoryRule;
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
+use url::Url;
 
 use crate::Result;
 
@@ -117,7 +118,11 @@ pub fn normalize_extensions(exts: &[String]) -> Vec<String> {
 pub fn normalize_domain_patterns(patterns: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for raw in patterns {
-        let cleaned = raw.trim().to_ascii_lowercase();
+        let cleaned = raw
+            .trim()
+            .trim_matches(['[', ']'])
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
         if !cleaned.is_empty() && !out.contains(&cleaned) {
             out.push(cleaned);
         }
@@ -193,12 +198,98 @@ fn file_extension_lower(filename: &str) -> Option<String> {
     Some(ext.to_ascii_lowercase())
 }
 
-/// Match a filename and task kind (`"file"` | `"media"`) against persisted `CategoryRule`s.
+fn normalize_host(host: &str) -> String {
+    host.trim()
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn extract_url_host(url_or_host: &str) -> Option<String> {
+    let trimmed = url_or_host.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = Url::parse(trimmed) {
+        return parsed.host_str().map(normalize_host);
+    }
+    let host_part = if let Some(rest) = trimmed.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(trimmed)
+    } else {
+        trimmed.split(':').next().unwrap_or(trimmed)
+    };
+    let norm = normalize_host(host_part);
+    (!norm.is_empty()).then_some(norm)
+}
+
+/// Match `host` against a domain pattern (`example.com`, `*.example.com`, or `*`), matching
+/// `adm_core::matches_host_pattern` semantics.
+pub fn matches_domain_pattern(pattern: &str, host: &str) -> bool {
+    let pat = normalize_host(pattern);
+    let h = normalize_host(host);
+    if pat.is_empty() || h.is_empty() {
+        return false;
+    }
+    if pat == "*" {
+        return true;
+    }
+    if let Some(suffix) = pat.strip_prefix("*.") {
+        if suffix.is_empty() {
+            return false;
+        }
+        return h.len() > suffix.len()
+            && h.ends_with(suffix)
+            && h.as_bytes()[h.len() - suffix.len() - 1] == b'.';
+    }
+    h == pat
+}
+
+/// Match a download's `(url, filename, task_kind)` against persisted `CategoryRule`s.
+///
+/// Priority tiers (within each tier, lowest `sort_order` ascending wins, breaking ties by `name`):
+/// 1. Domain-qualified categories (`!domain_patterns.is_empty()`): matches when `url`'s host
+///    matches any pattern in `domain_patterns` AND (`extensions.is_empty()` OR the filename's
+///    extension matches `extensions`).
+/// 2. Media stream fallback: when `task_kind == "media"` and no domain-qualified rule matched,
+///    select `Video` if present.
+/// 3. Pure extension-only categories (`domain_patterns.is_empty()`): matches by file extension.
+/// 4. Fallback: `General` if present.
 pub fn match_category<'a>(
     categories: &'a [CategoryRule],
+    url: &str,
     filename: &str,
     task_kind: &str,
 ) -> Option<&'a CategoryRule> {
+    let ext = file_extension_lower(filename);
+    let cmp_order = |a: &&CategoryRule, b: &&CategoryRule| {
+        a.sort_order
+            .cmp(&b.sort_order)
+            .then_with(|| a.name.cmp(&b.name))
+    };
+
+    // Tier 1: Domain-qualified rules always take precedence over pure extension rules & media fallback.
+    if let Some(host) = extract_url_host(url) {
+        let domain_match = categories
+            .iter()
+            .filter(|c| !c.domain_patterns.is_empty())
+            .filter(|c| {
+                c.domain_patterns
+                    .iter()
+                    .any(|p| matches_domain_pattern(p, &host))
+            })
+            .filter(|c| {
+                c.extensions.is_empty()
+                    || ext
+                        .as_deref()
+                        .is_some_and(|e| c.extensions.iter().any(|ce| ce.eq_ignore_ascii_case(e)))
+            })
+            .min_by(cmp_order);
+        if domain_match.is_some() {
+            return domain_match;
+        }
+    }
+
+    // Tier 2: Media stream fallback to Video when no domain rule matched.
     if task_kind == "media" {
         if let Some(video) = categories
             .iter()
@@ -208,15 +299,19 @@ pub fn match_category<'a>(
         }
     }
 
-    if let Some(ext) = file_extension_lower(filename) {
+    // Tier 3: Pure extension-only categories (domain_patterns must be empty).
+    if let Some(ext) = ext.as_deref() {
         if let Some(found) = categories
             .iter()
-            .find(|c| c.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext)))
+            .filter(|c| c.domain_patterns.is_empty())
+            .filter(|c| c.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+            .min_by(cmp_order)
         {
             return Some(found);
         }
     }
 
+    // Tier 4: General fallback.
     categories
         .iter()
         .find(|c| c.id.eq_ignore_ascii_case("general") || c.name.eq_ignore_ascii_case("general"))
@@ -246,49 +341,5 @@ pub fn resolve_category_dir(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::TaskStore;
-
-    #[test]
-    fn seeds_defaults_and_supports_crud_and_matching() {
-        let store = TaskStore::open_in_memory().unwrap();
-        let cats = store.list_categories().unwrap();
-        assert_eq!(cats.len(), 6);
-        assert_eq!(cats[0].id, "video");
-        assert_eq!(cats.last().unwrap().id, "general");
-
-        let matched = match_category(&cats, "movie.MKV", "file").unwrap();
-        assert_eq!(matched.name, "Video");
-
-        let media = match_category(&cats, "stream.bin", "media").unwrap();
-        assert_eq!(media.name, "Video");
-
-        let fallback = match_category(&cats, "unknown.xyz", "file").unwrap();
-        assert_eq!(fallback.name, "General");
-
-        store
-            .upsert_category(&CategoryRule {
-                id: "iso".into(),
-                name: "ISO".into(),
-                extensions: vec![".ISO".into(), "img".into(), "iso".into()],
-                domain_patterns: vec!["*.Ubuntu.com".into(), "*.ubuntu.com".into()],
-                save_dir: "Images".into(),
-                sort_order: 5,
-            })
-            .unwrap();
-        let cats2 = store.list_categories().unwrap();
-        assert_eq!(cats2[0].id, "iso");
-        assert_eq!(cats2[0].extensions, vec!["iso", "img"]);
-        assert_eq!(cats2[0].domain_patterns, vec!["*.ubuntu.com"]);
-
-        let iso_match = match_category(&cats2, "ubuntu.iso", "file").unwrap();
-        assert_eq!(
-            resolve_category_dir(Path::new("/dl"), Some(iso_match), "General"),
-            PathBuf::from("/dl").join("Images")
-        );
-
-        assert!(store.delete_category("iso").unwrap());
-        assert!(!store.delete_category("iso").unwrap());
-    }
-}
+#[path = "categories_tests.rs"]
+mod tests;

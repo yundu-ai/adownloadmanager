@@ -1,6 +1,9 @@
 use adm_ipc::{CategoryRule, Envelope, MessageBody};
-use adm_store::{default_categories, match_category, normalize_extensions, resolve_category_dir};
-use std::path::PathBuf;
+use adm_store::{
+    default_categories, match_category, normalize_domain_patterns, normalize_extensions,
+    resolve_category_dir,
+};
+use std::path::{Path, PathBuf};
 use tracing::warn;
 use uuid::Uuid;
 
@@ -44,6 +47,7 @@ impl DownloadManager {
             };
         }
         category.extensions = normalize_extensions(&category.extensions);
+        category.domain_patterns = normalize_domain_patterns(&category.domain_patterns);
         category.save_dir = category.save_dir.trim().to_string();
         if category.save_dir.is_empty() {
             category.save_dir = category.name.clone();
@@ -88,15 +92,57 @@ impl DownloadManager {
     }
 
     /// Resolve a download's category display name and target directory (auto-creating it).
-    pub async fn resolve_category_and_dir(&self, filename: &str, task_kind: &str) -> (String, PathBuf) {
+    pub async fn resolve_category_and_dir(
+        &self,
+        url: &str,
+        filename: &str,
+        task_kind: &str,
+    ) -> (String, PathBuf) {
         let base_dir = PathBuf::from(self.settings().await.download_dir);
         let categories = self.list_categories();
-        let matched = match_category(&categories, filename, task_kind);
+        let matched = match_category(&categories, url, filename, task_kind);
         let cat_name = matched
             .map(|c| c.name.clone())
             .unwrap_or_else(|| adm_store::classify_category(filename, task_kind));
         let dir = resolve_category_dir(&base_dir, matched, &cat_name);
         let _ = std::fs::create_dir_all(&dir);
         (cat_name, dir)
+    }
+
+    /// When `settings.remember_last_category_dir` is enabled and the user confirmed a Download Offer
+    /// with an explicit `save_dir` differing from the matched category's current default directory,
+    /// persist that new directory back onto the `CategoryRule` and broadcast `CategoryList`.
+    pub(crate) async fn maybe_remember_category_dir(
+        &self,
+        category_key: &str,
+        explicit_save_dir: &Path,
+    ) {
+        let settings = self.settings().await;
+        if !settings.remember_last_category_dir {
+            return;
+        }
+        let explicit_str = explicit_save_dir.to_string_lossy().trim().to_string();
+        if explicit_str.is_empty() {
+            return;
+        }
+        let categories = self.list_categories();
+        let Some(mut rule) = categories
+            .into_iter()
+            .find(|c| c.name.eq_ignore_ascii_case(category_key) || c.id.eq_ignore_ascii_case(category_key))
+        else {
+            return;
+        };
+
+        let base_dir = PathBuf::from(&settings.download_dir);
+        let current_resolved = resolve_category_dir(&base_dir, Some(&rule), &rule.name);
+        let explicit_path = Path::new(&explicit_str);
+        if explicit_path == Path::new(rule.save_dir.trim()) || explicit_path == current_resolved {
+            return;
+        }
+
+        rule.save_dir = explicit_str;
+        if let Err(e) = self.upsert_category(rule) {
+            warn!(category = %category_key, error = %e, "failed to remember category default save_dir");
+        }
     }
 }

@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::queue::is_active_status;
 use super::spawn::FileDownloadParams;
+use super::temp_paths::has_existing_part_artifact;
 use super::title::is_media_manifest_url;
 use super::{infer_name_from_url, DownloadManager};
 
@@ -112,7 +113,9 @@ impl DownloadManager {
         } else {
             "file"
         };
-        let (_, target_dir) = self.resolve_category_and_dir(&base_name, task_kind).await;
+        let (_, target_dir) = self
+            .resolve_category_and_dir(&params.url, &base_name, task_kind)
+            .await;
 
         if settings.silent_download_mode || settings.duplicate_url_policy != DuplicateUrlPolicy::Ask
         {
@@ -214,7 +217,11 @@ impl DownloadManager {
                     "file"
                 };
                 let (_, dir) = self
-                    .resolve_category_and_dir(&pending.suggested_filename, task_kind)
+                    .resolve_category_and_dir(
+                        &pending.params.url,
+                        &pending.suggested_filename,
+                        task_kind,
+                    )
                     .await;
                 let unique = self
                     .suggest_unique_duplicate_filename(&dir, &pending.suggested_filename)
@@ -371,11 +378,12 @@ impl DownloadManager {
     async fn suggest_unique_duplicate_filename(&self, dir: &Path, base_name: &str) -> String {
         let clean = super::offers::sanitize_task_filename(base_name);
         let base_path = dir.join(&clean);
+        let temp_dir = self.temp_download_dir().await;
         let tasks_guard = self.tasks.read().await;
         let is_taken = |p: &Path| {
             let s = p.display().to_string();
             p.exists()
-                || adm_core::part_path_for(p).exists()
+                || has_existing_part_artifact(p, temp_dir.as_deref())
                 || tasks_guard.values().any(|e| e.status.output_path == s)
         };
         if !is_taken(&base_path) {

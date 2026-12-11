@@ -392,13 +392,12 @@ impl DownloadManager {
     }
 
     async fn prepare_sync_redownload(&self, task_id: &str, now_unix: i64) {
+        let temp_dir = self.temp_download_dir().await;
         let updated = {
             let mut tasks = self.tasks.write().await;
             tasks.get_mut(task_id).map(|entry| {
                 let out_path = PathBuf::from(&entry.status.output_path);
-                let _ = std::fs::remove_file(adm_core::checkpoint_path_for(&out_path));
-                let _ = std::fs::remove_file(adm_core::part_path_for(&out_path));
-                let _ = std::fs::remove_dir_all(adm_media::default_media_work_dir(&out_path));
+                super::temp_paths::remove_task_temp_artifacts(&out_path, temp_dir.as_deref());
 
                 entry.status.downloaded_bytes = 0;
                 entry.status.total_splits = 0;

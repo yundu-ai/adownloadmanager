@@ -194,7 +194,9 @@ impl DownloadManager {
         } else {
             "file"
         };
-        let (category, save_dir) = self.resolve_category_and_dir(&filename, task_kind).await;
+        let (category, save_dir) = self
+            .resolve_category_and_dir(&target_url, &filename, task_kind)
+            .await;
 
         let offer_id = Uuid::new_v4().to_string();
         let dto = DownloadOfferDto {
@@ -286,6 +288,12 @@ impl DownloadManager {
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .map(PathBuf::from);
+                if let (Some(cat_name), Some(explicit_dir)) =
+                    (category_override.as_deref(), save_dir_override.as_deref())
+                {
+                    self.maybe_remember_category_dir(cat_name, explicit_dir)
+                        .await;
+                }
                 let queue_id = req
                     .queue_id
                     .map(|s| s.trim().to_string())

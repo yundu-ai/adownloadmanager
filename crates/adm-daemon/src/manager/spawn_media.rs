@@ -176,7 +176,9 @@ impl DownloadManager {
                 (cat, dir)
             }
             (None, Some(dir)) => {
-                let (cat, _) = self.resolve_category_and_dir(&filename, "media").await;
+                let (cat, _) = self
+                    .resolve_category_and_dir(&manifest_url, &filename, "media")
+                    .await;
                 let _ = std::fs::create_dir_all(&dir);
                 (cat, dir)
             }
@@ -190,7 +192,10 @@ impl DownloadManager {
                 let _ = std::fs::create_dir_all(&dir);
                 (rule.map(|r| r.name.clone()).unwrap_or(cat), dir)
             }
-            (None, None) => self.resolve_category_and_dir(&filename, "media").await,
+            (None, None) => {
+                self.resolve_category_and_dir(&manifest_url, &filename, "media")
+                    .await
+            }
         };
         let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);

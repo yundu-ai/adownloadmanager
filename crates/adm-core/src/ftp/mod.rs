@@ -8,7 +8,7 @@ use tracing::{info, warn};
 use url::Url;
 
 use crate::conflict::{
-    finalize_part_file, part_path_for, precheck_disk_conflict, PrecheckDecision,
+    finalize_part_file, part_path_in_temp, precheck_disk_conflict_in_temp, PrecheckDecision,
 };
 use crate::error::{AdmError, Result};
 use crate::probe::ProbeInfo;
@@ -16,8 +16,8 @@ use crate::rate_limiter::DownloadControl;
 use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
 use crate::scheduler::DynamicSegmentScheduler;
 use crate::storage::{
-    has_valid_resume_checkpoint, load_checkpoint, remove_checkpoint, save_checkpoint_atomic,
-    DownloadCheckpoint, RandomAccessFile,
+    has_valid_resume_checkpoint_for_part, load_checkpoint_for_part, remove_checkpoint_for_part,
+    save_checkpoint_atomic_for_part, DownloadCheckpoint, RandomAccessFile,
 };
 use crate::worker::spawn_reporter;
 use protocol::{percent_decode_path, FtpControl};
@@ -107,10 +107,17 @@ pub async fn download_ftp_with_tls(
         "FTP probe completed"
     );
 
+    let initial_part = part_path_in_temp(&req.output_path, req.effective_temp_dir());
     let has_valid_cp = req.resume
         && supports_rest
-        && total_size.is_some_and(|t| has_valid_resume_checkpoint(&req.output_path, t, None, None));
-    match precheck_disk_conflict(&req.output_path, req.conflict_policy, has_valid_cp)? {
+        && total_size
+            .is_some_and(|t| has_valid_resume_checkpoint_for_part(&initial_part, t, None, None));
+    match precheck_disk_conflict_in_temp(
+        &req.output_path,
+        req.effective_temp_dir(),
+        req.conflict_policy,
+        has_valid_cp,
+    )? {
         PrecheckDecision::Skip { target_path } => {
             return Ok(DownloadSummary {
                 final_url: req.url, output_path: target_path, total_bytes: 0,
@@ -124,7 +131,7 @@ pub async fn download_ftp_with_tls(
         }
         PrecheckDecision::Proceed { target_path } => req.output_path = target_path,
     }
-    let part_path = part_path_for(&req.output_path);
+    let part_path = part_path_in_temp(&req.output_path, req.effective_temp_dir());
     let probe_info = ProbeInfo {
         final_url: req.url.clone(), total_size, supports_range: supports_rest,
         etag: None, last_modified: None, content_type: None,
@@ -137,7 +144,7 @@ pub async fn download_ftp_with_tls(
         }
         (_, Some(0)) => {
             RandomAccessFile::open_or_create(&part_path, Some(0), true)?.sync_all()?;
-            remove_checkpoint(&req.output_path);
+            remove_checkpoint_for_part(&part_path);
             let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
             Ok(DownloadSummary {
                 final_url: req.url,
@@ -170,7 +177,7 @@ async fn download_ftp_segmented(
     let mut resumed_from_checkpoint = false;
 
     let scheduler = if req.resume {
-        if let Ok(Some(cp)) = load_checkpoint(&req.output_path) {
+        if let Ok(Some(cp)) = load_checkpoint_for_part(&part_path) {
             if cp.total_size == total_size && part_path.exists() {
                 resumed_from_checkpoint = true;
                 Arc::new(DynamicSegmentScheduler::from_checkpoint(
@@ -192,7 +199,7 @@ async fn download_ftp_segmented(
     let reporter_done = Arc::new(AtomicBool::new(false));
     let reporter = spawn_reporter(
         scheduler.clone(),
-        req.output_path.clone(),
+        part_path.clone(),
         req.url.clone(),
         probe.clone(),
         progress_tx.clone(),
@@ -246,13 +253,13 @@ async fn download_ftp_segmented(
             last_modified: None,
             segments: snap.segments,
         };
-        let _ = save_checkpoint_atomic(&req.output_path, &cp);
+        let _ = save_checkpoint_atomic_for_part(&part_path, &cp);
         return Err(first_err.unwrap_or(AdmError::Cancelled));
     }
 
     file.sync_all()?;
     drop(file);
-    remove_checkpoint(&req.output_path);
+    remove_checkpoint_for_part(&part_path);
     let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
 
     if let Some(tx) = &progress_tx {
@@ -465,7 +472,7 @@ async fn download_ftp_single(
     ctrl.quit().await;
     file.sync_all()?;
     drop(file);
-    remove_checkpoint(&req.output_path);
+    remove_checkpoint_for_part(&part_path);
     let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
     Ok(DownloadSummary {
         final_url: req.url,
