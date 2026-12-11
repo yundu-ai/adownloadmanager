@@ -18,8 +18,8 @@ ADM 已打通单实例守护进程、动态字节分片加速、HLS/DASH 基础�
 
 - **强化 Rust 后端核心与调度能力**：修复既有源码隐患，补齐自适应拥塞控制、下载前冲突预检与重复链接处理、来源域名 **Category** 规则、独立临时目录、远端 ZIP 预览、完整 JS PAC 与分协议代理、目录级 **Site Login**、低内存流式混流、**Live Recording**、**Sync Queue**、**Download Queue** 失败重试、**Download Quota**、完整静态镜像版 **Grabber Project** 以及增强型跨平台 CLI。
 - **全面升级 5 大浏览器扩展体验**：覆盖 Chrome / Edge / Brave / Opera / Firefox，补齐 Popup 总开关与选轨、自定义双热键、URL 路径通配排除、一次性直链后台预拉取、划词选区浮标、悬浮面板深度定制、浏览器代理透传、持久化 **Address Refresh** 会话与一键同步 Cookie 至 **Grabber Project**。
-- **以 Tauri v2 + 现代 Web 前端重塑全新桌面端（ADR-0007）**：基于 React、TypeScript、Vite、Tailwind CSS、shadcn/ui、Zustand 与 GSAP 构建独立设计的现代桌面应用，提供三段式主界面（可折叠导航栏 + 融合操作顶栏 + 全自由定制任务表）、平滑滑出的右侧检查器抽屉与 4 类独立原生窗口（**Download Offer**、悬浮拖放篮、独立进度窗、独立完成窗），支持亮/暗/跟随系统主题、视觉预设、独立事件提示音与克制的 60fps 微交互动效。
-- **补齐分发与长期维护闭环**：接入三端安装包构建（Windows 静默安装 NSIS/MSI、macOS DMG、Linux AppImage/DEB）、基于 GitHub Releases 的 Quick Update 自动检查更新以及零配置便携模式，验收通过后正式退场旧 `adm-gui`。
+- **以 Dioxus 0.7 Desktop（纯 Rust）重塑全新桌面端（ADR-0011）**：在根 Cargo Workspace 内直接基于 Dioxus 0.7 Desktop 构建独立设计的现代桌面应用（零双端协议类型镜像，直接复用 `adm-ipc` 与 `adm-platform`，底层 WebView 沿用 `b38CxuajQ` `mist` + `green` + `small radius` 语义色板与克制 CSS 微动效），提供三段式主界面（可折叠导航栏 + 融合操作顶栏 + 全自由定制任务表）、平滑滑出的右侧检查器抽屉与 4 类独立原生窗口（**Download Offer**、悬浮拖放篮、独立进度窗、独立完成窗），支持亮/暗/跟随系统主题、视觉预设与独立事件提示音。
+- **补齐分发与长期维护闭环**：接入三端安装包构建（Windows 静默安装 NSIS/MSI、macOS DMG、Linux AppImage/DEB）、基于 GitHub Releases 的 Quick Update 自动检查更新以及零配置便携模式，验收通过后正式退场旧 `adm-gui` 与已废弃的 Tauri 过渡目录。
 
 ## User Stories
 
@@ -80,11 +80,10 @@ ADM 已打通单实例守护进程、动态字节分片加速、HLS/DASH 基础�
 
 ## Implementation Decisions
 
-### 1. 架构边界与前端技术栈（遵循 ADR-0001、ADR-0004、ADR-0007、ADR-0008）
+### 1. 架构边界与桌面端技术栈（遵循 ADR-0001、ADR-0004、ADR-0008、ADR-0011）
 - **唯一后端真相源**：`adm-daemon` 继续作为全系统唯一的单实例后台核心服务，承载下载引擎、调度器、SQLite 存储、PAC 求值、站点抓取与本地 WebSocket/Socket IPC；新增桌面客户端与浏览器扩展、CLI 均严禁直连 SQLite 或绕过 IPC。
-- **全新 Tauri v2 桌面端**：在独立的桌面应用工作区中以 React、TypeScript、Vite、Tailwind CSS、shadcn/ui、Zustand 与 GSAP 构建全新 Web 前端，由 `pnpm` 管理依赖；Tauri Rust 壳层保持极薄，仅负责多窗口管理、系统托盘、任务栏进度、原生拖入/拖出桥接、音频播放/原生文件框、便携模式目录传递、守护进程生命周期拉起与内置 Updater。
-- **状态与动效分层**：Zustand 按领域切片管理与 `adm-ipc` 同步的快照及高频进度流，通过细粒度 selector 避免表格无关行重渲染；GSAP 专责容器级过渡动画（侧边栏/检查器抽屉滑入滑出、弹窗与独立窗入场、微反馈与分片条平滑过渡），严格遵守 `prefers-reduced-motion` 及用户“减少动画”设置。
-- **旧桌面端平滑退场**：Phase 1–3 开发与验证期间保留旧 `adm-gui` 不破坏既有构建；待全新 Tauri v2 桌面端实现 100% 功能对等并通过端到端验收后，在 Phase 4 正式移除旧 `adm-gui` 并清理对应工作区成员。
+- **全新 Dioxus 0.7 Desktop 纯 Rust 桌面端**：在根 Cargo Workspace 下新建纯 Rust 桌面客户端 crate，直接共享 `adm-ipc` 全部协议消息/DTO/批处理解析与 `adm-platform` 三端原生能力，使用系统 WebView + `b38CxuajQ`（`mist` + `green` + `small radius`）语义 CSS 变量、Dioxus Signals 响应式状态管理、原生多窗口、系统托盘、`rfd` 文件框与 `arboard` 后台剪贴板；过渡期微动效使用尊重 `prefers-reduced-motion` 及用户 `reduced_motion` 的原生 CSS 动画。
+- **旧桌面端平滑退场**：开发与验证期间保留旧 `adm-gui` 与过渡目录 `apps/desktop` 不破坏既有构建；待全新 Dioxus 0.7 桌面端实现 100% 功能对等并通过全链路验收后，在 Phase 4 正式移除旧 `adm-gui` 与废弃的 `apps/desktop`。
 
 ### 2. 领域状态机、SQLite Schema 迁移与 IPC 契约演进
 - **扩展后的 Download Task 生命周期状态机**：
