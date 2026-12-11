@@ -1,3 +1,5 @@
+use super::batch_io::EN_BATCH_IO;
+use super::grabber::EN_GRABBER;
 use super::scheduler::EN_SCHEDULER;
 use super::task_ui::{EN_CONTEXT_MENU, EN_DIALOGS, EN_INSPECTOR};
 use super::windows::EN_WINDOWS;
@@ -48,6 +50,7 @@ pub static EN: Strings = Strings {
         new_download: "New Download",
         new_stream: "Stream",
         batch_io: "Clipboard",
+        batch_pattern: "Batch & I/O",
         site_grabber: "Grabber",
         resume_selected: "Resume",
         pause_selected: "Pause",
@@ -149,4 +152,6 @@ pub static EN: Strings = Strings {
     dialogs: &EN_DIALOGS,
     windows: &EN_WINDOWS,
     scheduler: &EN_SCHEDULER,
+    grabber: &EN_GRABBER,
+    batch_io: &EN_BATCH_IO,
 };

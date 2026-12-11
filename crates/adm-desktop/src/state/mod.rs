@@ -67,6 +67,29 @@ pub enum SchedulerTab {
     Quota,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GrabberMode {
+    #[default]
+    Wizard,
+    Results,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GrabberResultView {
+    #[default]
+    Tree,
+    Flat,
+    Thumbnails,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BatchIoTab {
+    #[default]
+    Pattern,
+    Import,
+    Export,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SidebarFilter {
     #[default]
@@ -129,6 +152,7 @@ pub enum ActiveDialog {
     AddMedia { initial_url: Option<String> },
     TaskProperties { task_id: String },
     ClipboardImport,
+    BatchIo { initial_tab: BatchIoTab },
     BatchSaveDir { task_ids: Vec<String> },
     DeleteTasks { task_ids: Vec<String> },
 }
@@ -139,6 +163,10 @@ pub struct UiState {
     pub active_view: ActiveView,
     pub scheduler_tab: SchedulerTab,
     pub selected_scheduler_queue_id: Option<String>,
+    pub grabber_project_id: Option<String>,
+    pub grabber_mode: GrabberMode,
+    pub grabber_step: u8,
+    pub grabber_result_view: GrabberResultView,
     pub dragging_task_ids: Vec<String>,
     pub drag_over_queue_id: Option<String>,
     pub active_dialog: Option<ActiveDialog>,
@@ -162,6 +190,10 @@ impl Default for UiState {
             active_view: ActiveView::Tasks,
             scheduler_tab: SchedulerTab::Schedule,
             selected_scheduler_queue_id: None,
+            grabber_project_id: None,
+            grabber_mode: GrabberMode::Wizard,
+            grabber_step: 1,
+            grabber_result_view: GrabberResultView::Tree,
             dragging_task_ids: Vec::new(),
             drag_over_queue_id: None,
             active_dialog: None,
@@ -230,6 +262,10 @@ impl DesktopState {
             active_view: ActiveView::Tasks,
             scheduler_tab: SchedulerTab::Schedule,
             selected_scheduler_queue_id: None,
+            grabber_project_id: None,
+            grabber_mode: GrabberMode::Wizard,
+            grabber_step: 1,
+            grabber_result_view: GrabberResultView::Tree,
             dragging_task_ids: Vec::new(),
             drag_over_queue_id: None,
             active_dialog: None,
@@ -299,6 +335,25 @@ impl DesktopState {
     pub fn open_scheduler_tab(&mut self, tab: SchedulerTab) {
         self.ui.active_view = ActiveView::Scheduler;
         self.ui.scheduler_tab = tab;
+    }
+
+    pub fn open_grabber_new(&mut self) {
+        self.ui.active_view = ActiveView::Grabber;
+        self.ui.grabber_project_id = None;
+        self.ui.grabber_mode = GrabberMode::Wizard;
+        self.ui.grabber_step = 1;
+    }
+
+    pub fn open_grabber_project(
+        &mut self,
+        project_id: impl Into<String>,
+        mode: GrabberMode,
+        step: u8,
+    ) {
+        self.ui.active_view = ActiveView::Grabber;
+        self.ui.grabber_project_id = Some(project_id.into());
+        self.ui.grabber_mode = mode;
+        self.ui.grabber_step = step.clamp(1, 4);
     }
 
     pub fn close_dialog(&mut self) {

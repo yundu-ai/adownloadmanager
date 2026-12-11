@@ -175,6 +175,12 @@ impl DesktopState {
                 });
             }
             MessageBody::GrabberProjectsList { projects } => {
+                if let Some(ref sel) = self.ui.grabber_project_id {
+                    if !projects.iter().any(|p| &p.config.project_id == sel) {
+                        self.ui.grabber_project_id = None;
+                        self.ui.grabber_mode = super::GrabberMode::Wizard;
+                    }
+                }
                 self.grabber_projects = projects;
             }
             MessageBody::GrabberProjectUpdate { project } => {

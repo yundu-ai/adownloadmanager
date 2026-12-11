@@ -1,0 +1,270 @@
+/* ADM Grabber 4-Step Wizard, 3-View Results Workbench, Sidebar Projects & Batch I/O Dialog */
+
+.adm-grab-page {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  overflow: hidden; padding: 16px 22px 14px; gap: 12px;
+}
+
+.adm-grab-header, .adm-grab-tpl-head, .adm-grab-results-bar,
+.adm-grab-toolbar, .adm-grab-step-footer, .adm-grab-tree-row, .adm-grab-cookie-status {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+
+.adm-grab-header { flex-shrink: 0; align-items: flex-start; flex-wrap: wrap; }
+.adm-grab-header-actions, .adm-grab-footer-group, .adm-grab-toolbar-group {
+  display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
+}
+
+/* 4-Step Wizard & Results Card Container */
+.adm-grab-wizard, .adm-grab-results {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  border-radius: var(--radius-lg); border: var(--border-width) solid var(--border);
+  background: var(--card); overflow: hidden;
+}
+
+.adm-grab-stepper {
+  flex-shrink: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px; padding: 10px 12px; background: var(--sidebar);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.adm-grab-step-btn {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+  border-radius: var(--radius); border: var(--border-width) solid var(--border);
+  background: var(--card); color: var(--muted-foreground); text-align: left;
+  transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+
+.adm-grab-step-btn:hover { background: var(--accent); color: var(--foreground); }
+.adm-grab-step-btn.is-active {
+  border-color: var(--accent-brand); background: var(--accent-soft);
+  color: var(--accent-brand); font-weight: 600;
+}
+.adm-grab-step-btn.is-done {
+  border-color: color-mix(in oklch, var(--status-success) 45%, var(--border));
+  color: var(--foreground);
+}
+
+.adm-grab-step-num {
+  width: 22px; height: 22px; border-radius: 999px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; background: var(--muted); color: var(--muted-foreground);
+}
+.adm-grab-step-btn.is-active .adm-grab-step-num { background: var(--accent-brand); color: var(--accent-fg); }
+.adm-grab-step-btn.is-done .adm-grab-step-num { background: var(--status-success); color: var(--primary-foreground); }
+.adm-grab-step-label, .adm-grab-tpl-name, .adm-grab-tpl-meta, .adm-grab-tree-name, .adm-grab-thumb-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.adm-grab-step-label { font-size: 12px; }
+
+.adm-grab-step-body {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 16px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+
+.adm-grab-step-footer {
+  flex-shrink: 0; padding: 10px 14px; background: var(--sidebar);
+  border-top: var(--border-width) solid var(--border); flex-wrap: wrap;
+}
+
+/* Step 1: Templates & Cookie Status */
+.adm-grab-templates-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
+}
+
+.adm-grab-tpl-card {
+  padding: 10px 11px; border-radius: var(--radius);
+  border: var(--border-width) solid var(--border); background: var(--card);
+  display: flex; flex-direction: column; gap: 7px;
+  transition: border-color var(--transition-fast);
+}
+.adm-grab-tpl-card:hover { border-color: var(--accent-brand); }
+.adm-grab-tpl-name { font-size: 12.5px; font-weight: 600; }
+.adm-grab-tpl-meta { font-size: 11px; color: var(--muted-foreground); }
+.adm-grab-tpl-actions { display: flex; align-items: center; gap: 6px; margin-top: auto; }
+
+.adm-grab-tpl-badge {
+  display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+  font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+  background: var(--muted); color: var(--muted-foreground);
+}
+.adm-grab-tpl-badge.is-custom { background: var(--accent-soft); color: var(--accent-brand); }
+.adm-grab-tpl-save-row { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+
+.adm-grab-cookie-status {
+  padding: 8px 10px; border-radius: var(--radius); flex-wrap: wrap;
+  border: var(--border-width) solid color-mix(in oklch, var(--status-success) 40%, var(--border));
+  background: var(--accent-soft);
+}
+.adm-grab-cookie-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 600; color: var(--accent-brand);
+}
+
+/* Step 2: 3 Save Layout Mode Cards */
+.adm-grab-layout-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+}
+.adm-grab-layout-card {
+  padding: 12px; border-radius: var(--radius); text-align: left;
+  border: var(--border-width) solid var(--border); background: var(--card);
+  display: flex; flex-direction: column; gap: 5px;
+  transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+}
+.adm-grab-layout-card:hover { background: var(--accent); }
+.adm-grab-layout-card.is-active {
+  border-color: var(--accent-brand); box-shadow: 0 0 0 1px var(--accent-brand);
+  background: color-mix(in oklch, var(--accent-brand) 7%, var(--card));
+}
+.adm-grab-layout-title { font-size: 12.5px; font-weight: 650; color: var(--foreground); }
+.adm-grab-layout-desc { font-size: 11.5px; color: var(--muted-foreground); line-height: 1.45; }
+
+/* Step 4: Disabled Dedup Notice & Size Bounds */
+.adm-grab-disabled-notice {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px;
+  border-radius: var(--radius-sm); font-size: 11.5px; line-height: 1.45;
+  border: var(--border-width) solid color-mix(in oklch, var(--status-warning) 45%, var(--border));
+  background: var(--warning-soft); color: var(--foreground);
+}
+.adm-grab-size-row { display: grid; grid-template-columns: minmax(0, 1fr) 74px; gap: 6px; }
+
+/* Results Stats & Toolbar */
+.adm-grab-results-bar {
+  flex-shrink: 0; padding: 10px 14px; background: var(--sidebar);
+  border-bottom: var(--border-width) solid var(--border); flex-wrap: wrap;
+}
+.adm-grab-stats { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.adm-grab-stat-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+  border-radius: 999px; background: var(--card); font-size: 11.5px;
+  border: var(--border-width) solid var(--border);
+}
+
+.adm-grab-toolbar {
+  flex-shrink: 0; padding: 8px 14px; background: var(--background);
+  border-bottom: var(--border-width) solid var(--border); flex-wrap: wrap;
+}
+.adm-grab-view-switch {
+  display: inline-flex; border-radius: var(--radius); overflow: hidden;
+  border: var(--border-width) solid var(--border); background: var(--sidebar);
+}
+.adm-grab-view-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px;
+  border: none; background: transparent; color: var(--muted-foreground); font-size: 12px;
+}
+.adm-grab-view-btn.is-active { background: var(--accent-brand); color: var(--accent-fg); font-weight: 600; }
+.adm-grab-search { width: 210px; height: 28px; }
+.adm-grab-results-body { flex: 1; min-height: 0; overflow: auto; }
+
+/* Directory Tree View */
+.adm-grab-tree { padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.adm-grab-tree-row {
+  min-height: 30px; padding: 3px 8px; border-radius: var(--radius-sm);
+  justify-content: flex-start; gap: 7px; font-size: 12.5px;
+}
+.adm-grab-tree-row:hover { background: var(--accent); }
+.adm-grab-tree-row.is-folder { font-weight: 600; }
+.adm-grab-tree-toggle {
+  width: 18px; height: 18px; border: none; background: transparent; padding: 0;
+  color: var(--muted-foreground); display: inline-flex; align-items: center; justify-content: center;
+}
+.adm-grab-tristate {
+  width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; padding: 0;
+  border: 1.5px solid var(--input); background: var(--background);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700; color: var(--accent-fg);
+}
+.adm-grab-tristate.is-checked, .adm-grab-tristate.is-partial {
+  border-color: var(--accent-brand); background: var(--accent-brand);
+}
+.adm-grab-tree-meta {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 8px;
+  font-size: 11px; color: var(--muted-foreground); flex-shrink: 0;
+}
+
+/* Flat Table View */
+.adm-grab-flat-table { width: 100%; border-collapse: collapse; }
+.adm-grab-flat-table th, .adm-grab-flat-table td {
+  padding: 7px 10px; border-bottom: var(--border-width) solid var(--border);
+  text-align: left; font-size: 12px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 280px;
+}
+.adm-grab-flat-table thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--sidebar);
+  color: var(--muted-foreground); font-size: 11.5px; font-weight: 600;
+}
+.adm-grab-flat-table tbody tr:hover { background: var(--accent); }
+.adm-grab-flat-table tbody tr.is-selected { background: var(--accent-soft); }
+
+/* Image Thumbnail Grid View */
+.adm-grab-thumb-grid {
+  padding: 14px; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px;
+}
+.adm-grab-thumb-card {
+  position: relative; border-radius: var(--radius); overflow: hidden; cursor: pointer;
+  border: var(--border-width) solid var(--border); background: var(--sidebar);
+  display: flex; flex-direction: column;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.adm-grab-thumb-card.is-selected {
+  border-color: var(--accent-brand); box-shadow: 0 0 0 1.5px var(--accent-brand);
+}
+.adm-grab-thumb-media {
+  position: relative; height: 118px; background: var(--muted);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.adm-grab-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.adm-grab-thumb-fallback {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  color: var(--muted-foreground); font-size: 11px; font-weight: 600;
+}
+.adm-grab-thumb-check {
+  position: absolute; top: 6px; left: 6px; z-index: 2; padding: 3px;
+  border-radius: var(--radius-sm); background: oklch(0.15 0 0 / 60%); display: inline-flex;
+}
+.adm-grab-thumb-meta { padding: 7px 8px; display: flex; flex-direction: column; gap: 3px; }
+.adm-grab-thumb-name { font-size: 11.5px; font-weight: 600; }
+.adm-grab-thumb-sub {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 10.5px; color: var(--muted-foreground);
+}
+
+/* Crawling Pulse Indicator & Sidebar Section */
+@keyframes adm-crawl-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(1.25); }
+}
+.adm-crawl-dot {
+  width: 7px; height: 7px; border-radius: 999px;
+  background: var(--muted-foreground); flex-shrink: 0;
+}
+.adm-crawl-dot.is-crawling { background: var(--status-success); animation: adm-crawl-pulse 1.2s ease-in-out infinite; }
+.adm-crawl-dot.is-completed { background: var(--accent-brand); }
+.adm-crawl-dot.is-stopped { background: var(--status-warning); }
+.adm-grab-nav-head { display: flex; align-items: center; justify-content: space-between; padding-right: 4px; }
+.adm-sidebar.is-collapsed .adm-grab-nav-head { display: none; }
+
+/* Batch I/O Dialog (Pattern / Import / Export) */
+.adm-batch-tabs {
+  flex-shrink: 0; display: flex; align-items: center; gap: 4px;
+  padding: 8px 16px 0; background: var(--sidebar);
+  border-bottom: var(--border-width) solid var(--border);
+}
+.adm-batch-error {
+  display: flex; align-items: center; gap: 7px; padding: 8px 10px;
+  border-radius: var(--radius-sm); font-size: 12px;
+  border: var(--border-width) solid color-mix(in oklch, var(--status-danger) 45%, var(--border));
+  background: var(--danger-soft); color: var(--status-danger);
+}
+.adm-batch-preview-wrap {
+  max-height: 190px; overflow-y: auto; border-radius: var(--radius);
+  border: var(--border-width) solid var(--border); background: var(--background);
+}
+.adm-batch-import-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 9px;
+  border-bottom: var(--border-width) solid var(--border); font-size: 11.5px;
+}
+.adm-batch-import-row:last-child { border-bottom: none; }
+.adm-batch-meta-pills { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.adm-batch-export-preview { min-height: 180px; font-size: 11.5px; }

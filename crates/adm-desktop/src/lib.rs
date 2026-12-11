@@ -10,6 +10,7 @@ pub mod ipc_client;
 pub mod native_ops;
 pub mod prefs;
 pub mod state;
+pub mod styles;
 pub mod tray;
 pub mod window_ops;
 pub mod windows;

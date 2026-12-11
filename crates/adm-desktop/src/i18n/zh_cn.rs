@@ -1,3 +1,5 @@
+use super::batch_io::ZH_CN_BATCH_IO;
+use super::grabber::ZH_CN_GRABBER;
 use super::scheduler::ZH_CN_SCHEDULER;
 use super::task_ui::{ZH_CN_CONTEXT_MENU, ZH_CN_DIALOGS, ZH_CN_INSPECTOR};
 use super::windows::ZH_CN_WINDOWS;
@@ -48,6 +50,7 @@ pub static ZH_CN: Strings = Strings {
         new_download: "新建下载",
         new_stream: "流媒体",
         batch_io: "剪贴板导入",
+        batch_pattern: "批量与导入导出",
         site_grabber: "整站抓取",
         resume_selected: "恢复",
         pause_selected: "暂停",
@@ -149,4 +152,6 @@ pub static ZH_CN: Strings = Strings {
     dialogs: &ZH_CN_DIALOGS,
     windows: &ZH_CN_WINDOWS,
     scheduler: &ZH_CN_SCHEDULER,
+    grabber: &ZH_CN_GRABBER,
+    batch_io: &ZH_CN_BATCH_IO,
 };

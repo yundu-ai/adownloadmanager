@@ -118,6 +118,52 @@ pub fn pick_directory(initial: Option<&Path>) -> Option<PathBuf> {
     dlg.pick_folder()
 }
 
+/// Native OS file open dialog helper backed by `rfd`.
+pub fn pick_open_file(title: &str, filter_name: &str, extensions: &[&str]) -> Option<PathBuf> {
+    let mut dlg = rfd::FileDialog::new().set_title(title);
+    if !extensions.is_empty() {
+        dlg = dlg.add_filter(filter_name, extensions);
+    }
+    dlg.pick_file()
+}
+
+/// Native OS file save dialog helper backed by `rfd`, enforcing the expected extension when omitted.
+pub fn pick_save_file(
+    title: &str,
+    default_name: &str,
+    filter_name: &str,
+    extensions: &[&str],
+) -> Option<PathBuf> {
+    let mut dlg = rfd::FileDialog::new()
+        .set_title(title)
+        .set_file_name(default_name);
+    if !extensions.is_empty() {
+        dlg = dlg.add_filter(filter_name, extensions);
+    }
+    dlg.save_file()
+        .map(|p| ensure_allowed_extension(p, extensions))
+}
+
+/// Ensure a user-chosen save path ends with one of `allowed_extensions` (defaulting to the first).
+pub fn ensure_allowed_extension(path: PathBuf, allowed_extensions: &[&str]) -> PathBuf {
+    let Some(default_ext) = allowed_extensions.first() else {
+        return path;
+    };
+    let matches_allowed = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            allowed_extensions
+                .iter()
+                .any(|cand| cand.eq_ignore_ascii_case(ext))
+        });
+    if matches_allowed {
+        path
+    } else {
+        path.with_extension(default_ext)
+    }
+}
+
 /// Read plain text from OS clipboard via `arboard`.
 pub fn read_clipboard_text() -> Option<String> {
     let mut cb = arboard::Clipboard::new().ok()?;
@@ -170,5 +216,21 @@ mod tests {
         assert_eq!(active.progress, Some(75));
         let idle = build_taskbar_progress_state(0, None, false);
         assert_eq!(idle.progress, None);
+    }
+
+    #[test]
+    fn enforces_allowed_export_file_extensions() {
+        assert_eq!(
+            ensure_allowed_extension(PathBuf::from("/tmp/list"), &["ef2"]),
+            PathBuf::from("/tmp/list.ef2")
+        );
+        assert_eq!(
+            ensure_allowed_extension(PathBuf::from("/tmp/list.EF2"), &["ef2"]),
+            PathBuf::from("/tmp/list.EF2")
+        );
+        assert_eq!(
+            ensure_allowed_extension(PathBuf::from("/tmp/urls.json"), &["txt"]),
+            PathBuf::from("/tmp/urls.txt")
+        );
     }
 }

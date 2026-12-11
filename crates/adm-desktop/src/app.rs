@@ -27,13 +27,7 @@ use crate::window_ops::{
 use crate::windows::manager::{apply_window_outcome, dispatch_host_command, WindowManager};
 use crate::windows::WindowBridge;
 
-pub const THEME_CSS: &str = include_str!("../assets/theme.css");
-pub const LAYOUT_CSS: &str = include_str!("../assets/layout.css");
-pub const VIEWS_CSS: &str = include_str!("../assets/views.css");
-pub const TASKS_CSS: &str = include_str!("../assets/tasks.css");
-pub const INSPECTOR_CSS: &str = include_str!("../assets/inspector.css");
-pub const DIALOGS_CSS: &str = include_str!("../assets/dialogs.css");
-pub const SCHEDULER_CSS: &str = include_str!("../assets/scheduler.css");
+pub use crate::styles::*;
 
 /// Lightweight cloneable IPC dispatcher injected into shell components (no-op in SSR tests).
 #[derive(Clone, Default)]
@@ -115,13 +109,9 @@ pub fn ShellRoot(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let ipc_keys = ipc.clone();
 
     rsx! {
-        style { dangerous_inner_html: "{THEME_CSS}" }
-        style { dangerous_inner_html: "{LAYOUT_CSS}" }
-        style { dangerous_inner_html: "{VIEWS_CSS}" }
-        style { dangerous_inner_html: "{TASKS_CSS}" }
-        style { dangerous_inner_html: "{INSPECTOR_CSS}" }
-        style { dangerous_inner_html: "{DIALOGS_CSS}" }
-        style { dangerous_inner_html: "{SCHEDULER_CSS}" }
+        for css in SHELL_STYLES.iter() {
+            style { dangerous_inner_html: "{css}" }
+        }
         div {
             class: "{shell_class}",
             style: "{shell_style}",

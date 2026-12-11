@@ -29,10 +29,11 @@ pub const ALL_TABLE_COLUMNS: &[&str] = &[
     "description",
 ];
 
-/// All 9 canonical customizable top action bar item identifiers.
+/// All 10 canonical customizable top action bar item identifiers.
 pub const ALL_TOOLBAR_ITEMS: &[&str] = &[
     "add_url",
     "add_media",
+    "batch_pattern",
     "batch_clipboard",
     "grabber",
     "resume",
@@ -176,6 +177,7 @@ pub fn default_toolbar_items() -> Vec<String> {
     vec![
         "add_url".into(),
         "add_media".into(),
+        "batch_pattern".into(),
         "batch_clipboard".into(),
         "grabber".into(),
         "resume".into(),

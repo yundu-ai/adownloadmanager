@@ -1,5 +1,6 @@
 pub mod add_download;
 pub mod add_media;
+pub mod batch_io;
 pub mod batch_ops;
 pub mod clipboard_import;
 pub mod media_probe;
@@ -14,6 +15,7 @@ use dioxus::prelude::*;
 use crate::app::IpcHandle;
 use crate::components::dialogs::add_download::AddDownloadDialog;
 use crate::components::dialogs::add_media::AddMediaDialog;
+use crate::components::dialogs::batch_io::BatchIoDialog;
 use crate::components::dialogs::batch_ops::{
     BatchSaveDirDialog, DeleteTasksDialog, DuplicateUrlModal,
 };
@@ -43,6 +45,9 @@ pub fn DialogHost(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 },
                 ActiveDialog::ClipboardImport => rsx! {
                     ClipboardImportDialog { state, ipc: ipc.clone() }
+                },
+                ActiveDialog::BatchIo { initial_tab } => rsx! {
+                    BatchIoDialog { state, ipc: ipc.clone(), initial_tab }
                 },
                 ActiveDialog::BatchSaveDir { task_ids } => rsx! {
                     BatchSaveDirDialog { state, ipc: ipc.clone(), task_ids }

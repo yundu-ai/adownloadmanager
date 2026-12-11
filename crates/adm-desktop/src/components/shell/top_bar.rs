@@ -7,11 +7,11 @@ use crate::format::format_speed;
 use crate::i18n::tr;
 use crate::icons::{
     IconBroom, IconClipboard, IconFilm, IconGauge, IconGlobe, IconMonitor, IconMoon, IconPause,
-    IconPlay, IconPlus, IconSearch, IconSidebar, IconSliders, IconStop, IconSun, IconTarget,
-    IconTrash, IconX,
+    IconPlay, IconPlus, IconSearch, IconSidebar, IconSliders, IconStack, IconStop, IconSun,
+    IconTarget, IconTrash, IconX,
 };
 use crate::prefs::{save_prefs, ThemeMode};
-use crate::state::{ActiveDialog, ActiveView, DesktopState};
+use crate::state::{ActiveDialog, ActiveView, BatchIoTab, DesktopState};
 
 #[component]
 pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
@@ -268,6 +268,22 @@ fn render_toolbar_button(
                     st.open_dialog(ActiveDialog::AddMedia { initial_url: None });
                 },
                 IconFilm { size: 15 }
+                span { "{label}" }
+            }
+        },
+        "batch_pattern" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                "data-testid": "btn-batch-io",
+                onclick: move |_| {
+                    let mut st = state.write();
+                    st.ui.active_view = ActiveView::Tasks;
+                    st.open_dialog(ActiveDialog::BatchIo {
+                        initial_tab: BatchIoTab::Pattern,
+                    });
+                },
+                IconStack { size: 14 }
                 span { "{label}" }
             }
         },

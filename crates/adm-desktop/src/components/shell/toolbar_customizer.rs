@@ -10,6 +10,7 @@ pub fn toolbar_item_label(lang: Language, key: &str) -> &'static str {
     match key {
         "add_url" => tb.new_download,
         "add_media" => tb.new_stream,
+        "batch_pattern" => tb.batch_pattern,
         "batch_clipboard" => tb.batch_io,
         "grabber" => tb.site_grabber,
         "resume" => tb.resume_selected,

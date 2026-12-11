@@ -5,6 +5,7 @@ use crate::app::IpcHandle;
 use crate::components::scheduler::helpers::{
     evaluate_cross_queue_drop, format_rejected_drop_notice,
 };
+use crate::components::shell::grabber_nav::GrabberNavSection;
 use crate::components::shell::quota_gauge::QuotaMiniGauge;
 use crate::i18n::tr;
 use crate::icons::{
@@ -327,6 +328,9 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         }
                     }
                 }
+
+                // Saved Grabber Projects section with crawling pulse, schedule clock & right-click menu
+                GrabberNavSection { state, ipc: ipc.clone() }
             }
 
             // Bottom pinned Quota Mini-Gauge, Settings entry, and connection indicator

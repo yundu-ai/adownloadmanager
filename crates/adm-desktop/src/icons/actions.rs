@@ -224,3 +224,106 @@ pub fn IconPower(props: IconProps) -> Element {
         }
     }
 }
+
+#[component]
+pub fn IconChevronRight(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
+            polyline { points: "9 18 15 12 9 6" }
+        }
+    }
+}
+
+#[component]
+pub fn IconList(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round",
+            line { x1: "8", y1: "6", x2: "21", y2: "6" }
+            line { x1: "8", y1: "12", x2: "21", y2: "12" }
+            line { x1: "8", y1: "18", x2: "21", y2: "18" }
+            circle { cx: "4", cy: "6", r: "1" }
+            circle { cx: "4", cy: "12", r: "1" }
+            circle { cx: "4", cy: "18", r: "1" }
+        }
+    }
+}
+
+#[component]
+pub fn IconGrid(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "3", y: "3", width: "7", height: "7", rx: "1" }
+            rect { x: "14", y: "3", width: "7", height: "7", rx: "1" }
+            rect { x: "3", y: "14", width: "7", height: "7", rx: "1" }
+            rect { x: "14", y: "14", width: "7", height: "7", rx: "1" }
+        }
+    }
+}
+
+#[component]
+pub fn IconTree(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M4 6h6" }
+            path { d: "M7 6v12h5" }
+            path { d: "M7 12h5" }
+            rect { x: "12", y: "10", width: "8", height: "4", rx: "1" }
+            rect { x: "12", y: "16", width: "8", height: "4", rx: "1" }
+            rect { x: "10", y: "4", width: "8", height: "4", rx: "1" }
+        }
+    }
+}
+
+#[component]
+pub fn IconImage(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "3", y: "4", width: "18", height: "16", rx: "2" }
+            circle { cx: "8.5", cy: "9.5", r: "1.5" }
+            polyline { points: "21 15 16 10 5 20" }
+        }
+    }
+}
+
+#[component]
+pub fn IconLock(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "5", y: "11", width: "14", height: "10", rx: "2" }
+            path { d: "M8 11V7a4 4 0 0 1 8 0v4" }
+        }
+    }
+}
+
+#[component]
+pub fn IconSave(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" }
+            polyline { points: "17 21 17 13 7 13 7 21" }
+            polyline { points: "7 3 7 8 15 8" }
+        }
+    }
+}
+
+#[component]
+pub fn IconUpload(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }
+            polyline { points: "17 8 12 3 7 8" }
+            line { x1: "12", y1: "3", x2: "12", y2: "15" }
+        }
+    }
+}
+
+#[component]
+pub fn IconDownload(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }
+            polyline { points: "7 10 12 15 17 10" }
+            line { x1: "12", y1: "15", x2: "12", y2: "3" }
+        }
+    }
+}

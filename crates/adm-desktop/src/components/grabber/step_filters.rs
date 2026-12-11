@@ -1,0 +1,395 @@
+use adm_ipc::{GrabberProjectConfigDto, QueueScheduleDto};
+use dioxus::prelude::*;
+
+use crate::components::grabber::helpers::{
+    format_pattern_list, is_dedup_disabled, parse_pattern_list, parse_size_input_to_bytes,
+    size_bytes_to_input_and_unit,
+};
+use crate::components::scheduler::helpers::{is_weekday_enabled, toggle_weekday_bit};
+use crate::i18n::tr;
+use crate::icons::{IconAlertTriangle, IconCalendar, IconSliders};
+use crate::state::DesktopState;
+
+#[component]
+pub fn StepFilters(
+    state: Signal<DesktopState>,
+    mut draft: Signal<GrabberProjectConfigDto>,
+) -> Element {
+    let initial = draft.peek().clone();
+    let (init_min_val, init_min_unit) = size_bytes_to_input_and_unit(initial.min_size_bytes);
+    let (init_max_val, init_max_unit) = size_bytes_to_input_and_unit(initial.max_size_bytes);
+
+    let mut min_input = use_signal(move || init_min_val);
+    let mut min_unit = use_signal(move || init_min_unit.to_string());
+    let mut max_input = use_signal(move || init_max_val);
+    let mut max_unit = use_signal(move || init_max_unit.to_string());
+
+    let lang = state.read().ui.language;
+    let s = tr(lang);
+    let g = s.grabber;
+    let sc = s.scheduler;
+
+    let cfg = draft.read().clone();
+    let inc_ext = format_pattern_list(&cfg.include_extensions);
+    let exc_ext = format_pattern_list(&cfg.exclude_extensions);
+    let inc_mime = format_pattern_list(&cfg.include_mime_prefixes);
+    let fname_pats = format_pattern_list(&cfg.filename_patterns);
+    let dedup_disabled = is_dedup_disabled(cfg.layout_mode);
+    let sched_opt = cfg.schedule.clone();
+    let sched_enabled = sched_opt.is_some();
+
+    rsx! {
+        div { class: "adm-sched-form", "data-testid": "grabber-step-4",
+            // File Filters Card
+            div { class: "adm-sched-card",
+                div { class: "adm-sched-card-head",
+                    span { class: "adm-sched-card-title",
+                        IconSliders { size: 15 }
+                        span { "{g.filters_heading}" }
+                    }
+                }
+                div { class: "adm-form-grid-2",
+                    div { class: "adm-field",
+                        label { class: "adm-label", "{g.include_ext_label}" }
+                        input {
+                            class: "adm-input num",
+                            r#type: "text",
+                            "data-testid": "input-include-ext",
+                            placeholder: "jpg, png, pdf, mp4",
+                            value: "{inc_ext}",
+                            oninput: move |evt| {
+                                draft.write().include_extensions = parse_pattern_list(&evt.value());
+                            },
+                        }
+                    }
+                    div { class: "adm-field",
+                        label { class: "adm-label", "{g.exclude_ext_label}" }
+                        input {
+                            class: "adm-input num",
+                            r#type: "text",
+                            "data-testid": "input-exclude-ext",
+                            placeholder: "tmp, bak, map",
+                            value: "{exc_ext}",
+                            oninput: move |evt| {
+                                draft.write().exclude_extensions = parse_pattern_list(&evt.value());
+                            },
+                        }
+                    }
+                    div { class: "adm-field",
+                        label { class: "adm-label", "{g.include_mime_label}" }
+                        input {
+                            class: "adm-input num",
+                            r#type: "text",
+                            "data-testid": "input-include-mime",
+                            placeholder: "image/, application/pdf",
+                            value: "{inc_mime}",
+                            oninput: move |evt| {
+                                draft.write().include_mime_prefixes = parse_pattern_list(&evt.value());
+                            },
+                        }
+                    }
+                    div { class: "adm-field",
+                        label { class: "adm-label", "{g.filename_patterns_label}" }
+                        input {
+                            class: "adm-input num",
+                            r#type: "text",
+                            "data-testid": "input-filename-patterns",
+                            placeholder: "{g.filename_patterns_placeholder}",
+                            value: "{fname_pats}",
+                            oninput: move |evt| {
+                                draft.write().filename_patterns = parse_pattern_list(&evt.value());
+                            },
+                        }
+                    }
+                }
+
+                // Min & Max Size Bounds (KB / MB)
+                div { class: "adm-form-grid-2",
+                    div { class: "adm-field",
+                        label { class: "adm-label", "{g.min_size_label}" }
+                        div { class: "adm-grab-size-row",
+                            input {
+                                class: "adm-input num",
+                                r#type: "number",
+                                min: "0",
+                                "data-testid": "input-min-size",
+                                value: "{min_input}",
+                                oninput: move |evt| {
+                                    let val = evt.value();
+                                    let unit = min_unit.read().clone();
+                                    draft.write().min_size_bytes = parse_size_input_to_bytes(&val, &unit);
+                                    min_input.set(val);
+                                },
+                            }
+                            select {
+                                class: "adm-select num",
+                                "data-testid": "select-min-unit",
+                                value: "{min_unit}",
+                                onchange: move |evt| {
+                                    let unit = evt.value();
+                                    let val = min_input.read().clone();
+                                    draft.write().min_size_bytes = parse_size_input_to_bytes(&val, &unit);
+                                    min_unit.set(unit);
+                                },
+                                option { value: "KB", "KB" }
+                                option { value: "MB", "MB" }
+                            }
+                        }
+                    }
+                    div { class: "adm-field",
+                        label { class: "adm-label", "{g.max_size_label}" }
+                        div { class: "adm-grab-size-row",
+                            input {
+                                class: "adm-input num",
+                                r#type: "number",
+                                min: "0",
+                                "data-testid": "input-max-size",
+                                value: "{max_input}",
+                                oninput: move |evt| {
+                                    let val = evt.value();
+                                    let unit = max_unit.read().clone();
+                                    draft.write().max_size_bytes = parse_size_input_to_bytes(&val, &unit);
+                                    max_input.set(val);
+                                },
+                            }
+                            select {
+                                class: "adm-select num",
+                                "data-testid": "select-max-unit",
+                                value: "{max_unit}",
+                                onchange: move |evt| {
+                                    let unit = evt.value();
+                                    let val = max_input.read().clone();
+                                    draft.write().max_size_bytes = parse_size_input_to_bytes(&val, &unit);
+                                    max_unit.set(unit);
+                                },
+                                option { value: "KB", "KB" }
+                                option { value: "MB", "MB" }
+                            }
+                        }
+                    }
+                }
+
+                // Hide duplicate files (auto-disabled in MirrorDirectory with explicit notice)
+                label { class: "adm-check-label",
+                    input {
+                        r#type: "checkbox",
+                        disabled: dedup_disabled,
+                        "data-testid": "chk-hide-duplicates",
+                        checked: !dedup_disabled && cfg.hide_duplicate_files,
+                        onchange: move |evt| {
+                            if !dedup_disabled {
+                                draft.write().hide_duplicate_files = evt.checked();
+                            }
+                        },
+                    }
+                    span { "{g.hide_duplicates_label}" }
+                }
+                if dedup_disabled {
+                    div {
+                        class: "adm-grab-disabled-notice",
+                        "data-testid": "grabber-dedup-disabled-notice",
+                        IconAlertTriangle { size: 14 }
+                        span { "{g.hide_duplicates_mirror_disabled}" }
+                    }
+                }
+            }
+
+            // Execution Mode Toggle
+            div { class: "adm-sched-card",
+                div { class: "adm-sched-card-head",
+                    span { class: "adm-sched-card-title", "{g.exec_mode_heading}" }
+                }
+                div { class: "adm-chip-group",
+                    button {
+                        r#type: "button",
+                        class: if !cfg.auto_download { "adm-chip is-active" } else { "adm-chip" },
+                        "data-testid": "btn-exec-preview",
+                        onclick: move |_| draft.write().auto_download = false,
+                        "{g.exec_mode_preview}"
+                    }
+                    button {
+                        r#type: "button",
+                        class: if cfg.auto_download { "adm-chip is-active" } else { "adm-chip" },
+                        "data-testid": "btn-exec-auto",
+                        onclick: move |_| draft.write().auto_download = true,
+                        "{g.exec_mode_auto}"
+                    }
+                }
+            }
+
+            // Independent Grabber Schedule Section
+            div { class: "adm-sched-card", "data-testid": "grabber-schedule-section",
+                div { class: "adm-sched-card-head",
+                    span { class: "adm-sched-card-title",
+                        IconCalendar { size: 15 }
+                        span { "{g.schedule_heading}" }
+                    }
+                }
+                label { class: "adm-check-label",
+                    input {
+                        r#type: "checkbox",
+                        "data-testid": "chk-grabber-schedule-enable",
+                        checked: sched_enabled,
+                        onchange: move |evt| {
+                            if evt.checked() {
+                                draft.write().schedule = Some(QueueScheduleDto {
+                                    start_enabled: true,
+                                    start_time: "03:00".into(),
+                                    stop_enabled: false,
+                                    stop_time: "06:00".into(),
+                                    recurring: true,
+                                    days_mask: 0x7F,
+                                    start_on_startup: false,
+                                    one_time_date: None,
+                                    wake_from_sleep: false,
+                                });
+                            } else {
+                                draft.write().schedule = None;
+                            }
+                        },
+                    }
+                    span { "{g.schedule_enable_label}" }
+                }
+
+                if let Some(sched) = sched_opt {
+                    div { class: "adm-form-grid-2",
+                        div { class: "adm-time-pair",
+                            label { class: "adm-check-label",
+                                input {
+                                    r#type: "checkbox",
+                                    "data-testid": "chk-grab-sched-start",
+                                    checked: sched.start_enabled,
+                                    onchange: move |evt| {
+                                        if let Some(ref mut s) = draft.write().schedule {
+                                            s.start_enabled = evt.checked();
+                                        }
+                                    },
+                                }
+                                span { "{sc.start_time_enable}" }
+                            }
+                            input {
+                                class: "adm-input num",
+                                r#type: "time",
+                                disabled: !sched.start_enabled,
+                                "data-testid": "input-grab-sched-start-time",
+                                value: "{sched.start_time}",
+                                oninput: move |evt| {
+                                    if let Some(ref mut s) = draft.write().schedule {
+                                        s.start_time = evt.value();
+                                    }
+                                },
+                            }
+                        }
+                        div { class: "adm-time-pair",
+                            label { class: "adm-check-label",
+                                input {
+                                    r#type: "checkbox",
+                                    "data-testid": "chk-grab-sched-stop",
+                                    checked: sched.stop_enabled,
+                                    onchange: move |evt| {
+                                        if let Some(ref mut s) = draft.write().schedule {
+                                            s.stop_enabled = evt.checked();
+                                        }
+                                    },
+                                }
+                                span { "{sc.stop_time_enable}" }
+                            }
+                            input {
+                                class: "adm-input num",
+                                r#type: "time",
+                                disabled: !sched.stop_enabled,
+                                "data-testid": "input-grab-sched-stop-time",
+                                value: "{sched.stop_time}",
+                                oninput: move |evt| {
+                                    if let Some(ref mut s) = draft.write().schedule {
+                                        s.stop_time = evt.value();
+                                    }
+                                },
+                            }
+                        }
+                    }
+
+                    div { class: "adm-chip-group",
+                        button {
+                            r#type: "button",
+                            class: if sched.recurring { "adm-chip is-active" } else { "adm-chip" },
+                            "data-testid": "btn-grab-sched-weekly",
+                            onclick: move |_| {
+                                if let Some(ref mut s) = draft.write().schedule {
+                                    s.recurring = true;
+                                    s.one_time_date = None;
+                                }
+                            },
+                            "{sc.recurrence_weekly}"
+                        }
+                        button {
+                            r#type: "button",
+                            class: if !sched.recurring { "adm-chip is-active" } else { "adm-chip" },
+                            "data-testid": "btn-grab-sched-onetime",
+                            onclick: move |_| {
+                                if let Some(ref mut s) = draft.write().schedule {
+                                    s.recurring = false;
+                                }
+                            },
+                            "{sc.recurrence_one_time}"
+                        }
+                    }
+
+                    if sched.recurring {
+                        div { class: "adm-weekday-pills", "data-testid": "grab-weekday-pills",
+                            for (idx, day_label) in sc.weekday_short.iter().enumerate() {
+                                {
+                                    let active = is_weekday_enabled(sched.days_mask, idx);
+                                    rsx! {
+                                        button {
+                                            key: "gwd-{idx}",
+                                            r#type: "button",
+                                            class: if active { "adm-day-pill is-active" } else { "adm-day-pill" },
+                                            "data-testid": "grab-weekday-{idx}",
+                                            onclick: move |_| {
+                                                if let Some(ref mut s) = draft.write().schedule {
+                                                    s.days_mask = toggle_weekday_bit(s.days_mask, idx);
+                                                }
+                                            },
+                                            "{day_label}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        div { class: "adm-field",
+                            label { class: "adm-label", "{sc.one_time_date_label}" }
+                            input {
+                                class: "adm-input num",
+                                r#type: "date",
+                                "data-testid": "input-grab-onetime-date",
+                                value: "{sched.one_time_date.clone().unwrap_or_default()}",
+                                oninput: move |evt| {
+                                    if let Some(ref mut s) = draft.write().schedule {
+                                        let v = evt.value();
+                                        s.one_time_date = (!v.trim().is_empty()).then_some(v);
+                                    }
+                                },
+                            }
+                        }
+                    }
+
+                    label { class: "adm-check-label",
+                        input {
+                            r#type: "checkbox",
+                            "data-testid": "chk-grab-start-on-startup",
+                            checked: sched.start_on_startup,
+                            onchange: move |evt| {
+                                if let Some(ref mut s) = draft.write().schedule {
+                                    s.start_on_startup = evt.checked();
+                                }
+                            },
+                        }
+                        span { "{sc.start_on_startup_label}" }
+                    }
+                }
+            }
+        }
+    }
+}

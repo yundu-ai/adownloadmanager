@@ -1,3 +1,4 @@
+pub mod grabber_nav;
 pub mod quota_gauge;
 pub mod sidebar;
 pub mod toolbar_customizer;
@@ -7,6 +8,7 @@ use adm_ipc::MessageBody;
 use dioxus::prelude::*;
 
 use crate::app::IpcHandle;
+use crate::components::grabber::GrabberWorkbench;
 use crate::components::inspector::InspectorDrawer;
 use crate::components::scheduler::SchedulerWorkbench;
 use crate::components::shell::sidebar::Sidebar;
@@ -61,7 +63,7 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         }
                     },
                     ActiveView::Scheduler => rsx! { SchedulerWorkbench { state, ipc: ipc.clone() } },
-                    ActiveView::Grabber => rsx! { GrabberOverview { state } },
+                    ActiveView::Grabber => rsx! { GrabberWorkbench { state, ipc: ipc.clone() } },
                     ActiveView::Settings => rsx! { SettingsOverview { state, ipc: ipc.clone() } },
                 }
                 footer { class: "adm-footer-strip",
@@ -77,42 +79,6 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         }
                         "{format_speed(total_speed)}"
                     }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn GrabberOverview(mut state: Signal<DesktopState>) -> Element {
-    let snap = state.read();
-    let lang = snap.ui.language;
-    let projects_count = snap.grabber_projects.len();
-    let templates_count = snap.grabber_templates.len();
-    drop(snap);
-    let s = tr(lang);
-
-    rsx! {
-        section { class: "adm-overview", "data-testid": "view-grabber",
-            div { class: "adm-overview-header",
-                div {
-                    h2 { class: "adm-overview-title", "{s.views.grabber_title}" }
-                    p { class: "adm-overview-desc", "{s.views.grabber_desc}" }
-                }
-                button {
-                    class: "adm-btn adm-btn-subtle",
-                    onclick: move |_| state.write().ui.active_view = ActiveView::Tasks,
-                    "{s.views.back_to_tasks}"
-                }
-            }
-            div { class: "adm-card-grid",
-                div { class: "adm-card",
-                    div { class: "adm-card-title", span { "{s.views.projects_count_label}" } }
-                    div { class: "num", "{projects_count}" }
-                }
-                div { class: "adm-card",
-                    div { class: "adm-card-title", span { "{s.views.templates_count_label}" } }
-                    div { class: "num", "{templates_count}" }
                 }
             }
         }
