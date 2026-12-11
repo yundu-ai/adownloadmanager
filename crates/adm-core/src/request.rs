@@ -53,6 +53,13 @@ pub struct DownloadRequest {
     /// When `None` or empty, writes directly beside `output_path` (zero-copy default).
     #[serde(default)]
     pub temp_dir: Option<PathBuf>,
+    /// When true, allow resuming even if server `Last-Modified` changed while size & strong ETag match,
+    /// and omit `Last-Modified` fallback in `If-Range`.
+    #[serde(default)]
+    pub ignore_server_mtime_on_resume: bool,
+    /// When true, set finalized local file modification time from server `Last-Modified`.
+    #[serde(default)]
+    pub set_file_mtime_from_server: bool,
 }
 
 fn default_method() -> String {
@@ -95,6 +102,8 @@ impl DownloadRequest {
             conflict_policy: ConflictPolicy::default(),
             allow_probe_filename_override: false,
             temp_dir: None,
+            ignore_server_mtime_on_resume: false,
+            set_file_mtime_from_server: false,
         }
     }
 

@@ -1,15 +1,19 @@
 use bytes::Bytes;
 use reqwest::header::{
     HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, CONTENT_DISPOSITION, CONTENT_LENGTH,
-    CONTENT_RANGE, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
+    CONTENT_RANGE, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE, RETRY_AFTER,
 };
 use reqwest::{Client, Method, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::time::Duration;
 use url::Url;
 
-use crate::auth::{send_with_auth_and_proxy, HttpAuth};
+use crate::auth::HttpAuth;
+use crate::congestion::AdaptiveCongestionController;
+use crate::cookie_jar::TaskCookieJar;
 use crate::error::{AdmError, Result};
+use crate::rate_limiter::DownloadControl;
+pub use crate::redirect::{send_with_redirects_and_cookies, MAX_REDIRECTS};
 
 /// Metadata discovered from probing a remote URL before launching workers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,13 +37,23 @@ pub struct ProbeOutcome {
 impl ProbeInfo {
     /// Validator suitable for HTTP `If-Range` header (prefers strong ETag, falls back to Last-Modified).
     pub fn if_range_validator(&self) -> Option<&str> {
+        self.if_range_validator_with_options(false)
+    }
+
+    /// Validator suitable for HTTP `If-Range` header.
+    /// When `ignore_mtime` is true, omits the `Last-Modified` fallback and only emits a strong `ETag`.
+    pub fn if_range_validator_with_options(&self, ignore_mtime: bool) -> Option<&str> {
         if let Some(etag) = self.etag.as_deref() {
             // RFC 9110 §13.1.5: weak ETags (W/...) cannot be used in If-Range.
             if !etag.trim_start().starts_with("W/") {
                 return Some(etag);
             }
         }
-        self.last_modified.as_deref()
+        if ignore_mtime {
+            None
+        } else {
+            self.last_modified.as_deref()
+        }
     }
 }
 
@@ -80,25 +94,91 @@ pub async fn probe_request_with_proxy_auth(
     proxy_url_no_auth: Option<&str>,
     timeout: Option<Duration>,
 ) -> Result<ProbeOutcome> {
+    probe_request_with_options(
+        client,
+        url,
+        method,
+        body,
+        extra_headers,
+        auth,
+        proxy_auth,
+        proxy_url_no_auth,
+        timeout,
+        None,
+        None,
+        None,
+    )
+    .await
+}
+
+/// Full-featured probe supporting origin/proxy auth, task-isolated redirect cookies, and
+/// adaptive HTTP 429 + `Retry-After` backoff.
+#[allow(clippy::too_many_arguments)]
+pub async fn probe_request_with_options(
+    client: &Client,
+    url: &str,
+    method: &Method,
+    body: Option<&Bytes>,
+    extra_headers: &HeaderMap,
+    auth: Option<&HttpAuth>,
+    proxy_auth: Option<&HttpAuth>,
+    proxy_url_no_auth: Option<&str>,
+    timeout: Option<Duration>,
+    cookie_jar: Option<&TaskCookieJar>,
+    congestion: Option<&AdaptiveCongestionController>,
+    control: Option<&DownloadControl>,
+) -> Result<ProbeOutcome> {
     let parsed = Url::parse(url)?;
     let mut headers = extra_headers.clone();
     headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
     headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
 
-    let mut resp = send_with_auth_and_proxy(
-        client,
-        method,
-        parsed.as_str(),
-        &headers,
-        body,
-        auth,
-        proxy_auth,
-        proxy_url_no_auth,
-        timeout,
-    )
-    .await?;
+    let (mut final_url_parsed, mut resp) = loop {
+        if let Some(ctrl) = control {
+            if ctrl.is_cancelled() {
+                return Err(AdmError::Cancelled);
+            }
+        }
+        let (resolved_url, r) = send_with_redirects_and_cookies(
+            client,
+            method,
+            parsed.as_str(),
+            &headers,
+            body,
+            auth,
+            proxy_auth,
+            proxy_url_no_auth,
+            timeout,
+            cookie_jar,
+        )
+        .await?;
+        if r.status() == StatusCode::TOO_MANY_REQUESTS {
+            if let Some(ctl) = congestion {
+                // During single-connection initial probe, only retry internally when the server
+                // explicitly asks us to back off via `Retry-After`; bare 429 without `Retry-After`
+                // bubbles up so the Download Queue's retry/max_retries policy stays authoritative.
+                let ra = r
+                    .headers()
+                    .get(RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                if let Some(ra_val) = ra {
+                    drop(r);
+                    let delay = ctl.on_rate_limited(Some(&ra_val), resolved_url.as_str())?;
+                    if let Some(ctrl) = control {
+                        ctl.wait_if_backed_off(ctrl).await?;
+                    } else {
+                        tokio::time::sleep(delay).await;
+                    }
+                    continue;
+                }
+            }
+        }
+        break (resolved_url, r);
+    };
     let mut status = resp.status();
-    let mut final_url = resp.url().to_string();
+    let mut final_url = final_url_parsed.to_string();
 
     // Some POST endpoints reject Range headers with 416/501; gracefully retry without Range.
     if *method != Method::GET
@@ -113,7 +193,7 @@ pub async fn probe_request_with_proxy_auth(
             drop(resp);
             let mut plain_headers = extra_headers.clone();
             plain_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-            resp = send_with_auth_and_proxy(
+            let (resolved_url, r) = send_with_redirects_and_cookies(
                 client,
                 method,
                 parsed.as_str(),
@@ -123,10 +203,13 @@ pub async fn probe_request_with_proxy_auth(
                 proxy_auth,
                 proxy_url_no_auth,
                 timeout,
+                cookie_jar,
             )
             .await?;
+            resp = r;
+            final_url_parsed = resolved_url;
             status = resp.status();
-            final_url = resp.url().to_string();
+            final_url = final_url_parsed.to_string();
         }
     }
 
@@ -141,7 +224,7 @@ pub async fn probe_request_with_proxy_auth(
             if total == Some(0) {
                 return Ok(ProbeOutcome {
                     info: ProbeInfo {
-                        suggested_filename: infer_filename(resp.headers(), resp.url()),
+                        suggested_filename: infer_filename(resp.headers(), &final_url_parsed),
                         final_url,
                         total_size: Some(0),
                         supports_range: false,
@@ -174,7 +257,7 @@ pub async fn probe_request_with_proxy_auth(
     };
 
     let info = ProbeInfo {
-        suggested_filename: infer_filename(resp_headers, resp.url()),
+        suggested_filename: infer_filename(resp_headers, &final_url_parsed),
         final_url,
         total_size,
         supports_range,

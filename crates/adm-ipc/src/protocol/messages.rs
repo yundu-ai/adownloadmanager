@@ -5,7 +5,7 @@ use super::dto::{
     BatchDownloadItem, CategoryRule, DownloadOfferDto, DuplicateUrlAction, HealthDiagnosticsDto,
     MediaProbeResultDto, MediaSelectionDto, OfferAction, QueueCompletionAction, QueueDto,
     QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
-    TaskCompletionAction, TaskStatusDto,
+    TaskCompletionAction, TaskStatusDto, ZipEntryInfoDto,
 };
 use super::grabber::{GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto};
 use crate::settings::{AppSettings, ConflictPolicy};
@@ -75,6 +75,17 @@ pub enum MessageBody {
         #[serde(default)] post_body_b64: Option<String>,
         #[serde(default)] expected_checksum: Option<String>,
         #[serde(default)] proxy_override: Option<String>,
+    },
+    /// Preview directory entries of a remote ZIP archive via tail HTTP Range without downloading payloads.
+    PreviewRemoteZip {
+        url: String,
+        #[serde(default)] headers: HashMap<String, String>,
+        #[serde(default)] proxy_override: Option<String>,
+    },
+    RemoteZipPreviewResult {
+        url: String,
+        total_bytes: u64,
+        entries: Vec<ZipEntryInfoDto>,
     },
     /// Batch-submit multiple captured links (e.g., from extension bulk link picker) into a target Queue.
     BatchDownloadFiles {

@@ -2,6 +2,7 @@
 
 pub mod ftp;
 pub mod proxy;
+pub mod zip;
 
 use adm_core::auth::crypto::sha256_hex;
 use reqwest::Certificate;

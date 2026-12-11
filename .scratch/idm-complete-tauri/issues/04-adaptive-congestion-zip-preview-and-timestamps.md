@@ -4,10 +4,10 @@
 
 **Blocked by:** 01: 后端隐患清零、便携模式数据目录与 Schema/IPC 契约底座
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 下载引擎识别 HTTP `429 Too Many Requests` 并解析 `Retry-After`（秒数或 HTTP 日期），自动退避并收缩活跃连接数，连续稳定传输后逐步恢复至目标并发上限
-- [ ] 单个 **Download Task** 在 HTTP 重定向链中自动捕获服务端 `Set-Cookie` 并在后续跳转与分片请求中保持该任务专属会话（不跨任务泄露）
-- [ ] 新增“续传时忽略服务器文件修改时间变更”与“按服务器 `Last-Modified` 时间戳设置本地文件修改时间”两项可配置开关并真实生效
-- [ ] 提供远端 ZIP 目录预览接口（仅通过尾部 Range 请求解析 End of Central Directory 与 Central Directory，返回文件列表、压缩前后大小而不下载正文）并暴露给 `adm-ipc`
-- [ ] 通过本地模拟 HTTP 服务器集成测试完整验证 429 退避、重定向 Cookie、时间戳开关与远端 ZIP 目录预览
+- [x] 下载引擎识别 HTTP `429 Too Many Requests` 并解析 `Retry-After`（秒数或 HTTP 日期），自动退避并收缩活跃连接数，连续稳定传输后逐步恢复至目标并发上限
+- [x] 单个 **Download Task** 在 HTTP 重定向链中自动捕获服务端 `Set-Cookie` 并在后续跳转与分片请求中保持该任务专属会话（不跨任务泄露）
+- [x] 新增“续传时忽略服务器文件修改时间变更”与“按服务器 `Last-Modified` 时间戳设置本地文件修改时间”两项可配置开关并真实生效
+- [x] 提供远端 ZIP 目录预览接口（仅通过尾部 Range 请求解析 End of Central Directory 与 Central Directory，返回文件列表、压缩前后大小而不下载正文）并暴露给 `adm-ipc`
+- [x] 通过本地模拟 HTTP 服务器集成测试完整验证 429 退避、重定向 Cookie、时间戳开关与远端 ZIP 目录预览

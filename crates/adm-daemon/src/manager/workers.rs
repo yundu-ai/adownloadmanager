@@ -150,6 +150,8 @@ impl DownloadManager {
             let cfg = mgr.settings().await;
             req.temp_dir = super::temp_paths::configured_temp_dir(&cfg.temp_download_dir);
             req.ftp_mode = adm_core::FtpDataMode::from_setting_str(&cfg.ftp_data_mode);
+            req.ignore_server_mtime_on_resume = cfg.ignore_server_mtime_on_resume;
+            req.set_file_mtime_from_server = cfg.set_file_mtime_from_server;
             if req.auth.is_none() && !skip_site_login {
                 req.auth = mgr.resolve_site_auth(&req.url).await;
             }

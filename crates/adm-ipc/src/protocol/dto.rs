@@ -183,6 +183,16 @@ pub struct SegmentDto {
     pub speed_bps: u64,
 }
 
+/// Entry metadata returned by remote ZIP directory preview (tail HTTP Range inspection).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZipEntryInfoDto {
+    pub path: String,
+    pub compressed_size: u64,
+    pub uncompressed_size: u64,
+    pub is_dir: bool,
+    pub crc32: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueueDto {
     #[serde(default = "default_queue_id")]

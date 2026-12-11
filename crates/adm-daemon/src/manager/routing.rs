@@ -8,9 +8,11 @@ use adm_core::{
     apply_proxy_with_bypass, resolve_max_connections, select_best_host_and_path_match,
     HostConnectionRule, HttpAuth, ProtocolProxies, ProxyConfig,
 };
+use adm_ipc::{MessageBody, ZipEntryInfoDto};
 use adm_media::MediaDownloader;
 use adm_store::AppSettings;
 use reqwest::Client;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -158,5 +160,62 @@ impl DownloadManager {
             }
         }
         self.current_media().await
+    }
+
+    /// Preview entries inside a remote ZIP archive via tail HTTP Range, applying stored
+    /// `SiteLogin` credentials and the engine's proxy/PAC/override routing.
+    pub(crate) async fn handle_preview_remote_zip(
+        &self,
+        url: String,
+        headers: HashMap<String, String>,
+        proxy_override: Option<String>,
+    ) -> MessageBody {
+        let skip_site_login = headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("x-adm-skip-site-login"));
+        let clean_headers: HashMap<String, String> = headers
+            .into_iter()
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("x-adm-skip-site-login"))
+            .collect();
+        let auth = if skip_site_login {
+            None
+        } else {
+            self.resolve_site_auth(&url).await
+        };
+        let proxy_ov = proxy_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let engine = self.current_engine().await;
+        match engine
+            .preview_remote_zip(
+                &url,
+                &clean_headers,
+                auth.as_ref(),
+                proxy_ov,
+                Duration::from_secs(20),
+            )
+            .await
+        {
+            Ok(preview) => MessageBody::RemoteZipPreviewResult {
+                url: preview.final_url,
+                total_bytes: preview.total_archive_bytes,
+                entries: preview
+                    .entries
+                    .into_iter()
+                    .map(|e| ZipEntryInfoDto {
+                        path: e.path,
+                        compressed_size: e.compressed_size,
+                        uncompressed_size: e.uncompressed_size,
+                        is_dir: e.is_dir,
+                        crc32: e.crc32,
+                    })
+                    .collect(),
+            },
+            Err(e) => MessageBody::Error {
+                code: "zip_preview_failed".into(),
+                message: e.to_string(),
+            },
+        }
     }
 }

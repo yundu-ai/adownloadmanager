@@ -2,15 +2,18 @@
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING};
-use reqwest::{Method, Response};
+use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING, RETRY_AFTER};
+use reqwest::{Method, Response, StatusCode};
+use std::sync::Arc;
 use tokio::sync::broadcast;
 use tokio::time::{Duration, Instant};
 
-use crate::auth::send_with_auth_and_proxy;
 use crate::conflict::{finalize_part_file, part_path_in_temp};
+use crate::congestion::AdaptiveCongestionController;
+use crate::cookie_jar::TaskCookieJar;
 use crate::error::{AdmError, Result};
-use crate::probe::ProbeInfo;
+use crate::http_date::apply_file_mtime_from_http_date;
+use crate::probe::{send_with_redirects_and_cookies, ProbeInfo};
 use crate::proxy::session::HttpTransport;
 use crate::rate_limiter::DownloadControl;
 use crate::request::{DownloadRequest, DownloadSummary, ProgressEvent};
@@ -30,31 +33,47 @@ pub(crate) async fn download_single_stream(
     control: DownloadControl,
     progress_tx: Option<broadcast::Sender<ProgressEvent>>,
     started: Instant,
+    cookie_jar: Arc<TaskCookieJar>,
+    congestion: Arc<AdaptiveCongestionController>,
 ) -> Result<DownloadSummary> {
     let resp = if let Some(r) = existing_resp {
         r
     } else {
         let mut headers = extra_headers;
         headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-        let r = send_with_auth_and_proxy(
-            &transport.client,
-            &method,
-            &probe.final_url,
-            &headers,
-            body.as_ref(),
-            req.auth.as_ref(),
-            transport.proxy_auth.as_ref(),
-            transport.proxy_url_no_auth.as_deref(),
-            Some(stall_timeout),
-        )
-        .await?;
-        if !r.status().is_success() {
-            return Err(AdmError::HttpStatus {
-                status: r.status().as_u16(),
-                url: probe.final_url,
-            });
+        loop {
+            congestion.wait_if_backed_off(&control).await?;
+            let (resolved_url, r) = send_with_redirects_and_cookies(
+                &transport.client,
+                &method,
+                &probe.final_url,
+                &headers,
+                body.as_ref(),
+                req.auth.as_ref(),
+                transport.proxy_auth.as_ref(),
+                transport.proxy_url_no_auth.as_deref(),
+                Some(stall_timeout),
+                Some(&cookie_jar),
+            )
+            .await?;
+            if r.status() == StatusCode::TOO_MANY_REQUESTS {
+                let ra = r
+                    .headers()
+                    .get(RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string());
+                drop(r);
+                congestion.on_rate_limited(ra.as_deref(), resolved_url.as_str())?;
+                continue;
+            }
+            if !r.status().is_success() {
+                return Err(AdmError::HttpStatus {
+                    status: r.status().as_u16(),
+                    url: resolved_url.to_string(),
+                });
+            }
+            break r;
         }
-        r
     };
 
     let part_path = part_path_in_temp(&req.output_path, req.effective_temp_dir());
@@ -129,6 +148,9 @@ pub(crate) async fn download_single_stream(
     drop(file);
     remove_checkpoint_for_part(&part_path);
     let finalized = finalize_part_file(&part_path, &req.output_path, req.conflict_policy)?;
+    if !finalized.skipped && req.set_file_mtime_from_server {
+        apply_file_mtime_from_http_date(&finalized.final_path, probe.last_modified.as_deref());
+    }
 
     Ok(DownloadSummary {
         final_url: probe.final_url,

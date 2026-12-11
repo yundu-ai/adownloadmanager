@@ -10,11 +10,14 @@ use tracing::warn;
 use url::Url;
 
 use crate::auth::HttpAuth;
+use crate::congestion::AdaptiveCongestionController;
+use crate::cookie_jar::TaskCookieJar;
 use crate::error::{AdmError, Result};
 use crate::pac::PacDirective;
-use crate::probe::{probe_request_with_proxy_auth, ProbeOutcome};
-use crate::proxy::tunnel::{split_proxy_url_auth, ConnectAuthBridge};
+use crate::probe::{probe_request_with_options, ProbeOutcome};
 use crate::proxy::redact_proxy_url;
+use crate::proxy::tunnel::{split_proxy_url_auth, ConnectAuthBridge};
+use crate::rate_limiter::DownloadControl;
 
 /// Active HTTP/HTTPS transport pinned to a single working proxy candidate for a download task.
 pub(crate) struct HttpTransport {
@@ -47,6 +50,13 @@ impl ClientTemplate {
         }
         b
     }
+
+    /// Builder with automatic redirects disabled so `probe` / workers manually follow each hop
+    /// and capture per-task `Set-Cookie` headers without mutating shared clients.
+    pub fn no_redirect_builder(&self) -> ClientBuilder {
+        self.base_builder()
+            .redirect(reqwest::redirect::Policy::none())
+    }
 }
 
 /// Probe `url` by trying `candidates` in priority order, failing over to the next PAC/proxy
@@ -63,6 +73,9 @@ pub(crate) async fn probe_with_failover(
     extra_headers: &HeaderMap,
     origin_auth: Option<&HttpAuth>,
     stall_timeout: Duration,
+    cookie_jar: Option<&TaskCookieJar>,
+    congestion: Option<&AdaptiveCongestionController>,
+    control: Option<&DownloadControl>,
 ) -> Result<(HttpTransport, ProbeOutcome)> {
     let target_is_https = Url::parse(url)
         .map(|u| u.scheme().eq_ignore_ascii_case("https"))
@@ -98,7 +111,7 @@ pub(crate) async fn probe_with_failover(
             }
         };
 
-        match probe_request_with_proxy_auth(
+        match probe_request_with_options(
             &transport.client,
             url,
             method,
@@ -108,6 +121,9 @@ pub(crate) async fn probe_with_failover(
             transport.proxy_auth.as_ref(),
             transport.proxy_url_no_auth.as_deref(),
             Some(stall_timeout),
+            cookie_jar,
+            congestion,
+            control,
         )
         .await
         {
@@ -149,7 +165,7 @@ async fn build_transport_for_directive(
                     _bridge: None,
                 })
             } else {
-                let client = template.base_builder().no_proxy().build()?;
+                let client = template.no_redirect_builder().no_proxy().build()?;
                 Ok(HttpTransport {
                     client,
                     proxy_auth: None,
@@ -162,7 +178,7 @@ async fn build_transport_for_directive(
             let target = split_proxy_url_auth(proxy_url)?;
             if target.is_socks5() {
                 let p = Proxy::all(proxy_url)?;
-                let client = template.base_builder().no_proxy().proxy(p).build()?;
+                let client = template.no_redirect_builder().no_proxy().proxy(p).build()?;
                 return Ok(HttpTransport {
                     client,
                     proxy_auth: None,
@@ -176,7 +192,7 @@ async fn build_transport_for_directive(
                 // proxy challenges are negotiated cleanly on each tunnel.
                 let bridge = ConnectAuthBridge::start(target, io_timeout).await?;
                 let p = Proxy::all(bridge.proxy_url())?;
-                let client = template.base_builder().no_proxy().proxy(p).build()?;
+                let client = template.no_redirect_builder().no_proxy().proxy(p).build()?;
                 return Ok(HttpTransport {
                     client,
                     proxy_auth: None,
@@ -189,7 +205,7 @@ async fn build_transport_for_directive(
             // does not force Basic auth, allowing `send_with_auth_and_proxy` to negotiate
             // 407 Digest, NTLMv2, or Basic transparently.
             let p = Proxy::all(&target.url_without_auth)?;
-            let client = template.base_builder().no_proxy().proxy(p).build()?;
+            let client = template.no_redirect_builder().no_proxy().proxy(p).build()?;
             Ok(HttpTransport {
                 client,
                 proxy_auth: target.auth,

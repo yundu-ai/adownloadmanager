@@ -88,6 +88,14 @@ impl DownloadManager {
 
     pub(crate) async fn handle_admin_message(&self, body: MessageBody) -> MessageBody {
         match body {
+            MessageBody::PreviewRemoteZip {
+                url,
+                headers,
+                proxy_override,
+            } => {
+                self.handle_preview_remote_zip(url, headers, proxy_override)
+                    .await
+            }
             MessageBody::ClearCompletedTasks { delete_files } => {
                 let removed = self.clear_completed_tasks(delete_files).await;
                 MessageBody::Ack {

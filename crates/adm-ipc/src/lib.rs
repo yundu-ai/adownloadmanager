@@ -24,7 +24,8 @@ pub use protocol::{
     GrabberResourceDto, GrabberTemplateDto, HealthDiagnosticsDto, MediaProbeResultDto,
     MediaSelectionDto, MediaVariantDto, MessageBody, NativeHostStatusDto, OfferAction,
     QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType, RemuxBackendPreference,
-    SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+    SegmentDto, SiteRule, TaskCompletionAction, TaskStatusDto, ZipEntryInfoDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
     DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS,
     DEFAULT_WS_PORT, MAIN_QUEUE_ID, NATIVE_HOST_NAME, PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
 };

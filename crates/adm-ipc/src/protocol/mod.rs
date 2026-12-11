@@ -11,7 +11,7 @@ pub use dto::{
     DownloadOfferDto, DuplicateUrlAction, HealthDiagnosticsDto, MediaProbeResultDto,
     MediaSelectionDto, MediaVariantDto, NativeHostStatusDto, OfferAction, QueueCompletionAction,
     QueueDto, QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
-    TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
+    TaskCompletionAction, TaskStatusDto, ZipEntryInfoDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
 };
 pub use grabber::{

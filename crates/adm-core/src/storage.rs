@@ -151,13 +151,47 @@ pub fn remove_checkpoint(output_path: &Path) {
     remove_checkpoint_for_part(&crate::conflict::part_path_for(output_path));
 }
 
+/// Validate whether a persisted checkpoint matches the freshly probed remote metadata.
+/// When `ignore_mtime` is true, `last_modified` mismatches are ignored while `total_size`
+/// and any strong `etag` are still strictly enforced.
+pub fn checkpoint_matches_probe(
+    cp: &DownloadCheckpoint,
+    total_size: u64,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+    ignore_mtime: bool,
+) -> bool {
+    if cp.total_size != total_size {
+        return false;
+    }
+    let etag_ok = match cp.etag.as_deref() {
+        None => true,
+        Some(saved) => {
+            if ignore_mtime && saved.trim_start().starts_with("W/") {
+                true
+            } else {
+                Some(saved) == etag
+            }
+        }
+    };
+    if !etag_ok {
+        return false;
+    }
+    if ignore_mtime {
+        true
+    } else {
+        cp.last_modified.is_none() || cp.last_modified.as_deref() == last_modified
+    }
+}
+
 /// Returns true when `part_path` exists alongside a persisted checkpoint matching `total_size`
-/// and optional HTTP validators.
-pub fn has_valid_resume_checkpoint_for_part(
+/// and optional HTTP validators, optionally ignoring `Last-Modified` mismatches.
+pub fn has_valid_resume_checkpoint_with_options(
     part_path: &Path,
     total_size: u64,
     etag: Option<&str>,
     last_modified: Option<&str>,
+    ignore_mtime: bool,
 ) -> bool {
     if total_size == 0 || !part_path.exists() {
         return false;
@@ -166,10 +200,19 @@ pub fn has_valid_resume_checkpoint_for_part(
         .ok()
         .flatten()
         .is_some_and(|cp| {
-            cp.total_size == total_size
-                && (cp.etag.is_none() || cp.etag.as_deref() == etag)
-                && (cp.last_modified.is_none() || cp.last_modified.as_deref() == last_modified)
+            checkpoint_matches_probe(&cp, total_size, etag, last_modified, ignore_mtime)
         })
+}
+
+/// Returns true when `part_path` exists alongside a persisted checkpoint matching `total_size`
+/// and optional HTTP validators.
+pub fn has_valid_resume_checkpoint_for_part(
+    part_path: &Path,
+    total_size: u64,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> bool {
+    has_valid_resume_checkpoint_with_options(part_path, total_size, etag, last_modified, false)
 }
 
 /// Returns true when `output_path` has both an existing `.admpart` file and a persisted checkpoint

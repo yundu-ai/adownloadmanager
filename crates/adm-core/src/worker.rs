@@ -1,6 +1,8 @@
 use bytes::Bytes;
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, IF_RANGE, RANGE};
+use reqwest::header::{
+    HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, IF_RANGE, RANGE, RETRY_AFTER,
+};
 use reqwest::{Client, Method, StatusCode};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -10,10 +12,12 @@ use tokio::sync::{broadcast, Notify};
 use tokio::time::{Duration, Instant};
 use tracing::{debug, warn};
 
-use crate::auth::{send_with_auth_and_proxy, HttpAuth};
+use crate::auth::HttpAuth;
+use crate::congestion::AdaptiveCongestionController;
+use crate::cookie_jar::TaskCookieJar;
 use crate::engine::{DownloadControl, ProgressEvent};
 use crate::error::{AdmError, Result};
-use crate::probe::ProbeInfo;
+use crate::probe::{send_with_redirects_and_cookies, ProbeInfo};
 use crate::scheduler::DynamicSegmentScheduler;
 use crate::storage::{save_checkpoint_atomic_for_part, DownloadCheckpoint, RandomAccessFile};
 
@@ -30,6 +34,22 @@ pub(crate) struct WorkerConfig {
     pub if_range: Option<String>,
     pub max_retries: u32,
     pub stall_timeout: Duration,
+    pub cookie_jar: Arc<TaskCookieJar>,
+    pub congestion: Arc<AdaptiveCongestionController>,
+}
+
+enum SegmentError {
+    RateLimited {
+        retry_after: Option<String>,
+        url: String,
+    },
+    Core(AdmError),
+}
+
+impl From<AdmError> for SegmentError {
+    fn from(err: AdmError) -> Self {
+        Self::Core(err)
+    }
 }
 
 pub(crate) async fn worker_loop(
@@ -47,16 +67,31 @@ pub(crate) async fn worker_loop(
             return Err(AdmError::Cancelled);
         }
 
+        // Acquire an AIMD concurrency slot BEFORE claiming/stealing work so parked surplus
+        // workers do not split active segments or hammer a rate-limited server.
+        let Some(permit) = cfg
+            .congestion
+            .acquire_permit(&control, || scheduler.has_unfinished_work(), &work_notify)
+            .await?
+        else {
+            work_notify.notify_waiters();
+            cfg.congestion.wake_all();
+            return Ok(());
+        };
+
         let Some(lease) = scheduler.claim_or_steal() else {
+            drop(permit);
             if !scheduler.has_unfinished_work() {
                 work_notify.notify_waiters();
+                cfg.congestion.wake_all();
                 return Ok(());
             }
             tokio::select! {
                 _ = work_notify.notified() => continue,
                 _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-                _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                _ = tokio::time::sleep(Duration::from_millis(80)) => {
                     if !scheduler.has_unfinished_work() {
+                        cfg.congestion.wake_all();
                         return Ok(());
                     }
                     continue;
@@ -85,23 +120,46 @@ pub(crate) async fn worker_loop(
         .await
         {
             Ok(()) => {
+                drop(permit);
                 consecutive_failures = 0;
                 work_notify.notify_waiters();
+                if !scheduler.has_unfinished_work() {
+                    cfg.congestion.wake_all();
+                }
             }
-            Err(AdmError::Cancelled) => {
+            Err(SegmentError::RateLimited { retry_after, url }) => {
                 scheduler.release_on_error(lease.segment_id);
+                drop(permit);
+                work_notify.notify_waiters();
+
+                if !scheduler.has_unfinished_work() {
+                    cfg.congestion.wake_all();
+                    return Ok(());
+                }
+
+                // 429 with Retry-After uses a dedicated congestion budget rather than burning
+                // the short 5-retry transient failure counter.
+                cfg.congestion
+                    .on_rate_limited(retry_after.as_deref(), &url)?;
+            }
+            Err(SegmentError::Core(AdmError::Cancelled)) => {
+                scheduler.release_on_error(lease.segment_id);
+                drop(permit);
                 return Err(AdmError::Cancelled);
             }
-            Err(e @ AdmError::ResourceModified { .. }) => {
+            Err(SegmentError::Core(e @ AdmError::ResourceModified { .. })) => {
                 scheduler.release_on_error(lease.segment_id);
+                drop(permit);
                 return Err(e);
             }
-            Err(err) => {
+            Err(SegmentError::Core(err)) => {
                 scheduler.release_on_error(lease.segment_id);
+                drop(permit);
                 work_notify.notify_waiters();
 
                 // If another healthy worker already finished the rest of the file, exit cleanly.
                 if !scheduler.has_unfinished_work() {
+                    cfg.congestion.wake_all();
                     return Ok(());
                 }
 
@@ -115,6 +173,7 @@ pub(crate) async fn worker_loop(
                 );
                 if consecutive_failures > cfg.max_retries {
                     if !scheduler.has_unfinished_work() {
+                        cfg.congestion.wake_all();
                         return Ok(());
                     }
                     return Err(AdmError::RetriesExhausted {
@@ -131,6 +190,7 @@ pub(crate) async fn worker_loop(
                         _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
                         _ = work_notify.notified() => {
                             if !scheduler.has_unfinished_work() {
+                                cfg.congestion.wake_all();
                                 return Ok(());
                             }
                         }
@@ -150,7 +210,7 @@ async fn fetch_segment(
     scheduler: &DynamicSegmentScheduler,
     file: &RandomAccessFile,
     control: &DownloadControl,
-) -> Result<()> {
+) -> std::result::Result<(), SegmentError> {
     let mut headers = cfg.base_headers.clone();
     headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
     let range_val = format!("bytes={}-{}", start_offset, initial_end - 1);
@@ -164,9 +224,9 @@ async fn fetch_segment(
         }
     }
 
-    let resp = tokio::select! {
-        _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
-        r = send_with_auth_and_proxy(
+    let (final_url, resp) = tokio::select! {
+        _ = control.cancelled_notified() => return Err(AdmError::Cancelled.into()),
+        r = send_with_redirects_and_cookies(
             &cfg.client,
             &cfg.method,
             &cfg.url,
@@ -176,31 +236,45 @@ async fn fetch_segment(
             cfg.proxy_auth.as_ref(),
             cfg.proxy_url_no_auth.as_deref(),
             Some(cfg.stall_timeout),
+            Some(&cfg.cookie_jar),
         ) => {
             match r {
-                Ok(resp) => resp,
+                Ok(pair) => pair,
                 Err(AdmError::Stalled { timeout_ms, .. }) => {
-                    return Err(AdmError::Stalled { segment_id, timeout_ms });
+                    return Err(AdmError::Stalled { segment_id, timeout_ms }.into());
                 }
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             }
         }
     };
 
     let status = resp.status();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let retry_after = resp
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        return Err(SegmentError::RateLimited {
+            retry_after,
+            url: final_url.to_string(),
+        });
+    }
     if status == StatusCode::OK {
         if let Some(expected) = cfg.if_range.as_deref() {
             return Err(AdmError::ResourceModified {
                 expected: expected.to_string(),
                 actual: "200 OK (If-Range mismatch)".to_string(),
-            });
+            }
+            .into());
         }
     }
     if status != StatusCode::PARTIAL_CONTENT {
         return Err(AdmError::HttpStatus {
             status: status.as_u16(),
-            url: cfg.url.clone(),
-        });
+            url: final_url.to_string(),
+        }
+        .into());
     }
 
     let mut stream = resp.bytes_stream();
@@ -208,10 +282,10 @@ async fn fetch_segment(
 
     loop {
         if control.is_cancelled() {
-            return Err(AdmError::Cancelled);
+            return Err(AdmError::Cancelled.into());
         }
         let next_item = tokio::select! {
-            _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+            _ = control.cancelled_notified() => return Err(AdmError::Cancelled.into()),
             res = tokio::time::timeout_at(stall_deadline, stream.next()) => {
                 match res {
                     Ok(item) => item,
@@ -219,7 +293,8 @@ async fn fetch_segment(
                         return Err(AdmError::Stalled {
                             segment_id,
                             timeout_ms: cfg.stall_timeout.as_millis() as u64,
-                        });
+                        }
+                        .into());
                     }
                 }
             }
@@ -227,13 +302,13 @@ async fn fetch_segment(
         let Some(item) = next_item else {
             break;
         };
-        let chunk = item?;
+        let chunk = item.map_err(AdmError::from)?;
         if chunk.is_empty() {
             continue;
         }
 
         tokio::select! {
-            _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+            _ = control.cancelled_notified() => return Err(AdmError::Cancelled.into()),
             _ = control.acquire_rate(chunk.len()) => {}
         }
         stall_deadline = Instant::now() + cfg.stall_timeout;
@@ -243,15 +318,15 @@ async fn fetch_segment(
         };
         if outcome.accepted_bytes > 0 {
             file.write_all_at(outcome.write_offset, &chunk[..outcome.accepted_bytes])?;
+            cfg.congestion
+                .record_healthy_bytes(outcome.accepted_bytes as u64);
         }
         if outcome.segment_finished {
             return Ok(());
         }
     }
 
-    Err(AdmError::Protocol(format!(
-        "premature EOF on segment {segment_id}"
-    )))
+    Err(AdmError::Protocol(format!("premature EOF on segment {segment_id}")).into())
 }
 
 pub(crate) fn build_header_map(map: &HashMap<String, String>) -> Result<HeaderMap> {
