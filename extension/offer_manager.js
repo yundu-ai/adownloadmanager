@@ -201,6 +201,70 @@ function broadcastConfigToAllTabs(payload) {
   } catch {}
 }
 
+async function submitBulkLinksRequest(msg, requestFn) {
+  const enriched = await Promise.all(
+    (msg.links || []).map(async (link) => ({
+      ...link,
+      cookies: link?.url ? await collectBrowserCookies(link.url) : null,
+    }))
+  );
+  const batchMsg = AdmBulk.buildBatchSubmitMessage(enriched, {
+    queueId: msg.queueId,
+    referer: msg.pageUrl,
+    cookies: null,
+    userAgent: navigator.userAgent,
+  });
+  const res = await requestFn(batchMsg, 8000);
+  return { ok: res.type === "batch_download_result", acceptedCount: res.accepted_count || 0 };
+}
+
+async function probeMediaRequest(msg, requestFn) {
+  const headers = await buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl);
+  const reply = await requestFn(
+    { type: "probe_media", manifest_url: msg.mediaUrl, headers, page_title: msg.pageTitle || null },
+    8000
+  );
+  return reply.type === "media_probe_result"
+    ? { ok: true, result: reply.result }
+    : { ok: false, error: reply.message || "probe failed" };
+}
+
+async function downloadMediaRequest(msg, requestFn) {
+  const [headers, proxyOverride] = await Promise.all([
+    buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
+    AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
+  ]);
+  const payload = AdmMediaFilter.buildDownloadActionPayload(
+    { mediaUrl: msg.mediaUrl, mediaKind: msg.mediaKind, pageTitle: msg.pageTitle },
+    {
+      headers,
+      selection: msg.selection || null,
+      proxyOverride,
+      filename: msg.filename || msg.pageTitle || "",
+    }
+  );
+  const res = await requestFn(payload);
+  return { ok: true, res };
+}
+
+function mergeTabMediaEntry(tabMediaMap, tabId, entry) {
+  if (!tabMediaMap.has(tabId)) tabMediaMap.set(tabId, new Map());
+  const map = tabMediaMap.get(tabId);
+  const existing = map.get(entry.mediaUrl);
+  if (existing) {
+    let changed = false;
+    if (!existing.pageTitle && entry.pageTitle) existing.pageTitle = entry.pageTitle;
+    if (!existing.pageUrl && entry.pageUrl) existing.pageUrl = entry.pageUrl;
+    if (!existing.label && entry.label) { existing.label = entry.label; changed = true; }
+    if (!existing.isLive && entry.isLive) { existing.isLive = true; changed = true; }
+    if (!existing.isDrmHint && entry.isDrmHint) { existing.isDrmHint = true; changed = true; }
+    if (existing.sizeBytes == null && entry.sizeBytes != null) { existing.sizeBytes = entry.sizeBytes; changed = true; }
+    return { isNew: false, changed, entry: existing };
+  }
+  map.set(entry.mediaUrl, entry);
+  return { isNew: true, changed: true, entry };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     CAPTURE_ENABLED_STORAGE_KEY,
@@ -220,5 +284,9 @@ if (typeof module !== "undefined" && module.exports) {
     openBulkPickerForTab,
     enrichMediaEntryWithTab,
     broadcastConfigToAllTabs,
+    submitBulkLinksRequest,
+    probeMediaRequest,
+    downloadMediaRequest,
+    mergeTabMediaEntry,
   };
 }

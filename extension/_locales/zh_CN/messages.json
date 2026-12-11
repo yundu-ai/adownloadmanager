@@ -8,6 +8,9 @@
   "btn_capture_on": {
     "message": "已开启"
   },
+  "btn_download_file": {
+    "message": "直接下载文件"
+  },
   "btn_download_remux": {
     "message": "下载并无损混流"
   },
@@ -19,6 +22,9 @@
   },
   "btn_reconnect": {
     "message": "重新连接"
+  },
+  "btn_record_live": {
+    "message": "录制直播"
   },
   "btn_select_quality": {
     "message": "选择画质"
@@ -39,7 +45,7 @@
     "message": "使用 ADM 下载"
   },
   "empty_media": {
-    "message": "当前标签页暂未嗅探到 HLS/DASH/MP4 视频流。"
+    "message": "当前标签页暂未嗅探到流媒体、音频或外挂字幕。"
   },
   "empty_tasks": {
     "message": "暂无下载任务。"
@@ -71,17 +77,56 @@
   "opt_subtitle_none": {
     "message": "无字幕"
   },
+  "panel_audio_label": {
+    "message": "音轨"
+  },
+  "panel_download_media": {
+    "message": "下载媒体"
+  },
+  "panel_drm_protected": {
+    "message": "受 DRM 保护"
+  },
+  "panel_hide_once": {
+    "message": "本次隐藏"
+  },
+  "panel_hide_site": {
+    "message": "此站点不再显示"
+  },
+  "panel_live_badge": {
+    "message": "直播"
+  },
+  "panel_live_started": {
+    "message": "已在 ADM 中开始直播录制"
+  },
+  "panel_probing": {
+    "message": "正在探测流媒体清晰度..."
+  },
+  "panel_record_live": {
+    "message": "录制直播"
+  },
+  "panel_streams_header": {
+    "message": "已检测到多个流与媒体文件"
+  },
+  "panel_subtitle_label": {
+    "message": "字幕"
+  },
+  "panel_subtitle_none": {
+    "message": "字幕：无"
+  },
   "popup_title": {
     "message": "ADM 下载器"
   },
   "sec_media": {
-    "message": "嗅探到的流媒体 (HLS / DASH / MP4)"
+    "message": "嗅探到的媒体（流媒体 / 音频 / 字幕）"
   },
   "sec_tasks": {
     "message": "下载任务"
   },
   "status_disconnected": {
     "message": "未连接"
+  },
+  "status_live_started": {
+    "message": "已在 ADM 中开始直播录制"
   },
   "status_native": {
     "message": "Native 通道已连接"

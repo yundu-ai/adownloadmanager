@@ -4,6 +4,7 @@ if (typeof importScripts === "function") {
     "post_cache.js",
     "offer_manager.js",
     "rules_engine.js",
+    "media_filter.js",
     "bulk_capture.js",
     "proxy_helper.js",
     "ipc_transport.js"
@@ -23,7 +24,7 @@ class AdmBridge {
     this.mediaAutoBestQuality = false;
     this.forceCaptureHotkey = "Alt+Shift";
     this.bypassCaptureHotkey = "Alt";
-    this.mediaPanel = null;
+    this.mediaPanel = AdmMediaFilter.normalizeMediaPanelSettings(null);
     this.captureEnabled = true;
     this.altSuppressed = false;
     this.forceCaptureHeld = false;
@@ -139,12 +140,20 @@ class AdmBridge {
       this.recordMedia(sender.tab?.id ?? -1, {
         mediaUrl: msg.mediaUrl,
         mediaKind: msg.mediaKind,
+        mime: msg.mime || null,
         pageUrl: msg.pageUrl,
         pageTitle: msg.pageTitle,
+        label: msg.label || null,
         preview: msg.preview,
         isDrmHint: !!msg.isDrmHint,
+        isLive: !!msg.isLive,
+        sizeBytes: typeof msg.sizeBytes === "number" ? msg.sizeBytes : null,
       });
       return false;
+    }
+    if (msg.kind === "exclude_media_panel_domain") {
+      this.handleExcludeMediaPanelDomain(msg.domain, sendResponse);
+      return true;
     }
     if (msg.kind === "get_site_rules") {
       sendResponse({
@@ -212,20 +221,7 @@ class AdmBridge {
 
   async handleSubmitBulkLinks(msg, sendResponse) {
     try {
-      const enriched = await Promise.all(
-        (msg.links || []).map(async (link) => ({
-          ...link,
-          cookies: link?.url ? await collectBrowserCookies(link.url) : null,
-        }))
-      );
-      const batchMsg = AdmBulk.buildBatchSubmitMessage(enriched, {
-        queueId: msg.queueId,
-        referer: msg.pageUrl,
-        cookies: null,
-        userAgent: navigator.userAgent,
-      });
-      const res = await this.request(batchMsg, 8000);
-      sendResponse({ ok: res.type === "batch_download_result", acceptedCount: res.accepted_count || 0 });
+      sendResponse(await submitBulkLinksRequest(msg, (b, t) => this.request(b, t)));
     } catch (err) {
       sendResponse({ ok: false, error: String(err) });
     }
@@ -233,16 +229,25 @@ class AdmBridge {
 
   async handleProbeMedia(msg, sendResponse) {
     try {
-      const headers = await buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl);
-      const reply = await this.request(
-        { type: "probe_media", manifest_url: msg.mediaUrl, headers, page_title: msg.pageTitle || null },
-        8000
-      );
-      sendResponse(
-        reply.type === "media_probe_result"
-          ? { ok: true, result: reply.result }
-          : { ok: false, error: reply.message || "probe failed" }
-      );
+      sendResponse(await probeMediaRequest(msg, (b, t) => this.request(b, t)));
+    } catch (err) {
+      sendResponse({ ok: false, error: String(err) });
+    }
+  }
+
+  async handleExcludeMediaPanelDomain(domain, sendResponse) {
+    const normalized = String(domain || "").trim().toLowerCase();
+    if (!normalized) return sendResponse({ ok: false, error: "empty domain" });
+    this.mediaPanel = AdmMediaFilter.normalizeMediaPanelSettings(this.mediaPanel);
+    if (!this.mediaPanel.excluded_domains.some((d) => d.toLowerCase() === normalized)) {
+      this.mediaPanel.excluded_domains.push(normalized);
+      this.broadcastSiteRulesToTabs();
+    }
+    try {
+      if (this.mode !== "disconnected") {
+        await this.request({ type: "exclude_media_panel_domain", domain: normalized }, 5000);
+      }
+      sendResponse({ ok: true, domain: normalized });
     } catch (err) {
       sendResponse({ ok: false, error: String(err) });
     }
@@ -250,20 +255,7 @@ class AdmBridge {
 
   async handleDownloadMedia(msg, sendResponse) {
     try {
-      const [headers, proxyOverride] = await Promise.all([
-        buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
-        AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
-      ]);
-      const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "");
-      const res = await this.request({
-        type: "download_media",
-        manifest_url: msg.mediaUrl,
-        filename: titleName || null,
-        headers,
-        selection: msg.selection || null,
-        proxy_override: proxyOverride,
-      });
-      sendResponse({ ok: true, res });
+      sendResponse(await downloadMediaRequest(msg, (b, t) => this.request(b, t)));
     } catch (err) {
       sendResponse({ ok: false, error: String(err) });
     }
@@ -282,6 +274,7 @@ class AdmBridge {
         this.transport.authToken = welcome.auth_token;
         this.transport.wsUrl = welcome.ws_url || DEFAULT_WS_URL;
         AdmRules.applyConfigUpdate(this, welcome);
+        this.mediaPanel = AdmMediaFilter.normalizeMediaPanelSettings(this.mediaPanel);
         this.broadcastSiteRulesToTabs();
       }
       const list = await this.request({ type: "list_tasks" });
@@ -299,6 +292,7 @@ class AdmBridge {
       this.offerManager.resolve(env.offer_id, !!env.accepted);
     } else if (env.type === "config_updated") {
       AdmRules.applyConfigUpdate(this, env);
+      this.mediaPanel = AdmMediaFilter.normalizeMediaPanelSettings(this.mediaPanel);
       this.broadcastSiteRulesToTabs();
     } else if (env.type === "address_refresh_started") {
       this.startRefreshSession(env);
@@ -427,7 +421,14 @@ class AdmBridge {
   onHeadersReceived(details) {
     if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return;
     const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type");
-    const classified = AdmRules.classifyMediaResponse(details.url, ctHeader?.value || "", "");
+    const sizeBytes = AdmMediaFilter.parseContentLengthFromHeaders(details.responseHeaders);
+    const classified = AdmMediaFilter.classifyMediaWithSettings(
+      details.url,
+      ctHeader?.value || "",
+      "",
+      this.mediaPanel,
+      sizeBytes
+    );
     if (!classified) return;
     this.recordMedia(details.tabId, {
       mediaUrl: details.url,
@@ -436,22 +437,19 @@ class AdmBridge {
       pageUrl: details.initiator || "",
       pageTitle: "",
       isDrmHint: classified.isDrmHint,
+      isLive: classified.isLive,
+      sizeBytes: classified.sizeBytes,
     });
   }
 
   async recordMedia(tabId, entry) {
     if (tabId < 0) return;
-    if (!this.tabMedia.has(tabId)) this.tabMedia.set(tabId, new Map());
-    const map = this.tabMedia.get(tabId);
     await enrichMediaEntryWithTab(tabId, entry);
-    const existing = map.get(entry.mediaUrl);
-    if (existing) {
-      if (!existing.pageTitle && entry.pageTitle) existing.pageTitle = entry.pageTitle;
-      if (!existing.pageUrl && entry.pageUrl) existing.pageUrl = entry.pageUrl;
-      return;
+    const merged = mergeTabMediaEntry(this.tabMedia, tabId, entry);
+    if (merged.changed) {
+      chrome.tabs.sendMessage(tabId, { kind: "tab_media_detected", entry: merged.entry }).catch(() => {});
     }
-    map.set(entry.mediaUrl, entry);
-    chrome.tabs.sendMessage(tabId, { kind: "tab_media_detected", entry }).catch(() => {});
+    if (!merged.isNew) return;
 
     if (
       this.mode !== "disconnected" &&

@@ -1,28 +1,37 @@
 // Page MAIN-world non-destructive media sniffer.
-// Discovers Media Streams via Content-Type, response body magic (#EXTM3U / <MPD),
-// URL patterns, and hot-pushed declarative JSON Site Rules without breaking playback.
+// Discovers Media Streams (HLS/DASH + Live hints), standalone audio/video, external subtitles (SRT/VTT),
+// and hot-pushed declarative JSON Site Rules without breaking playback.
 (() => {
   if (window.__adm_doc_hooked__) return;
   window.__adm_doc_hooked__ = true;
 
   const SNIFF_CHANNEL = "__ADM_MEDIA_SNIFF__";
   const RULES_CHANNEL = "__ADM_SITE_RULES__";
+  const DEFAULT_EXTS = [
+    "mp4", "mkv", "webm", "flv", "ts", "mp3", "aac", "m4a", "flac", "srt", "vtt",
+  ];
   let activeSiteRules = [];
+  let mediaPanelConfig = { custom_extensions: DEFAULT_EXTS, min_size_kb: 512 };
 
   window.addEventListener("message", (ev) => {
-    if (ev.source === window && ev.data?.channel === RULES_CHANNEL && Array.isArray(ev.data.rules)) {
-      activeSiteRules = ev.data.rules;
+    if (ev.source !== window || ev.data?.channel !== RULES_CHANNEL) return;
+    if (Array.isArray(ev.data.rules)) activeSiteRules = ev.data.rules;
+    if (ev.data.mediaPanel && typeof ev.data.mediaPanel === "object") {
+      mediaPanelConfig = ev.data.mediaPanel;
     }
   });
 
-  function notify(url, kind, preview, isDrmHint) {
+  function notify(url, kind, preview, isDrmHint, extra = {}) {
     try {
       window.postMessage(
         {
           channel: SNIFF_CHANNEL,
           url,
           kind,
+          contentType: extra.contentType || "",
+          sizeBytes: typeof extra.sizeBytes === "number" ? extra.sizeBytes : null,
           isDrmHint: !!isDrmHint,
+          isLive: !!extra.isLive,
           preview: preview ? String(preview).slice(0, 2048) : null,
         },
         "*"
@@ -30,12 +39,45 @@
     } catch {}
   }
 
+  function parseTotalSize(contentRange, contentLength) {
+    if (contentRange) {
+      const m = String(contentRange).match(/\/\s*(\d+)\s*$/);
+      if (m) {
+        const total = Number(m[1]);
+        if (Number.isFinite(total) && total >= 0) return total;
+      }
+    }
+    if (contentLength && /^\d+$/.test(String(contentLength).trim())) {
+      const len = Number(String(contentLength).trim());
+      if (Number.isFinite(len) && len >= 0) return len;
+    }
+    return null;
+  }
+
+  function extractUrlExt(url) {
+    const clean = String(url || "").split("?")[0].split("#")[0];
+    const last = clean.split(/[\\/]/).pop() || "";
+    const dot = last.lastIndexOf(".");
+    return dot > 0 && dot < last.length - 1 ? last.slice(dot + 1).toLowerCase() : "";
+  }
+
+  function isConfiguredExt(ext) {
+    if (!ext) return false;
+    const list = Array.isArray(mediaPanelConfig?.custom_extensions)
+      ? mediaPanelConfig.custom_extensions
+      : DEFAULT_EXTS;
+    return list.includes("*") || list.includes(ext);
+  }
+
   function looksInspectableText(url, contentType) {
     const ct = (contentType || "").toLowerCase();
-    if (/\.(m3u8|mpd)(\?|#|$)/i.test(url)) return true;
+    if (/\.(m3u8|mpd|vtt|srt)(\?|#|$)/i.test(url)) return true;
     if (
       ct.includes("mpegurl") ||
       ct.includes("dash+xml") ||
+      ct.includes("text/vtt") ||
+      ct.includes("subrip") ||
+      ct.includes("text/srt") ||
       ct.includes("application/json") ||
       ct.includes("text/plain") ||
       ct.includes("application/xml") ||
@@ -54,7 +96,37 @@
     );
   }
 
-  function classifyAndEmit(url, contentType, text) {
+  function looksBinaryMedia(url, contentType) {
+    const ct = (contentType || "").split(";")[0].trim().toLowerCase();
+    if (ct.startsWith("video/") || ct.startsWith("audio/") || ct === "application/ogg") return true;
+    if (/^(text\/html|text\/css|image\/|font\/|application\/javascript|text\/javascript)/i.test(ct)) {
+      return false;
+    }
+    const ext = extractUrlExt(url);
+    return !!(ext && ext !== "m3u8" && ext !== "mpd" && isConfiguredExt(ext));
+  }
+
+  function detectLiveFromHead(kind, head) {
+    if (!head) return false;
+    if (kind === "hls") {
+      if (!head.startsWith("#EXTM3U")) return false;
+      if (/#EXT-X-STREAM-INF\b/i.test(head)) return false;
+      if (/#EXT-X-ENDLIST\b/i.test(head)) return false;
+      if (/#EXT-X-PLAYLIST-TYPE\s*:\s*VOD\b/i.test(head)) return false;
+      return (
+        /#EXT-X-PLAYLIST-TYPE\s*:\s*EVENT\b/i.test(head) ||
+        /#EXTINF\s*:/i.test(head) ||
+        /#EXT-X-TARGETDURATION\s*:/i.test(head) ||
+        /#EXT-X-MEDIA-SEQUENCE\s*:/i.test(head)
+      );
+    }
+    if (kind === "dash") {
+      return /<MPD\b[^>]*\btype\s*=\s*["']dynamic["']/i.test(head);
+    }
+    return false;
+  }
+
+  function classifyAndEmit(url, contentType, text, sizeBytes) {
     const ct = (contentType || "").split(";")[0].trim().toLowerCase();
     const head = (text || "").trimStart();
     const drmHint =
@@ -66,15 +138,35 @@
       /com\.apple\.streamingkeydelivery/i.test(head);
 
     if (ct.includes("mpegurl") || /\.m3u8(\?|#|$)/i.test(url) || head.startsWith("#EXTM3U")) {
-      notify(url, "hls", head, drmHint);
+      notify(url, "hls", head, drmHint, {
+        contentType: ct,
+        sizeBytes,
+        isLive: detectLiveFromHead("hls", head),
+      });
       return;
     }
     if (ct.includes("dash+xml") || /\.mpd(\?|#|$)/i.test(url) || head.includes("<MPD")) {
-      notify(url, "dash", head, drmHint);
+      notify(url, "dash", head, drmHint, {
+        contentType: ct,
+        sizeBytes,
+        isLive: detectLiveFromHead("dash", head),
+      });
+      return;
+    }
+    if (ct === "text/vtt" || /\.vtt(\?|#|$)/i.test(url) || /^WEBVTT(?:\s|$)/i.test(head)) {
+      notify(url, "vtt", head, false, { contentType: ct || "text/vtt", sizeBytes });
+      return;
+    }
+    if (
+      ct === "application/x-subrip" ||
+      ct === "text/srt" ||
+      /\.srt(\?|#|$)/i.test(url) ||
+      /^\d+\r?\n\d{2}:\d{2}:\d{2},\d{3}\s*-->/m.test(head)
+    ) {
+      notify(url, "srt", head, false, { contentType: ct || "application/x-subrip", sizeBytes });
       return;
     }
 
-    // Apply declarative JSON Site Rules to matching API responses
     if (text && activeSiteRules.length > 0) {
       window.postMessage(
         {
@@ -87,7 +179,7 @@
     }
   }
 
-  // 1. Hook window.fetch via resp.clone() (ReadableStream.tee()) on inspectable text/manifest responses
+  // 1. Hook window.fetch via resp.clone() (ReadableStream.tee()) on inspectable & media responses
   const origFetch = window.fetch;
   if (typeof origFetch === "function") {
     window.fetch = function (input) {
@@ -98,14 +190,21 @@
           if (resp && resp.ok && resp.body && typeof resp.clone === "function") {
             const finalUrl = resp.url || reqUrl;
             const ct = resp.headers?.get("content-type") || "";
+            const sizeBytes = parseTotalSize(
+              resp.headers?.get("content-range"),
+              resp.headers?.get("content-length")
+            );
             if (looksInspectableText(finalUrl, ct)) {
               resp
                 .clone()
                 .text()
-                .then((txt) => classifyAndEmit(finalUrl, ct, txt))
+                .then((txt) => classifyAndEmit(finalUrl, ct, txt, sizeBytes))
                 .catch(() => {});
-            } else if (/^video\/(mp4|webm)/i.test(ct)) {
-              notify(finalUrl, ct.includes("webm") ? "webm" : "mp4", null, false);
+            } else if (looksBinaryMedia(finalUrl, ct)) {
+              notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, {
+                contentType: ct,
+                sizeBytes,
+              });
             }
           }
         } catch {}
@@ -125,16 +224,27 @@
     const url = this.__adm_url || "";
     this.addEventListener("load", () => {
       try {
+        if (this.status !== 200 && this.status !== 206) return;
         const finalUrl = this.responseURL || url;
         const ct = this.getResponseHeader("content-type") || "";
-        if (!looksInspectableText(finalUrl, ct)) return;
-        const txt =
-          this.responseType === "" || this.responseType === "text"
-            ? this.responseText
-            : this.responseType === "json" && this.response != null
-            ? JSON.stringify(this.response)
-            : "";
-        classifyAndEmit(finalUrl, ct, txt);
+        const sizeBytes = parseTotalSize(
+          this.getResponseHeader("content-range"),
+          this.getResponseHeader("content-length")
+        );
+        if (looksInspectableText(finalUrl, ct)) {
+          const txt =
+            this.responseType === "" || this.responseType === "text"
+              ? this.responseText
+              : this.responseType === "json" && this.response != null
+              ? JSON.stringify(this.response)
+              : "";
+          classifyAndEmit(finalUrl, ct, txt, sizeBytes);
+        } else if (looksBinaryMedia(finalUrl, ct)) {
+          notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, {
+            contentType: ct,
+            sizeBytes,
+          });
+        }
       } catch {}
     });
     return origSend.apply(this, arguments);

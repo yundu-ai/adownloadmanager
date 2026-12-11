@@ -1,6 +1,6 @@
-// Content Script: injects MAIN-world sniffer, applies host Site Rules,
-// powers the Shadow DOM floating video bar, collects links for bulk capture,
-// and handles cross-platform Alt/Option suppression & customizable force-capture hotkeys.
+// Content Script: injects MAIN-world sniffer, applies host Site Rules & MediaPanelSettings,
+// inspects direct DOM <video>/<audio>/<track> elements, powers the Shadow DOM floating bar,
+// collects links for bulk capture, and handles customizable dual hotkeys.
 (() => {
   if (window.__adm_cs_init__) return;
   window.__adm_cs_init__ = true;
@@ -8,7 +8,12 @@
   let matchedRules = [];
   let forceCaptureHotkey = "Alt+Shift";
   let bypassCaptureHotkey = "Alt";
+  let mediaPanelSettings = globalThis.AdmMediaFilter
+    ? globalThis.AdmMediaFilter.normalizeMediaPanelSettings(null)
+    : null;
   let currentModifierMode = "normal";
+  let domScanTimer = null;
+  const reportedDomUrls = new Set();
   const heldKeys = new Set();
 
   // Inject MAIN-world script at document_start
@@ -24,7 +29,10 @@
 
   function pushRulesToMainWorld() {
     try {
-      window.postMessage({ channel: "__ADM_SITE_RULES__", rules: matchedRules }, "*");
+      window.postMessage(
+        { channel: "__ADM_SITE_RULES__", rules: matchedRules, mediaPanel: mediaPanelSettings },
+        "*"
+      );
     } catch {}
   }
 
@@ -43,21 +51,70 @@
     return (document.title || ogTitle || "").trim();
   }
 
-  function reportSniffedMedia(mediaUrl, mediaKind, preview, isDrmHint) {
-    const pageTitle = extractPageTitle();
+  function reportSniffedMedia(entryInput, bypassFilter = false) {
+    if (!entryInput || !entryInput.mediaUrl) return;
+    let mediaKind = entryInput.mediaKind || "";
+    let isDrmHint = !!entryInput.isDrmHint;
+    let isLive = !!entryInput.isLive;
+    let sizeBytes = typeof entryInput.sizeBytes === "number" ? entryInput.sizeBytes : null;
+    let mime = entryInput.mime || entryInput.contentType || null;
+
+    if (!bypassFilter && globalThis.AdmMediaFilter) {
+      const classified = globalThis.AdmMediaFilter.classifyMediaWithSettings(
+        entryInput.mediaUrl,
+        mime || "",
+        entryInput.preview || "",
+        mediaPanelSettings,
+        sizeBytes
+      );
+      if (!classified) return;
+      mediaKind = classified.kind;
+      isDrmHint = isDrmHint || classified.isDrmHint;
+      isLive = isLive || classified.isLive;
+      if (sizeBytes == null && classified.sizeBytes != null) sizeBytes = classified.sizeBytes;
+    }
+    if (!mediaKind) return;
+
     const entry = {
-      mediaUrl,
+      mediaUrl: entryInput.mediaUrl,
       mediaKind,
+      mime,
       pageUrl: location.href,
-      pageTitle,
-      preview: preview || null,
-      isDrmHint: !!isDrmHint,
+      pageTitle: entryInput.pageTitle || extractPageTitle(),
+      label: entryInput.label || null,
+      preview: entryInput.preview || null,
+      isDrmHint,
+      isLive,
+      sizeBytes,
     };
     window.__adm_floating_bar__?.addMedia(entry);
     chrome.runtime.sendMessage({ kind: "media_sniffed", ...entry }).catch(() => {});
   }
 
-  function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey) {
+  function scanDomMedia() {
+    if (!globalThis.AdmPanelModel || !document?.querySelectorAll) return;
+    const found = globalThis.AdmPanelModel.collectDomMediaElements(
+      document,
+      location.href,
+      extractPageTitle(),
+      mediaPanelSettings
+    );
+    for (const item of found) {
+      if (reportedDomUrls.has(item.mediaUrl)) continue;
+      reportedDomUrls.add(item.mediaUrl);
+      reportSniffedMedia(item, true);
+    }
+  }
+
+  function scheduleDomMediaScan() {
+    if (domScanTimer) return;
+    domScanTimer = setTimeout(() => {
+      domScanTimer = null;
+      scanDomMedia();
+    }, 450);
+  }
+
+  function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey, mediaPanel) {
     if (globalThis.AdmRules) {
       matchedRules = globalThis.AdmRules.matchSiteRulesForHost(location.hostname, allRules || []);
     }
@@ -69,6 +126,12 @@
     }
     if (typeof bypassHotkey === "string" && bypassHotkey.trim()) {
       bypassCaptureHotkey = bypassHotkey.trim();
+    }
+    if (mediaPanel !== undefined && globalThis.AdmMediaFilter) {
+      mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(mediaPanel);
+      window.__adm_floating_bar__?.setMediaPanelSettings(mediaPanelSettings);
+      reportedDomUrls.clear();
+      scheduleDomMediaScan();
     }
     pushRulesToMainWorld();
   }
@@ -120,16 +183,41 @@
           resp.siteRules,
           resp.mediaAutoBestQuality,
           resp.forceCaptureHotkey,
-          resp.bypassCaptureHotkey
+          resp.bypassCaptureHotkey,
+          resp.mediaPanel
         );
       }
     })
     .catch(() => {});
 
+  const startDomWatcher = () => {
+    scanDomMedia();
+    if (document.body) {
+      const mo = new MutationObserver(() => scheduleDomMediaScan());
+      mo.observe(document.body, { childList: true, subtree: true });
+    }
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startDomWatcher, { once: true });
+  } else {
+    startDomWatcher();
+  }
+
   window.addEventListener("message", (ev) => {
     if (ev.source !== window || !ev.data) return;
     if (ev.data.channel === "__ADM_MEDIA_SNIFF__") {
-      reportSniffedMedia(ev.data.url, ev.data.kind, ev.data.preview, ev.data.isDrmHint);
+      reportSniffedMedia(
+        {
+          mediaUrl: ev.data.url,
+          mediaKind: ev.data.kind,
+          contentType: ev.data.contentType,
+          sizeBytes: ev.data.sizeBytes,
+          preview: ev.data.preview,
+          isDrmHint: ev.data.isDrmHint,
+          isLive: ev.data.isLive,
+        },
+        false
+      );
     } else if (ev.data.channel === "__ADM_RULE_INSPECT__" && globalThis.AdmRules) {
       for (const rule of matchedRules) {
         const extracted = globalThis.AdmRules.extractMediaFromSiteRule(
@@ -138,7 +226,10 @@
           ev.data.text
         );
         for (const item of extracted) {
-          reportSniffedMedia(item.mediaUrl, item.mediaKind, null, false);
+          reportSniffedMedia(
+            { mediaUrl: item.mediaUrl, mediaKind: item.mediaKind, isDrmHint: false },
+            true
+          );
         }
       }
     }
@@ -150,7 +241,8 @@
         msg.siteRules,
         msg.mediaAutoBestQuality,
         msg.forceCaptureHotkey,
-        msg.bypassCaptureHotkey
+        msg.bypassCaptureHotkey,
+        msg.mediaPanel
       );
     } else if (msg?.kind === "tab_media_detected" && msg.entry) {
       window.__adm_floating_bar__?.addMedia(msg.entry);

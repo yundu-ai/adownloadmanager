@@ -8,6 +8,9 @@
   "btn_capture_on": {
     "message": "Enabled"
   },
+  "btn_download_file": {
+    "message": "Download File"
+  },
   "btn_download_remux": {
     "message": "Download & Remux"
   },
@@ -19,6 +22,9 @@
   },
   "btn_reconnect": {
     "message": "Reconnect"
+  },
+  "btn_record_live": {
+    "message": "Record Live"
   },
   "btn_select_quality": {
     "message": "Select Quality"
@@ -39,7 +45,7 @@
     "message": "Download with ADM"
   },
   "empty_media": {
-    "message": "No HLS/DASH/MP4 streams detected on this tab yet."
+    "message": "No media streams, audio, or subtitles detected on this tab yet."
   },
   "empty_tasks": {
     "message": "No downloads yet."
@@ -71,17 +77,56 @@
   "opt_subtitle_none": {
     "message": "None"
   },
+  "panel_audio_label": {
+    "message": "Audio"
+  },
+  "panel_download_media": {
+    "message": "Download Media"
+  },
+  "panel_drm_protected": {
+    "message": "DRM Protected"
+  },
+  "panel_hide_once": {
+    "message": "Hide once"
+  },
+  "panel_hide_site": {
+    "message": "Never show on this site"
+  },
+  "panel_live_badge": {
+    "message": "LIVE"
+  },
+  "panel_live_started": {
+    "message": "Live recording started in ADM"
+  },
+  "panel_probing": {
+    "message": "Probing media variants..."
+  },
+  "panel_record_live": {
+    "message": "Record Live"
+  },
+  "panel_streams_header": {
+    "message": "Detected streams & files"
+  },
+  "panel_subtitle_label": {
+    "message": "Subtitle"
+  },
+  "panel_subtitle_none": {
+    "message": "Subtitle: None"
+  },
   "popup_title": {
     "message": "ADM Downloader"
   },
   "sec_media": {
-    "message": "Detected Media (HLS / DASH / MP4)"
+    "message": "Detected Media (Streams / Audio / Subtitles)"
   },
   "sec_tasks": {
     "message": "Active Tasks"
   },
   "status_disconnected": {
     "message": "Disconnected"
+  },
+  "status_live_started": {
+    "message": "Live recording started in ADM"
   },
   "status_native": {
     "message": "Native Host"

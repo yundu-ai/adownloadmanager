@@ -1,0 +1,357 @@
+// Pure-JS floating panel & multi-stream view-model helpers shared across shadow_panel, content, popup, and tests.
+(function (root) {
+  function getMediaFilterApi() {
+    if (root.AdmMediaFilter) return root.AdmMediaFilter;
+    if (typeof require === "function") {
+      try {
+        return require("./media_filter.js");
+      } catch {}
+    }
+    return null;
+  }
+
+  function getRulesApi() {
+    if (root.AdmRules) return root.AdmRules;
+    if (typeof require === "function") {
+      try {
+        return require("./rules_engine.js");
+      } catch {}
+    }
+    return null;
+  }
+
+  function formatBytesShort(bytes) {
+    if (!bytes || bytes <= 0) return "";
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
+  }
+
+  function extractHostForExclusion(pageUrl) {
+    try {
+      const u = new URL(String(pageUrl || ""));
+      if (!/^https?:$/i.test(u.protocol)) return null;
+      const host = u.hostname.trim().toLowerCase();
+      return host || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function shouldShowPanel({
+    pageUrl,
+    mediaPanelSettings,
+    hiddenForSession,
+    hasTargetElement,
+    mediaCount,
+  }) {
+    if (hiddenForSession || !hasTargetElement || !mediaCount || mediaCount <= 0) return false;
+    const filterApi = getMediaFilterApi();
+    if (filterApi && filterApi.isPanelExcludedPage(pageUrl, mediaPanelSettings)) {
+      return false;
+    }
+    return true;
+  }
+
+  function isElementPlaying(el) {
+    if (!el) return false;
+    return el.paused === false && el.ended !== true && (el.readyState == null || el.readyState > 0);
+  }
+
+  function pickTargetMediaElement(elements, viewport, mediaPanelSettings, fullscreenElement = null) {
+    if (fullscreenElement) return null;
+    const captureAudio = mediaPanelSettings?.capture_audio_players !== false;
+    const vw = Number(viewport?.width) || 1920;
+    const vh = Number(viewport?.height) || 1080;
+
+    let best = null;
+    let bestPlaying = false;
+    let bestArea = 0;
+
+    for (const el of elements || []) {
+      if (!el || typeof el.getBoundingClientRect !== "function") continue;
+      const tag = String(el.tagName || "").toLowerCase();
+      const isVideo = tag === "video";
+      const isAudio = tag === "audio";
+      if (!isVideo && !(isAudio && captureAudio)) continue;
+
+      const rect = el.getBoundingClientRect();
+      if (!rect) continue;
+      if (isVideo && (rect.width < 160 || rect.height < 90)) continue;
+      if (isAudio && (rect.width < 60 || rect.height < 24)) continue;
+      if (rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) continue;
+
+      const playing = isElementPlaying(el);
+      const area = rect.width * rect.height;
+      if (
+        !best ||
+        (playing && !bestPlaying) ||
+        (playing === bestPlaying && area > bestArea)
+      ) {
+        best = el;
+        bestPlaying = playing;
+        bestArea = area;
+      }
+    }
+    return best;
+  }
+
+  function resolveHttpUrl(rawSrc, baseUrl) {
+    const src = String(rawSrc || "").trim();
+    if (!src || /^(blob|data|javascript|about):/i.test(src)) return null;
+    try {
+      const resolved = new URL(src, baseUrl).toString();
+      return /^https?:\/\//i.test(resolved) ? resolved : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function collectDomMediaElements(doc, pageUrl, pageTitle, mediaPanelSettings) {
+    const filterApi = getMediaFilterApi();
+    if (!doc?.querySelectorAll || !filterApi) return [];
+    const cfg = filterApi.normalizeMediaPanelSettings(mediaPanelSettings);
+    const seen = new Set();
+    const out = [];
+
+    const tryPush = (rawSrc, mimeHint, label) => {
+      const resolved = resolveHttpUrl(rawSrc, pageUrl);
+      if (!resolved || seen.has(resolved)) return;
+      const classified = filterApi.classifyMediaWithSettings(resolved, mimeHint || "", "", cfg, null);
+      if (!classified) return;
+      seen.add(resolved);
+      out.push({
+        mediaUrl: resolved,
+        mediaKind: classified.kind,
+        category: classified.category,
+        mime: mimeHint || null,
+        pageUrl: pageUrl || "",
+        pageTitle: pageTitle || "",
+        label: label ? String(label).trim() : null,
+        isDrmHint: false,
+        isLive: false,
+        sizeBytes: null,
+      });
+    };
+
+    for (const el of doc.querySelectorAll("video[src], video source[src]")) {
+      tryPush(el.getAttribute?.("src"), el.getAttribute?.("type") || "", el.getAttribute?.("label") || "");
+    }
+    if (cfg.capture_audio_players !== false) {
+      for (const el of doc.querySelectorAll("audio[src], audio source[src]")) {
+        tryPush(el.getAttribute?.("src"), el.getAttribute?.("type") || "", el.getAttribute?.("label") || "");
+      }
+    }
+    for (const el of doc.querySelectorAll("track[src]")) {
+      const trackKind = String(el.getAttribute?.("kind") || "subtitles").toLowerCase();
+      if (trackKind && trackKind !== "subtitles" && trackKind !== "captions") continue;
+      const src = el.getAttribute?.("src");
+      const label = el.getAttribute?.("label") || el.getAttribute?.("srclang") || "";
+      const ext = filterApi.extractUrlExtension(src || "");
+      const fallbackMime = ext === "srt" ? "application/x-subrip" : "text/vtt";
+      tryPush(src, fallbackMime, label);
+    }
+
+    return out;
+  }
+
+  function categoryRank(entry, filterApi) {
+    const k = String(entry?.mediaKind || "").toLowerCase();
+    if (entry?.isLive) return 0;
+    if (filterApi?.isManifestKind(k)) return 1;
+    if (filterApi?.isSubtitleKind(k)) return 4;
+    if (filterApi?.isAudioKind(k, entry?.mime)) return 3;
+    return 2;
+  }
+
+  function buildStreamSelectorItems(entries) {
+    const filterApi = getMediaFilterApi();
+    const list = Array.from(entries || []).filter((e) => e && e.mediaUrl);
+    list.sort((a, b) => categoryRank(a, filterApi) - categoryRank(b, filterApi));
+
+    return list.map((entry) => {
+      const kindUpper = String(entry.mediaKind || "MEDIA").toUpperCase();
+      const sizeLabel = formatBytesShort(entry.sizeBytes);
+      const isManifest = filterApi ? filterApi.isManifestKind(entry.mediaKind) : false;
+      const isSubtitle = filterApi ? filterApi.isSubtitleKind(entry.mediaKind) : false;
+      const isAudio = filterApi ? filterApi.isAudioKind(entry.mediaKind, entry.mime) : false;
+      const category = isManifest ? "stream" : isSubtitle ? "subtitle" : isAudio ? "audio" : "video";
+      const badge = entry.isLive ? `LIVE · ${kindUpper}` : kindUpper;
+      const detail = entry.label || sizeLabel || "";
+      const shortLabel = detail ? `${badge} · ${detail}` : badge;
+
+      return {
+        mediaUrl: entry.mediaUrl,
+        mediaKind: entry.mediaKind,
+        category,
+        badge,
+        shortLabel,
+        sizeBytes: entry.sizeBytes ?? null,
+        sizeLabel,
+        isLive: !!entry.isLive,
+        isDrmHint: !!entry.isDrmHint,
+        entry,
+      };
+    });
+  }
+
+  function buildPanelMenuModel(probeResult, entry) {
+    const filterApi = getMediaFilterApi();
+    const rulesApi = getRulesApi();
+    const mediaUrl = entry?.mediaUrl || probeResult?.manifest_url || "";
+    const kind = String(entry?.mediaKind || "").toLowerCase();
+    const isManifest = filterApi ? filterApi.isManifestKind(kind) : kind === "hls" || kind === "dash";
+
+    if (!isManifest) {
+      const filename = filterApi
+        ? filterApi.buildMediaFilename(entry, entry?.pageTitle || "")
+        : entry?.pageTitle || "media";
+      const sizeLabel = formatBytesShort(entry?.sizeBytes);
+      const sizePart = sizeLabel ? ` (${sizeLabel})` : "";
+      const tag = String(kind || "FILE").toUpperCase();
+      const labelPart = entry?.label ? ` · ${entry.label}` : "";
+      return {
+        drmProtected: false,
+        drmMessage: null,
+        isLive: false,
+        isStandalone: true,
+        downloadKind: "file",
+        suggestedTitle: filename,
+        audioTracks: [],
+        subtitleTracks: [],
+        liveAction: null,
+        items: [
+          {
+            label: `[${tag}${labelPart}] ${filename}${sizePart}`,
+            manifestUrl: mediaUrl,
+            filename,
+            selection: null,
+            isLive: false,
+            isStandalone: true,
+          },
+        ],
+      };
+    }
+
+    const base = rulesApi
+      ? rulesApi.buildVariantMenuModel(probeResult, entry)
+      : {
+          drmProtected: !!entry?.isDrmHint,
+          drmMessage: entry?.isDrmHint ? "DRM protected" : null,
+          suggestedTitle: entry?.pageTitle || "video.mp4",
+          audioTracks: [],
+          subtitleTracks: [],
+          items: [],
+        };
+
+    const isLive = Boolean(probeResult?.is_live || entry?.isLive);
+    if (base.drmProtected) {
+      return {
+        ...base,
+        isLive,
+        isStandalone: false,
+        downloadKind: "media",
+        liveAction: null,
+      };
+    }
+
+    if (isLive) {
+      const liveAction = {
+        label: "🔴 Record Live (录制直播)",
+        manifestUrl: probeResult?.manifest_url || mediaUrl,
+        selection: null,
+        isLive: true,
+        isStandalone: false,
+      };
+      const items =
+        probeResult && Array.isArray(probeResult.video_variants) && probeResult.video_variants.length > 0
+          ? probeResult.video_variants.map((v) => ({
+              label: `🔴 Record Live · ${v.label}`,
+              manifestUrl: probeResult.manifest_url || mediaUrl,
+              selection: {
+                video_id: v.id,
+                audio_id: probeResult.audio_tracks?.[0]?.id || null,
+                subtitle_id: null,
+                audio_only: false,
+              },
+              isLive: true,
+              isStandalone: false,
+            }))
+          : [liveAction];
+
+      return {
+        ...base,
+        isLive: true,
+        isStandalone: false,
+        downloadKind: "media",
+        liveAction,
+        items,
+      };
+    }
+
+    return {
+      ...base,
+      isLive: false,
+      isStandalone: false,
+      downloadKind: "media",
+      liveAction: null,
+      items: (base.items || []).map((item) => ({
+        ...item,
+        isLive: false,
+        isStandalone: false,
+      })),
+    };
+  }
+
+  const SHADOW_PANEL_STYLES = `
+    .adm-wrap { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; }
+    .adm-bar { display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden; box-shadow: 0 3px 10px rgba(0,0,0,0.38); border: 1px solid rgba(255,255,255,0.22); }
+    .adm-btn { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; border: 0; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .adm-btn:hover { background: #1d4ed8; }
+    .adm-btn.live { background: linear-gradient(135deg, #dc2626, #b91c1c); }
+    .adm-btn.live:hover { background: #991b1b; }
+    .adm-btn.drm { background: #475569; color: #cbd5e1; cursor: not-allowed; }
+    .adm-hide-btn { background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 0; border-left: 1px solid rgba(255,255,255,0.18); padding: 0 7px; font-size: 13px; font-weight: 700; cursor: pointer; line-height: 1; }
+    .adm-hide-btn:hover { background: #0f172a; color: #fff; }
+    .adm-toast { margin-top: 4px; background: #14532d; color: #dcfce7; border: 1px solid #22c55e; border-radius: 6px; padding: 5px 9px; font-size: 11px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.35); display: none; }
+    .adm-toast.show { display: block; }
+    .adm-menu { margin-top: 4px; min-width: 260px; max-width: 360px; max-height: 340px; overflow-y: auto; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.48); padding: 7px; display: none; }
+    .adm-menu.open { display: block; }
+    .adm-tabs-title { color: #94a3b8; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 4px 2px; }
+    .adm-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; padding-bottom: 6px; border-bottom: 1px solid #1e293b; }
+    .adm-tab { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 3px 8px; font-size: 11px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .adm-tab:hover { border-color: #38bdf8; color: #f8fafc; }
+    .adm-tab.active { background: #2563eb; border-color: #60a5fa; color: #fff; font-weight: 600; }
+    .adm-tab.live { border-color: #ef4444; color: #fecaca; }
+    .adm-tab.live.active { background: #dc2626; border-color: #f87171; color: #fff; }
+    .adm-live-banner { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: rgba(185, 28, 28, 0.25); border: 1px solid #dc2626; border-radius: 6px; padding: 5px 8px; margin-bottom: 6px; font-size: 11px; color: #fecaca; font-weight: 600; }
+    .adm-item { width: 100%; text-align: left; background: transparent; color: #e2e8f0; border: 0; border-radius: 5px; padding: 6px 8px; font-size: 12px; cursor: pointer; display: block; word-break: break-word; }
+    .adm-item:hover { background: #1e293b; color: #38bdf8; }
+    .adm-item.live-primary { background: #dc2626; color: #fff; font-weight: 600; margin-bottom: 4px; text-align: center; }
+    .adm-item.live-primary:hover { background: #b91c1c; color: #fff; }
+    .adm-select { width: 100%; margin-bottom: 5px; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 6px; font-size: 11px; }
+    .adm-drm { color: #fca5a5; font-size: 12px; padding: 6px 8px; }
+    .adm-status { color: #94a3b8; font-size: 11px; padding: 4px 8px; }
+    .adm-footer { margin-top: 6px; padding-top: 6px; border-top: 1px solid #1e293b; display: flex; justify-content: space-between; gap: 6px; }
+    .adm-footer-btn { flex: 1; background: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 5px; padding: 4px 6px; font-size: 11px; cursor: pointer; }
+    .adm-footer-btn:hover { background: #334155; color: #f8fafc; }
+    .adm-footer-btn.danger:hover { background: #7f1d1d; border-color: #ef4444; color: #fecaca; }
+  `;
+
+  const api = {
+    SHADOW_PANEL_STYLES,
+    formatBytesShort,
+    extractHostForExclusion,
+    shouldShowPanel,
+    pickTargetMediaElement,
+    collectDomMediaElements,
+    buildStreamSelectorItems,
+    buildPanelMenuModel,
+  };
+
+  root.AdmPanelModel = api;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : self);

@@ -1,0 +1,14 @@
+{
+  "panel_download_media": "下载媒体",
+  "panel_live_badge": "直播",
+  "panel_record_live": "录制直播",
+  "panel_live_started": "已在 ADM 中开始直播录制",
+  "panel_hide_once": "本次隐藏",
+  "panel_hide_site": "此站点不再显示",
+  "panel_probing": "正在探测流媒体清晰度...",
+  "panel_streams_header": "已检测到多个流与媒体文件",
+  "panel_audio_label": "音轨",
+  "panel_subtitle_label": "字幕",
+  "panel_subtitle_none": "字幕：无",
+  "panel_drm_protected": "受 DRM 保护"
+}

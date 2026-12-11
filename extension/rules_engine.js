@@ -246,17 +246,21 @@
 
     if (!probeResult) {
       const url = fallbackEntry?.mediaUrl || "";
+      const isLive = !!fallbackEntry?.isLive;
       return {
         drmProtected: !!fallbackEntry?.isDrmHint,
         drmMessage: fallbackEntry?.isDrmHint
           ? "受 DRM 保护，无法下载 / DRM protected, cannot download"
           : null,
+        isLive,
         suggestedTitle: fallbackEntry?.pageTitle || "video.mp4",
         items: fallbackEntry?.isDrmHint
           ? []
           : [
               {
-                label: `[${String(fallbackEntry?.mediaKind || "MEDIA").toUpperCase()}] Best Quality`,
+                label: isLive
+                  ? "🔴 Record Live (录制直播)"
+                  : `[${String(fallbackEntry?.mediaKind || "MEDIA").toUpperCase()}] Best Quality`,
                 manifestUrl: url,
                 selection: null,
               },
@@ -266,6 +270,7 @@
 
     const defaultAudio = probeResult.audio_tracks?.[0] || null;
     const defaultSub = probeResult.subtitle_tracks?.[0] || null;
+    const isLive = Boolean(probeResult.is_live || fallbackEntry?.isLive);
     const items = [];
     for (const v of probeResult.video_variants || []) {
       const est = formatBytesShort(v.estimated_bytes);
@@ -297,6 +302,7 @@
     return {
       drmProtected: false,
       drmMessage: null,
+      isLive,
       suggestedTitle: probeResult.suggested_title || fallbackEntry?.pageTitle || "video.mp4",
       audioTracks: probeResult.audio_tracks || [],
       subtitleTracks: probeResult.subtitle_tracks || [],
@@ -310,6 +316,7 @@
       return {
         hasProbe: true,
         drmProtected: true,
+        isLive: Boolean(probeResult.is_live || fallbackEntry?.isLive),
         drmMessage:
           probeResult.drm_message ||
           "受 DRM 保护，无法下载 / DRM protected, cannot download",
@@ -326,6 +333,7 @@
       return {
         hasProbe: false,
         drmProtected: isDrm,
+        isLive: !!fallbackEntry?.isLive,
         drmMessage: isDrm
           ? "受 DRM 保护，无法下载 / DRM protected, cannot download"
           : null,
@@ -356,6 +364,7 @@
     return {
       hasProbe: true,
       drmProtected: false,
+      isLive: Boolean(probeResult.is_live || fallbackEntry?.isLive),
       drmMessage: null,
       suggestedTitle: probeResult.suggested_title || fallbackEntry?.pageTitle || "video.mp4",
       manifestUrl: probeResult.manifest_url || fallbackEntry?.mediaUrl || "",
@@ -409,7 +418,12 @@
     if (msg.media_panel && typeof msg.media_panel === "object") {
       state.mediaPanel = {
         custom_extensions: Array.isArray(msg.media_panel.custom_extensions)
-          ? msg.media_panel.custom_extensions.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
+          ? msg.media_panel.custom_extensions
+              .map((e) => {
+                const s = String(e || "").trim().toLowerCase();
+                return s === "*" ? "*" : s.replace(/^\.+/, "");
+              })
+              .filter(Boolean)
           : [],
         min_size_kb: Number(msg.media_panel.min_size_kb) || 0,
         excluded_domains: Array.isArray(msg.media_panel.excluded_domains)

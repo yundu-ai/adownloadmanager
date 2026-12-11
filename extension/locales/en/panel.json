@@ -1,0 +1,14 @@
+{
+  "panel_download_media": "Download Media",
+  "panel_live_badge": "LIVE",
+  "panel_record_live": "Record Live",
+  "panel_live_started": "Live recording started in ADM",
+  "panel_hide_once": "Hide once",
+  "panel_hide_site": "Never show on this site",
+  "panel_probing": "Probing media variants...",
+  "panel_streams_header": "Detected streams & files",
+  "panel_audio_label": "Audio",
+  "panel_subtitle_label": "Subtitle",
+  "panel_subtitle_none": "Subtitle: None",
+  "panel_drm_protected": "DRM Protected"
+}

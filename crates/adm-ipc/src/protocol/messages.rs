@@ -340,6 +340,8 @@ pub enum MessageBody {
         resolved_proxy: String,
     },
     UpdateSettings { settings: AppSettings },
+    /// Persist a domain/URL pattern into `settings.media_panel.excluded_domains` and hot-push `ConfigUpdated`.
+    ExcludeMediaPanelDomain { domain: String },
     SettingsUpdated {
         settings: AppSettings,
         resolved_proxy: String,

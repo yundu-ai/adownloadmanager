@@ -25,6 +25,7 @@ function getOrCreateMediaUi(mediaUrl) {
       audioId: "",
       subtitleId: "",
       audioOnly: false,
+      liveStarted: false,
     });
   }
   return mediaUiState.get(mediaUrl);
@@ -88,14 +89,25 @@ async function probeMediaEntry(entry) {
   renderMediaList(lastState?.media || [], activeTab);
 }
 
-function submitMediaDownload(entry, selection, suggestedTitle) {
-  chrome.runtime.sendMessage({
-    kind: "popup_download_media",
-    mediaUrl: entry.mediaUrl,
-    pageUrl: entry.pageUrl || activeTab?.url || null,
-    pageTitle: suggestedTitle || entry.pageTitle || activeTab?.title || null,
-    selection: selection || null,
-  });
+function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
+  const ui = getOrCreateMediaUi(entry.mediaUrl);
+  chrome.runtime
+    .sendMessage({
+      kind: "popup_download_media",
+      mediaUrl: entry.mediaUrl,
+      mediaKind: entry.mediaKind,
+      pageUrl: entry.pageUrl || activeTab?.url || null,
+      pageTitle: entry.pageTitle || activeTab?.title || null,
+      filename: suggestedTitle || entry.pageTitle || activeTab?.title || null,
+      selection: selection || null,
+    })
+    .then((resp) => {
+      if (isLive && resp?.ok !== false) {
+        ui.liveStarted = true;
+        renderMediaList(lastState?.media || [], activeTab);
+      }
+    })
+    .catch(() => {});
 }
 
 function buildPickerPanel(entry, ui) {
@@ -209,10 +221,15 @@ function buildPickerPanel(entry, ui) {
 
   const dlBtn = document.createElement("button");
   dlBtn.type = "button";
-  dlBtn.textContent = msg("btn_download_selected", "Download Selected");
+  if (model.isLive) {
+    dlBtn.className = "live-btn";
+    dlBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`;
+  } else {
+    dlBtn.textContent = msg("btn_download_selected", "Download Selected");
+  }
   dlBtn.onclick = () => {
     const selection = AdmRules.buildPopupMediaSelection(model, ui);
-    submitMediaDownload(entry, selection, model.suggestedTitle);
+    submitMediaDownload(entry, selection, model.suggestedTitle, !!model.isLive);
   };
   panel.appendChild(dlBtn);
   return panel;
@@ -228,52 +245,81 @@ function renderMediaList(mediaItems, tab) {
 
   for (const m of mediaItems) {
     const ui = getOrCreateMediaUi(m.mediaUrl);
+    const isManifest = globalThis.AdmMediaFilter
+      ? AdmMediaFilter.isManifestKind(m.mediaKind)
+      : m.mediaKind === "hls" || m.mediaKind === "dash";
+    const isLive = Boolean(m.isLive || ui.probeResult?.is_live);
+    const sizeLabel = globalThis.AdmPanelModel?.formatBytesShort(m.sizeBytes) || "";
     const div = document.createElement("div");
     div.className = "item";
     const titleText = m.pageTitle || tab?.title || "";
-    div.innerHTML = `<div class="media-head"><strong>[${m.mediaKind.toUpperCase()}]</strong> <span class="title"></span></div><div class="url"></div>`;
-    div.querySelector(".title").textContent = titleText;
+    const metaSuffix = [m.label, sizeLabel].filter(Boolean).join(" · ");
+    div.innerHTML = `<div class="media-head">${isLive ? `<span class="live-badge">LIVE</span>` : ""}<strong>[${String(m.mediaKind || "MEDIA").toUpperCase()}]</strong> <span class="title"></span></div><div class="url"></div>`;
+    div.querySelector(".title").textContent = metaSuffix ? `${titleText} (${metaSuffix})` : titleText;
     div.querySelector(".url").textContent = m.mediaUrl;
     const headEl = div.querySelector(".media-head");
-    headEl.style.cursor = "pointer";
-    headEl.onclick = () => {
-      if (ui.expanded) {
-        ui.expanded = false;
-        renderMediaList(mediaItems, tab);
-      } else {
-        probeMediaEntry(m);
-      }
-    };
+    if (isManifest) {
+      headEl.style.cursor = "pointer";
+      headEl.onclick = () => {
+        if (ui.expanded) {
+          ui.expanded = false;
+          renderMediaList(mediaItems, tab);
+        } else {
+          probeMediaEntry(m);
+        }
+      };
+    }
 
     const actions = document.createElement("div");
     actions.className = "actions";
 
-    const probeBtn = document.createElement("button");
-    probeBtn.type = "button";
-    probeBtn.className = "secondary";
-    probeBtn.textContent = ui.expanded
-      ? msg("btn_hide_quality", "Hide Options")
-      : msg("btn_select_quality", "Select Quality");
-    probeBtn.onclick = () => {
-      if (ui.expanded) {
-        ui.expanded = false;
-        renderMediaList(mediaItems, tab);
-      } else {
-        probeMediaEntry(m);
-      }
-    };
-    actions.appendChild(probeBtn);
+    if (isManifest) {
+      const probeBtn = document.createElement("button");
+      probeBtn.type = "button";
+      probeBtn.className = "secondary";
+      probeBtn.textContent = ui.expanded
+        ? msg("btn_hide_quality", "Hide Options")
+        : msg("btn_select_quality", "Select Quality");
+      probeBtn.onclick = () => {
+        if (ui.expanded) {
+          ui.expanded = false;
+          renderMediaList(mediaItems, tab);
+        } else {
+          probeMediaEntry(m);
+        }
+      };
+      actions.appendChild(probeBtn);
+    }
 
     const quickBtn = document.createElement("button");
     quickBtn.type = "button";
-    quickBtn.textContent = msg("btn_download_remux", "Download & Remux");
+    if (isLive) {
+      quickBtn.className = "live-btn";
+      quickBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`;
+    } else if (isManifest) {
+      quickBtn.textContent = msg("btn_download_remux", "Download & Remux");
+    } else {
+      quickBtn.textContent = msg("btn_download_file", "Download File");
+    }
     quickBtn.disabled = !!m.isDrmHint || !!ui.probeResult?.is_drm_protected;
-    quickBtn.onclick = () => submitMediaDownload(m, null, titleText);
+    quickBtn.onclick = () => {
+      const targetName = !isManifest && globalThis.AdmMediaFilter
+        ? AdmMediaFilter.buildMediaFilename(m, titleText)
+        : titleText;
+      submitMediaDownload(m, null, targetName, isLive);
+    };
     actions.appendChild(quickBtn);
 
     div.appendChild(actions);
 
-    if (ui.expanded) {
+    if (ui.liveStarted) {
+      const note = document.createElement("div");
+      note.className = "live-note";
+      note.textContent = `🔴 ${msg("status_live_started", "Live recording started in ADM")}`;
+      div.appendChild(note);
+    }
+
+    if (ui.expanded && isManifest) {
       div.appendChild(buildPickerPanel(m, ui));
     }
     mediaEl.appendChild(div);
@@ -311,7 +357,9 @@ async function refresh() {
 
   renderCaptureToggle(state.captureEnabled);
 
-  const sig = (state.media || []).map((m) => `${m.mediaUrl}|${m.pageTitle || ""}|${m.isDrmHint ? 1 : 0}`).join("\n");
+  const sig = (state.media || [])
+    .map((m) => `${m.mediaUrl}|${m.pageTitle || ""}|${m.isDrmHint ? 1 : 0}|${m.isLive ? 1 : 0}|${m.sizeBytes ?? ""}`)
+    .join("\n");
   if (sig !== lastMediaSignature) {
     lastMediaSignature = sig;
     renderMediaList(state.media || [], tab);

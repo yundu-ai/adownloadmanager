@@ -79,6 +79,26 @@ impl DownloadManager {
         }
     }
 
+    pub(crate) async fn exclude_media_panel_domain(&self, domain: &str) -> Result<String, String> {
+        let normalized = domain.trim().to_ascii_lowercase();
+        if normalized.is_empty() {
+            return Err("domain must not be empty".to_string());
+        }
+        let mut settings = self.settings.write().await;
+        let exists = settings
+            .media_panel
+            .excluded_domains
+            .iter()
+            .any(|d| d.trim().eq_ignore_ascii_case(&normalized));
+        if !exists {
+            settings.media_panel.excluded_domains.push(normalized.clone());
+            self.store
+                .save_settings(&settings)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(normalized)
+    }
+
     pub(crate) async fn broadcast_config_updated(&self) {
         let cfg = self.settings().await;
         let (_, site_rules) = self
@@ -279,6 +299,30 @@ impl DownloadManager {
                     message: e.to_string(),
                 },
             },
+            MessageBody::ExcludeMediaPanelDomain { domain } => {
+                match self.exclude_media_panel_domain(&domain).await {
+                    Ok(normalized) => {
+                        let current = self.settings().await.redacted();
+                        let resolved_proxy = self.resolved_proxy_label().await;
+                        let event = MessageBody::SettingsUpdated {
+                            settings: current,
+                            resolved_proxy,
+                        };
+                        let _ = self
+                            .events_tx
+                            .send(Envelope::request(self.next_seq(), event));
+                        self.broadcast_config_updated().await;
+                        MessageBody::Ack {
+                            ok: true,
+                            message: Some(format!("excluded media panel domain: {normalized}")),
+                        }
+                    }
+                    Err(message) => MessageBody::Error {
+                        code: "exclude_media_panel_domain_failed".into(),
+                        message,
+                    },
+                }
+            }
             MessageBody::ListSiteRules => {
                 let (version, rules) = self
                     .store
