@@ -1,9 +1,14 @@
 #![allow(dead_code, unused_imports)]
 
+mod grabber_mocks;
 mod queue_mocks;
 mod throttled;
 mod ticket_08_mocks;
 mod zip_fixture;
+pub use grabber_mocks::{
+    cookie_route, route, spawn_filter_and_external_sites, spawn_grabber_mock_server,
+    spawn_mirror_and_vault_site, wait_grabber_project_state, GrabberMockRoute,
+};
 pub use queue_mocks::{
     batch_enqueue_ws, batch_item, configure_queue_ws, create_queue_ws,
     spawn_daemon_with_clock_and_platform, spawn_retry_mock_server, spawn_sync_mock_server,

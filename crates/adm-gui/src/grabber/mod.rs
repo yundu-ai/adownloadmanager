@@ -149,6 +149,7 @@ impl GrabberWizardState {
             } else {
                 self.queue_id.clone()
             },
+            ..Default::default()
         }
     }
 

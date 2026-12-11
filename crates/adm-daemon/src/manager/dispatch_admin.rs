@@ -383,75 +383,17 @@ impl DownloadManager {
                     message,
                 },
             },
-            MessageBody::ListGrabberProjects => MessageBody::GrabberProjectsList {
-                projects: self.list_grabber_projects().await,
-            },
-            MessageBody::SaveGrabberProject { config } => {
-                match self.save_grabber_project(config).await {
-                    Ok(project) => MessageBody::GrabberProjectUpdate { project },
-                    Err(message) => MessageBody::Error {
-                        code: "grabber_save_failed".into(),
-                        message,
-                    },
-                }
-            }
-            MessageBody::DeleteGrabberProject { project_id } => {
-                match self.delete_grabber_project(&project_id).await {
-                    Ok(projects) => MessageBody::GrabberProjectsList { projects },
-                    Err(message) => MessageBody::Error {
-                        code: "grabber_delete_failed".into(),
-                        message,
-                    },
-                }
-            }
-            MessageBody::StartGrabberProject { project_id } => {
-                match self.start_grabber_project(&project_id).await {
-                    Ok(()) => MessageBody::Ack {
-                        ok: true,
-                        message: Some("grabber started".into()),
-                    },
-                    Err(message) => MessageBody::Error {
-                        code: "grabber_start_failed".into(),
-                        message,
-                    },
-                }
-            }
-            MessageBody::StopGrabberProject { project_id } => {
-                let ok = self.stop_grabber_project(&project_id).await;
-                MessageBody::Ack {
-                    ok,
-                    message: Some(if ok {
-                        "grabber stopped".into()
-                    } else {
-                        "grabber not found".into()
-                    }),
-                }
-            }
-            MessageBody::EnqueueGrabberResources {
-                project_id,
-                resource_urls,
-                target_dir,
-                layout_mode,
-                queue_id,
-            } => match self
-                .enqueue_grabber_resources(
-                    &project_id,
-                    &resource_urls,
-                    target_dir,
-                    layout_mode,
-                    queue_id,
-                )
-                .await
-            {
-                Ok(task_ids) => MessageBody::BatchDownloadResult {
-                    accepted_count: task_ids.len(),
-                    task_ids,
-                },
-                Err(message) => MessageBody::Error {
-                    code: "grabber_enqueue_failed".into(),
-                    message,
-                },
-            },
+            msg @ (MessageBody::ListGrabberProjects
+            | MessageBody::SaveGrabberProject { .. }
+            | MessageBody::DeleteGrabberProject { .. }
+            | MessageBody::StartGrabberProject { .. }
+            | MessageBody::StopGrabberProject { .. }
+            | MessageBody::EnqueueGrabberResources { .. }
+            | MessageBody::ListGrabberTemplates
+            | MessageBody::SaveGrabberTemplate { .. }
+            | MessageBody::DeleteGrabberTemplate { .. }
+            | MessageBody::SyncGrabberCookie { .. }
+            | MessageBody::FinalizeGrabberMirror { .. }) => self.handle_grabber_message(msg).await,
             other => MessageBody::Error {
                 code: "unexpected_message".into(),
                 message: format!("daemon cannot handle client message: {other:?}"),

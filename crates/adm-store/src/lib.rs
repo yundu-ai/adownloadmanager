@@ -19,6 +19,7 @@ pub use categories::{
     default_categories, match_category, normalize_domain_patterns, normalize_extensions,
     resolve_category_dir,
 };
+pub use grabber::default_grabber_templates;
 pub use migrations::CURRENT_SCHEMA_VERSION;
 pub use queues::{default_queue_id, StoredQueue, MAIN_QUEUE_NAME};
 pub use settings::{

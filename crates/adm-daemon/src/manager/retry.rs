@@ -184,6 +184,9 @@ impl DownloadManager {
         };
 
         let _ = self.store.upsert_task(&stored_to_persist);
+        if retry_wakeup.is_none() {
+            self.on_task_terminal_for_mirror(task_id).await;
+        }
         self.broadcast_task_progress(&broadcast_dto);
         self.pump_queue(&pump_queue_id).await;
         if let Some((qid, retry_at)) = retry_wakeup {

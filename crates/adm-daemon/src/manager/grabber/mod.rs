@@ -1,5 +1,10 @@
 pub mod crawler;
+pub mod filters;
+pub mod finalize;
+pub mod mirror;
 pub mod parser;
+pub mod probe;
+pub mod templates;
 
 use adm_ipc::{
     Envelope, GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto,
@@ -15,11 +20,28 @@ use uuid::Uuid;
 
 use super::spawn::FileDownloadParams;
 use super::DownloadManager;
+use finalize::classify_mirror_rewrite_kind;
 
 pub struct GrabberEntry {
     pub status: GrabberProjectStatusDto,
     pub cancel: Option<Arc<AtomicBool>>,
     pub run_id: u64,
+}
+
+fn normalize_ext_list(items: Vec<String>) -> Vec<String> {
+    items
+        .into_iter()
+        .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|e| !e.is_empty())
+        .collect()
+}
+
+fn normalize_pattern_list(items: Vec<String>) -> Vec<String> {
+    items
+        .into_iter()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect()
 }
 
 impl DownloadManager {
@@ -36,13 +58,10 @@ impl DownloadManager {
         mut config: GrabberProjectConfigDto,
     ) -> Result<GrabberProjectStatusDto, String> {
         config.start_url = config.start_url.trim().to_string();
-        if Url::parse(&config.start_url)
+        let parsed_start = Url::parse(&config.start_url)
             .ok()
             .filter(|u| matches!(u.scheme(), "http" | "https"))
-            .is_none()
-        {
-            return Err("start_url must be a valid http(s):// URL".into());
-        }
+            .ok_or_else(|| "start_url must be a valid http(s):// URL".to_string())?;
         config.name = config.name.trim().to_string();
         if config.name.is_empty() {
             config.name = config.start_url.clone();
@@ -51,6 +70,7 @@ impl DownloadManager {
             config.project_id = format!("grab_{}", &Uuid::new_v4().simple().to_string()[..10]);
         }
         config.max_depth = config.max_depth.clamp(1, 5);
+        config.external_max_depth = config.external_max_depth.min(3);
         config.max_concurrency = config.max_concurrency.clamp(1, 8);
         if config.queue_id.trim().is_empty() {
             config.queue_id = MAIN_QUEUE_ID.to_string();
@@ -58,26 +78,51 @@ impl DownloadManager {
         if config.target_dir.trim().is_empty() {
             config.target_dir = self.settings().await.download_dir;
         }
-        config.include_extensions = config
-            .include_extensions
-            .into_iter()
-            .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
-            .filter(|e| !e.is_empty())
-            .collect();
+        config.include_extensions = normalize_ext_list(config.include_extensions);
+        config.exclude_extensions = normalize_ext_list(config.exclude_extensions);
         config.include_mime_prefixes = config
             .include_mime_prefixes
             .into_iter()
             .map(|m| m.trim().to_ascii_lowercase())
             .filter(|m| !m.is_empty())
             .collect();
+        config.include_domain_patterns = normalize_pattern_list(config.include_domain_patterns);
+        config.exclude_domain_patterns = normalize_pattern_list(config.exclude_domain_patterns);
+        config.include_path_patterns = normalize_pattern_list(config.include_path_patterns);
+        config.exclude_path_patterns = normalize_pattern_list(config.exclude_path_patterns);
+        config.filename_patterns = normalize_pattern_list(config.filename_patterns);
+
+        let synced_host_cookie = if config
+            .cookie_header
+            .as_deref()
+            .is_none_or(|c| c.trim().is_empty())
+        {
+            if let Some(host) = parsed_start.host_str().map(|h| h.to_ascii_lowercase()) {
+                self.grabber_host_cookies.read().await.get(&host).cloned()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
 
         let status = {
             let mut guard = self.grabber_projects.write().await;
+            let existed = guard.contains_key(&config.project_id);
             let prev_cookie = guard
                 .get(&config.project_id)
                 .and_then(|e| e.status.config.cookie_header.clone());
             if config.cookie_header.as_deref() == Some(REDACTED_SECRET) {
                 config.cookie_header = prev_cookie;
+            } else if !existed
+                && config
+                    .cookie_header
+                    .as_deref()
+                    .is_none_or(|c| c.trim().is_empty())
+            {
+                if let Some(hc) = synced_host_cookie {
+                    config.cookie_header = Some(hc);
+                }
             }
             let entry = guard
                 .entry(config.project_id.clone())
@@ -97,6 +142,7 @@ impl DownloadManager {
         if let Err(e) = self.store.upsert_grabber_project(&status) {
             warn!(error = %e, "failed to persist grabber project");
         }
+        self.refresh_wake_timers().await;
         let redacted = status.redacted();
         self.broadcast_grabber_update(&redacted);
         Ok(redacted)
@@ -114,6 +160,7 @@ impl DownloadManager {
             flag.store(true, Ordering::SeqCst);
         }
         let _ = self.store.delete_grabber_project(project_id);
+        self.refresh_wake_timers().await;
         Ok(self.list_grabber_projects().await)
     }
 
@@ -199,23 +246,29 @@ impl DownloadManager {
         let queue_id = queue_override
             .filter(|q| !q.trim().is_empty())
             .unwrap_or(config.queue_id);
+        let should_rewrite_mirror =
+            layout == GrabberLayoutMode::MirrorDirectory && config.rewrite_links_for_offline;
 
         let start_url_parsed = Url::parse(&config.start_url).ok();
         let mut task_ids = Vec::with_capacity(selected.len());
+        let mut mirror_items = Vec::new();
+
         for res in selected {
-            let save_dir = match layout {
-                GrabberLayoutMode::FlatDirectory => base_dir.clone(),
+            let save_dir_override = match layout {
+                GrabberLayoutMode::FlatDirectory => Some(base_dir.clone()),
                 GrabberLayoutMode::MirrorDirectory => {
                     let rel_path = PathBuf::from(&res.relative_path);
-                    match rel_path.parent() {
+                    let dir = match rel_path.parent() {
                         Some(p) if !p.as_os_str().is_empty() => base_dir.join(p),
                         _ => base_dir.clone(),
-                    }
+                    };
+                    Some(dir)
                 }
+                GrabberLayoutMode::ByCategory => None,
             };
             let mut headers = HashMap::new();
             headers.insert("Referer".into(), config.start_url.clone());
-            // Never leak project Cookie to third-party external domains (AllowExternalResources).
+            // Never leak project Cookie to third-party external domains.
             if let (Some(c), Some(start_u), Ok(res_u)) = (
                 config
                     .cookie_header
@@ -224,13 +277,19 @@ impl DownloadManager {
                 start_url_parsed.as_ref(),
                 Url::parse(&res.url),
             ) {
-                if crawler::should_attach_cookie(&res_u, start_u, config.domain_scope) {
+                if probe::should_attach_cookie(&res_u, start_u, config.domain_scope) {
                     headers.insert("Cookie".into(), c.to_string());
                 }
             }
             if !config.use_site_logins {
                 headers.insert("X-ADM-Skip-Site-Login".into(), "1".into());
             }
+            let rewrite_kind = if should_rewrite_mirror {
+                classify_mirror_rewrite_kind(&res)
+            } else {
+                None
+            };
+            let res_url = res.url.clone();
             let tid = self
                 .spawn_file_download_params(FileDownloadParams {
                     url: res.url,
@@ -243,7 +302,7 @@ impl DownloadManager {
                     method: None,
                     post_body_b64: None,
                     category_override: None,
-                    save_dir_override: Some(save_dir),
+                    save_dir_override,
                     queue_id: Some(queue_id.clone()),
                     start_paused: false,
                     known_total_bytes: res.size_bytes,
@@ -254,7 +313,14 @@ impl DownloadManager {
                     prefetch_handoff: None,
                 })
                 .await;
+            if should_rewrite_mirror {
+                mirror_items.push((tid.clone(), res_url, rewrite_kind));
+            }
             task_ids.push(tid);
+        }
+
+        if should_rewrite_mirror && !mirror_items.is_empty() {
+            self.register_mirror_batch(project_id, mirror_items).await;
         }
         Ok(task_ids)
     }

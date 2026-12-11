@@ -161,6 +161,7 @@ fn make_cfg(
         target_dir: target_dir.to_string_lossy().into_owned(),
         layout_mode: GrabberLayoutMode::MirrorDirectory,
         queue_id: queue_id.into(),
+        ..Default::default()
     }
 }
 

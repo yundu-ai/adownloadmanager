@@ -282,18 +282,24 @@ impl DownloadManager {
                 }
             }
         }
+        let _ = self.run_startup_grabbers().await;
         self.refresh_wake_timers().await;
         started
     }
 
-    /// Arm or cancel the OS wake-from-sleep timer for the earliest scheduled queue with `wake_from_sleep`.
+    /// Arm or cancel the OS wake-from-sleep timer for the earliest scheduled queue or grabber project.
     pub async fn refresh_wake_timers(&self) {
         let now = self.clock.read().unwrap().now();
         let queues = self.list_queues_snapshot().await;
-        let earliest = queues
+        let queue_earliest = queues
             .iter()
             .filter_map(|q| compute_next_wake_unix_secs(&q.schedule, now))
             .min();
+        let grabber_earliest = self.earliest_grabber_wake_unix_secs(now).await;
+        let earliest = match (queue_earliest, grabber_earliest) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
 
         let prev = *self.last_scheduled_wake.lock().unwrap();
         if earliest == prev {
@@ -373,6 +379,7 @@ impl DownloadManager {
         }
 
         self.tick_sync_queues().await;
+        self.tick_grabber_schedules().await;
     }
 
     fn try_fire_schedule_edge(

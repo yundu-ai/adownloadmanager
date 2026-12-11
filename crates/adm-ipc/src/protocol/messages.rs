@@ -7,7 +7,9 @@ use super::dto::{
     QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
     TaskCompletionAction, TaskStatusDto, ZipEntryInfoDto,
 };
-use super::grabber::{GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto};
+use super::grabber::{
+    GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto, GrabberTemplateDto,
+};
 use crate::settings::{AppSettings, ConflictPolicy};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -395,6 +397,16 @@ pub enum MessageBody {
         #[serde(default)] layout_mode: Option<GrabberLayoutMode>,
         #[serde(default)] queue_id: Option<String>,
     },
+    ListGrabberTemplates,
+    GrabberTemplatesList { templates: Vec<GrabberTemplateDto> },
+    SaveGrabberTemplate { template: GrabberTemplateDto },
+    DeleteGrabberTemplate { template_id: String },
+    SyncGrabberCookie {
+        #[serde(default)] project_id: Option<String>,
+        site_url: String,
+        cookie_header: String,
+    },
+    FinalizeGrabberMirror { project_id: String },
     TaskProgress {
         task_id: String,
         url: String,

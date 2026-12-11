@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::{categories, grabber, queues, quota, settings, site_rules, Result, StoreError};
 
 /// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 12;
+pub const CURRENT_SCHEMA_VERSION: u32 = 13;
 
 pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
     let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -206,6 +206,12 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
         ensure_column(conn, "tasks", "server_etag", "TEXT")?;
         conn.pragma_update(None, "user_version", 12u32)?;
         version = 12;
+    }
+
+    if version < 13 {
+        grabber::seed_builtin_grabber_templates(conn)?;
+        conn.pragma_update(None, "user_version", 13u32)?;
+        version = 13;
     }
 
     let _ = version;

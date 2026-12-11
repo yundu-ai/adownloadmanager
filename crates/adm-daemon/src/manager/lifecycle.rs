@@ -221,6 +221,7 @@ impl DownloadManager {
         if delete_file {
             let _ = std::fs::remove_file(&p);
         }
+        self.on_task_terminal_for_mirror(task_id).await;
         if should_pump && was_active {
             self.pump_queue(&queue_id).await;
         }
@@ -331,6 +332,7 @@ impl DownloadManager {
                 );
                 (entry.status.clone(), entry.status.queue_id.clone())
             };
+            self.on_task_terminal_for_mirror(task_id).await;
             self.broadcast_task_progress(&dto);
             self.pump_queue(&qid).await;
             return true;
@@ -401,6 +403,7 @@ impl DownloadManager {
         };
 
         if let Some((dto, qid, hook)) = post_download_finalized {
+            self.on_task_terminal_for_mirror(task_id).await;
             self.broadcast_task_progress(&dto);
             self.pump_queue(&qid).await;
             self.check_queue_completion_action(&qid).await;

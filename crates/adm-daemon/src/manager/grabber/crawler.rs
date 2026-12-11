@@ -1,8 +1,8 @@
 //! Bounded concurrent BFS static site crawler for Grabber Projects.
 
 use adm_core::send_with_auth;
-use adm_ipc::{GrabberDomainScope, GrabberProjectConfigDto, GrabberResourceDto};
-use reqwest::header::{HeaderMap, HeaderValue, CONTENT_LENGTH, CONTENT_TYPE, COOKIE};
+use adm_ipc::{GrabberProjectConfigDto, GrabberResourceDto};
+use reqwest::header::HeaderValue;
 use reqwest::Method;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,62 +13,37 @@ use tokio::time::Duration;
 use tracing::info;
 use url::Url;
 
-use super::parser::{
-    classify_resource_kind, extract_css_links, extract_html_links, is_within_domain_scope,
-    normalize_crawl_url, safe_relative_path_and_filename, url_extension, ExtractedLink,
+use super::filters::{
+    dedup_resources_by_name_and_size, is_current_site_host, is_link_allowed,
+    resource_matches_filters, should_dedup_duplicates,
 };
+use super::parser::{
+    classify_resource_kind, extract_css_links, extract_html_links, normalize_crawl_url,
+    safe_relative_path_and_filename, ExtractedLink,
+};
+use super::probe::{extract_mime, headers_for_url, ProbeContext};
 use crate::manager::DownloadManager;
 
 const MAX_CRAWL_PAGES: usize = 500;
 const MAX_CRAWL_PAGE_BYTES: usize = 10 * 1024 * 1024;
 
+struct CrawlItem {
+    url: Url,
+    depth: u8,
+    ext_depth: u8,
+    is_css: bool,
+    is_external: bool,
+}
+
 struct FetchedPage {
     url: Url,
     depth: u8,
+    ext_depth: u8,
     is_css: bool,
+    is_external: bool,
     mime: Option<String>,
     body: Vec<u8>,
     size_bytes: Option<u64>,
-}
-
-struct ProbeContext<'a> {
-    start_url: &'a Url,
-    config: &'a GrabberProjectConfigDto,
-    client: &'a reqwest::Client,
-    cookie_val: &'a Option<HeaderValue>,
-    sem: &'a Arc<Semaphore>,
-    cancel: &'a Arc<AtomicBool>,
-    need_head_probe: bool,
-}
-
-/// Only send project cookies to the starting host (or its subdomains when `IncludeSubdomains` is set).
-pub(super) fn should_attach_cookie(
-    target: &Url,
-    start: &Url,
-    scope: GrabberDomainScope,
-) -> bool {
-    let cookie_scope = match scope {
-        GrabberDomainScope::IncludeSubdomains => GrabberDomainScope::IncludeSubdomains,
-        GrabberDomainScope::SameHost | GrabberDomainScope::AllowExternalResources => {
-            GrabberDomainScope::SameHost
-        }
-    };
-    is_within_domain_scope(target, start, cookie_scope, false)
-}
-
-fn headers_for_url(
-    target: &Url,
-    start: &Url,
-    cookie_val: &Option<HeaderValue>,
-    scope: GrabberDomainScope,
-) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    if let Some(cv) = cookie_val {
-        if should_attach_cookie(target, start, scope) {
-            headers.insert(COOKIE, cv.clone());
-        }
-    }
-    headers
 }
 
 async fn read_bounded_body(mut resp: reqwest::Response) -> Option<Vec<u8>> {
@@ -116,22 +91,29 @@ impl DownloadManager {
 
         let concurrency = config.max_concurrency.clamp(1, 8);
         let sem = Arc::new(Semaphore::new(concurrency));
-        let mut frontier: VecDeque<(Url, u8, bool)> = VecDeque::new();
+        let mut frontier: VecDeque<CrawlItem> = VecDeque::new();
         let mut visited_crawl: HashSet<String> = HashSet::new();
         let mut seen_assets: HashSet<String> = HashSet::new();
         let mut resources_map: HashMap<String, GrabberResourceDto> = HashMap::new();
         let mut pages_crawled = 0usize;
 
         visited_crawl.insert(normalize_crawl_url(&start_url));
-        frontier.push_back((start_url.clone(), 0, false));
+        frontier.push_back(CrawlItem {
+            url: start_url.clone(),
+            depth: 0,
+            ext_depth: 0,
+            is_css: false,
+            is_external: false,
+        });
 
         let need_head_probe = config.min_size_bytes.is_some()
             || config.max_size_bytes.is_some()
-            || !config.include_mime_prefixes.is_empty();
+            || !config.include_mime_prefixes.is_empty()
+            || should_dedup_duplicates(&config);
 
         while !frontier.is_empty() && pages_crawled < MAX_CRAWL_PAGES {
             if cancel.load(Ordering::SeqCst) {
-                let res_list = sorted_resources(&resources_map);
+                let res_list = finalize_resource_list(&resources_map, &config);
                 self.finish_grabber(&project_id, run_id, "stopped".into(), pages_crawled, res_list)
                     .await;
                 return;
@@ -148,11 +130,11 @@ impl DownloadManager {
             }
 
             let mut fetch_set: JoinSet<Option<FetchedPage>> = JoinSet::new();
-            for (idx, (cur_url, depth, is_css)) in batch.into_iter().enumerate() {
+            for (idx, item) in batch.into_iter().enumerate() {
                 let mgr = self.clone();
                 let client = client.clone();
                 let headers =
-                    headers_for_url(&cur_url, &start_url, &cookie_val, config.domain_scope);
+                    headers_for_url(&item.url, &start_url, &cookie_val, config.domain_scope);
                 let sem = sem.clone();
                 let cancel_flag = cancel.clone();
                 let use_site_logins = config.use_site_logins;
@@ -170,14 +152,14 @@ impl DownloadManager {
                         return None;
                     }
                     let auth = if use_site_logins {
-                        mgr.resolve_site_auth(cur_url.as_str()).await
+                        mgr.resolve_site_auth(item.url.as_str()).await
                     } else {
                         None
                     };
                     let resp = send_with_auth(
                         &client,
                         &Method::GET,
-                        cur_url.as_str(),
+                        item.url.as_str(),
                         &headers,
                         None,
                         auth.as_ref(),
@@ -190,7 +172,7 @@ impl DownloadManager {
                     }
                     let mime = extract_mime(resp.headers());
                     let content_len = resp.content_length();
-                    let is_text_like = is_css
+                    let is_text_like = item.is_css
                         || mime.as_deref().is_some_and(|m| {
                             m.contains("html") || m.contains("xhtml") || m.contains("css")
                         });
@@ -205,9 +187,11 @@ impl DownloadManager {
                         content_len
                     };
                     Some(FetchedPage {
-                        url: cur_url,
-                        depth,
-                        is_css,
+                        url: item.url,
+                        depth: item.depth,
+                        ext_depth: item.ext_depth,
+                        is_css: item.is_css,
+                        is_external: item.is_external,
                         mime,
                         body,
                         size_bytes,
@@ -253,11 +237,18 @@ impl DownloadManager {
                     size_bytes: page.size_bytes,
                     depth: page.depth,
                 };
-                if resource_matches_filters(&self_res, &page.url, &config) {
+                if resource_matches_filters(&self_res, &page.url, &start_url, &config) {
                     resources_map.insert(self_res.url.clone(), self_res);
                 }
 
-                if (is_html_resp || is_css_resp) && page.depth < config.max_depth {
+                let can_expand = (is_html_resp || is_css_resp)
+                    && if page.is_external {
+                        page.ext_depth <= config.external_max_depth
+                    } else {
+                        page.depth < config.max_depth
+                    };
+
+                if can_expand {
                     let text = String::from_utf8_lossy(&page.body);
                     let links = if is_css_resp {
                         extract_css_links(&text, &page.url)
@@ -266,25 +257,57 @@ impl DownloadManager {
                     };
 
                     for link in links {
-                        if !is_within_domain_scope(&link.url, &start_url, config.domain_scope, false)
-                        {
-                            continue;
-                        }
                         let norm = normalize_crawl_url(&link.url);
-                        let next_depth = if link.is_css && !is_css_resp {
-                            page.depth
-                        } else {
-                            page.depth + 1
-                        };
-                        let can_traverse =
-                            is_within_domain_scope(&link.url, &start_url, config.domain_scope, true);
+                        let link_is_external =
+                            !is_current_site_host(&link.url, &start_url, config.domain_scope);
 
-                        if (link.is_page_link || link.is_css) && can_traverse {
-                            if visited_crawl.insert(norm) {
-                                frontier.push_back((link.url, next_depth, link.is_css));
+                        if link.is_page_link || link.is_css {
+                            if is_link_allowed(&link.url, &start_url, &config, true) {
+                                if !page.is_external && !link_is_external {
+                                    let next_depth = if link.is_css && !is_css_resp {
+                                        page.depth
+                                    } else {
+                                        page.depth + 1
+                                    };
+                                    if visited_crawl.insert(norm) {
+                                        frontier.push_back(CrawlItem {
+                                            url: link.url,
+                                            depth: next_depth,
+                                            ext_depth: 0,
+                                            is_css: link.is_css,
+                                            is_external: false,
+                                        });
+                                    }
+                                } else {
+                                    let next_ext_depth = if !page.is_external {
+                                        1
+                                    } else if link.is_css && !is_css_resp {
+                                        page.ext_depth
+                                    } else {
+                                        page.ext_depth + 1
+                                    };
+                                    if next_ext_depth <= config.external_max_depth
+                                        && visited_crawl.insert(norm)
+                                    {
+                                        frontier.push_back(CrawlItem {
+                                            url: link.url,
+                                            depth: page.depth.saturating_add(1),
+                                            ext_depth: next_ext_depth,
+                                            is_css: link.is_css,
+                                            is_external: true,
+                                        });
+                                    }
+                                }
+                            } else if link.is_css
+                                && is_link_allowed(&link.url, &start_url, &config, false)
+                                && seen_assets.insert(norm.clone())
+                            {
+                                pending_assets.push((link, norm, page.depth.saturating_add(1)));
                             }
-                        } else if !link.is_page_link && seen_assets.insert(norm.clone()) {
-                            pending_assets.push((link, norm, page.depth + 1));
+                        } else if is_link_allowed(&link.url, &start_url, &config, false)
+                            && seen_assets.insert(norm.clone())
+                        {
+                            pending_assets.push((link, norm, page.depth.saturating_add(1)));
                         }
                     }
                 }
@@ -304,7 +327,7 @@ impl DownloadManager {
                     .await;
             }
 
-            let partial = sorted_resources(&resources_map);
+            let partial = finalize_resource_list(&resources_map, &config);
             self.update_grabber_progress(&project_id, run_id, pages_crawled, partial)
                 .await;
         }
@@ -314,7 +337,7 @@ impl DownloadManager {
         } else {
             "completed"
         };
-        let final_resources = sorted_resources(&resources_map);
+        let final_resources = finalize_resource_list(&resources_map, &config);
         info!(
             project_id = %project_id,
             pages_crawled,
@@ -327,159 +350,28 @@ impl DownloadManager {
             run_id,
             final_state.into(),
             pages_crawled,
-            final_resources,
+            final_resources.clone(),
         )
         .await;
-    }
 
-    async fn probe_and_record_assets(
-        &self,
-        pending: Vec<(ExtractedLink, String, u8)>,
-        pctx: &ProbeContext<'_>,
-        resources_map: &mut HashMap<String, GrabberResourceDto>,
-    ) {
-        if !pctx.need_head_probe {
-            for (link, norm, depth) in pending {
-                let kind = classify_resource_kind(&link.url, None, link.hint_kind);
-                let (rel, fname) = safe_relative_path_and_filename(&link.url, pctx.start_url, false);
-                let item = GrabberResourceDto {
-                    url: norm.clone(),
-                    relative_path: rel,
-                    filename: fname,
-                    resource_kind: kind,
-                    mime: None,
-                    size_bytes: None,
-                    depth,
-                };
-                if resource_matches_filters(&item, &link.url, pctx.config) {
-                    resources_map.insert(norm, item);
-                }
-            }
-            return;
-        }
-
-        let mut head_set: JoinSet<Option<(String, Url, GrabberResourceDto)>> = JoinSet::new();
-        for (link, norm, depth) in pending {
-            let mgr = self.clone();
-            let client = pctx.client.clone();
-            let headers = headers_for_url(
-                &link.url,
-                pctx.start_url,
-                pctx.cookie_val,
-                pctx.config.domain_scope,
-            );
-            let sem = pctx.sem.clone();
-            let cancel_flag = pctx.cancel.clone();
-            let start = pctx.start_url.clone();
-            let use_site_logins = pctx.config.use_site_logins;
-
-            head_set.spawn(async move {
-                if cancel_flag.load(Ordering::SeqCst) {
-                    return None;
-                }
-                let _permit = sem.acquire_owned().await.ok()?;
-                let auth = if use_site_logins {
-                    mgr.resolve_site_auth(link.url.as_str()).await
-                } else {
-                    None
-                };
-                let (mut res_mime, mut res_size) = (None, None);
-                if let Ok(head_resp) = send_with_auth(
-                    &client,
-                    &Method::HEAD,
-                    link.url.as_str(),
-                    &headers,
-                    None,
-                    auth.as_ref(),
-                    Some(Duration::from_secs(5)),
-                )
-                .await
-                {
-                    if head_resp.status().is_success() {
-                        res_mime = extract_mime(head_resp.headers());
-                        res_size = head_resp
-                            .headers()
-                            .get(CONTENT_LENGTH)
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|s| s.parse::<u64>().ok());
-                    }
-                }
-                let kind = classify_resource_kind(&link.url, res_mime.as_deref(), link.hint_kind);
-                let (rel, fname) = safe_relative_path_and_filename(&link.url, &start, false);
-                let item = GrabberResourceDto {
-                    url: norm.clone(),
-                    relative_path: rel,
-                    filename: fname,
-                    resource_kind: kind,
-                    mime: res_mime,
-                    size_bytes: res_size,
-                    depth,
-                };
-                Some((norm, link.url, item))
-            });
-        }
-
-        while let Some(joined) = head_set.join_next().await {
-            if pctx.cancel.load(Ordering::SeqCst) {
-                head_set.abort_all();
-                break;
-            }
-            if let Ok(Some((norm, url, item))) = joined {
-                if resource_matches_filters(&item, &url, pctx.config) {
-                    resources_map.insert(norm, item);
-                }
-            }
+        if final_state == "completed" && config.auto_download && !final_resources.is_empty() {
+            let urls: Vec<String> = final_resources.iter().map(|r| r.url.clone()).collect();
+            let _ = self
+                .enqueue_grabber_resources(&project_id, &urls, None, None, None)
+                .await;
         }
     }
 }
 
-fn extract_mime(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
-}
-
-fn sorted_resources(map: &HashMap<String, GrabberResourceDto>) -> Vec<GrabberResourceDto> {
+fn finalize_resource_list(
+    map: &HashMap<String, GrabberResourceDto>,
+    cfg: &GrabberProjectConfigDto,
+) -> Vec<GrabberResourceDto> {
     let mut out: Vec<GrabberResourceDto> = map.values().cloned().collect();
     out.sort_by(|a, b| {
         a.relative_path
             .cmp(&b.relative_path)
             .then_with(|| a.url.cmp(&b.url))
     });
-    out
-}
-
-fn resource_matches_filters(
-    res: &GrabberResourceDto,
-    url: &Url,
-    cfg: &GrabberProjectConfigDto,
-) -> bool {
-    if !cfg.include_extensions.is_empty() {
-        let ext = url_extension(url).unwrap_or_default();
-        if !cfg.include_extensions.iter().any(|e| e == &ext) {
-            return false;
-        }
-    }
-    if !cfg.include_mime_prefixes.is_empty() {
-        let mime = res.mime.as_deref().unwrap_or("");
-        if !cfg
-            .include_mime_prefixes
-            .iter()
-            .any(|p| mime.starts_with(&p.to_ascii_lowercase()))
-        {
-            return false;
-        }
-    }
-    if let Some(min_sz) = cfg.min_size_bytes {
-        if res.size_bytes.is_none_or(|sz| sz < min_sz) {
-            return false;
-        }
-    }
-    if let Some(max_sz) = cfg.max_size_bytes {
-        if res.size_bytes.is_some_and(|sz| sz > max_sz) {
-            return false;
-        }
-    }
-    true
+    dedup_resources_by_name_and_size(out, cfg)
 }

@@ -133,6 +133,21 @@ pub fn extract_html_links(html: &str, page_url: &Url) -> Vec<ExtractedLink> {
         if let Some(raw_val) = find_attr(&attrs, attr_name) {
             push_resolved_link(&base, &raw_val, hint_kind, is_page, is_css, &mut seen, &mut out);
         }
+        if tag_name == "video" {
+            if let Some(poster) = find_attr(&attrs, "poster") {
+                push_resolved_link(&base, &poster, "image", false, false, &mut seen, &mut out);
+            }
+        }
+        if tag_name == "img" || tag_name == "source" {
+            if let Some(srcset) = find_attr(&attrs, "srcset") {
+                let ss_hint = if tag_name == "img" { "image" } else { "media" };
+                for entry in split_srcset_entries(&srcset) {
+                    if let Some(url_part) = entry.split_whitespace().next() {
+                        push_resolved_link(&base, url_part, ss_hint, false, false, &mut seen, &mut out);
+                    }
+                }
+            }
+        }
     }
 
     // Also inspect inline `<style>` or `style="..."` `url(...)` references.
@@ -368,6 +383,36 @@ fn find_attr(attrs: &[(String, String)], name: &str) -> Option<String> {
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(name))
         .map(|(_, v)| v.clone())
+}
+
+/// Split an HTML `srcset` attribute into candidate entries without breaking `data:` URIs.
+pub(super) fn split_srcset_entries(raw: &str) -> Vec<&str> {
+    let mut entries = Vec::new();
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let start = i;
+        let is_data = raw[i..].len() >= 5 && raw[i..i + 5].eq_ignore_ascii_case("data:");
+        if is_data {
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+        }
+        while i < bytes.len() && bytes[i] != b',' {
+            i += 1;
+        }
+        entries.push(raw[start..i].trim());
+        if i < bytes.len() && bytes[i] == b',' {
+            i += 1;
+        }
+    }
+    entries
 }
 
 #[cfg(test)]

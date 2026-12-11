@@ -256,6 +256,9 @@ impl DownloadManager {
             if let Some(stored) = stored_to_persist {
                 let _ = mgr.store.upsert_task(&stored);
             }
+            if final_status == "completed" || final_status == "skipped" {
+                mgr.on_task_terminal_for_mirror(&tid).await;
+            }
             if let Some(st) = broadcast_dto {
                 mgr.broadcast_task_progress(&st);
                 if st.status == "quota_paused" {

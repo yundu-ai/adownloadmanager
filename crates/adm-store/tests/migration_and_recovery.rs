@@ -410,9 +410,19 @@ fn migrates_v10_db_to_v11_and_persists_task_queue_template_and_quota_fields() {
         assert!(q.force_shutdown);
 
         let tpls = store.list_grabber_templates().unwrap();
-        assert_eq!(tpls.len(), 1);
-        assert_eq!(tpls[0].template_id, "tpl-images");
-        assert!(tpls[0].is_builtin);
+        assert_eq!(tpls.len(), 5);
+        assert!(tpls.iter().any(|t| t.template_id == "tpl-images" && t.is_builtin));
+        for preset in [
+            "preset-all-images",
+            "preset-all-media",
+            "preset-all-docs",
+            "preset-offline-mirror",
+        ] {
+            assert!(
+                tpls.iter().any(|t| t.template_id == preset && t.is_builtin),
+                "missing seeded builtin preset {preset}"
+            );
+        }
 
         assert_eq!(store.sum_quota_bytes_since(100).unwrap(), 1024 + 2048 + 4096);
     }
