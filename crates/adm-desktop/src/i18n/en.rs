@@ -1,4 +1,5 @@
 use super::task_ui::{EN_CONTEXT_MENU, EN_DIALOGS, EN_INSPECTOR};
+use super::windows::EN_WINDOWS;
 use super::{
     CommonStrings, SidebarStrings, StatusStrings, Strings, TableStrings, TopBarStrings,
     TrayStrings, ViewStrings,
@@ -145,4 +146,5 @@ pub static EN: Strings = Strings {
     context_menu: &EN_CONTEXT_MENU,
     inspector: &EN_INSPECTOR,
     dialogs: &EN_DIALOGS,
+    windows: &EN_WINDOWS,
 };

@@ -1,0 +1,481 @@
+/* Independent Native Windows Styling (b38CxuajQ mist + emerald green + small radius) */
+
+.adm-win-shell {
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  color: var(--foreground);
+  overflow: hidden;
+}
+
+.adm-win-header {
+  flex-shrink: 0;
+  padding: 12px 14px;
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--sidebar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.adm-win-header-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.adm-win-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.adm-win-filename,
+.adm-drag-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adm-win-subrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+.adm-win-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adm-win-footer {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-top: var(--border-width) solid var(--border);
+  background: var(--sidebar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adm-win-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adm-win-card,
+.adm-prog-hero {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: var(--border-width) solid var(--border);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adm-win-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+/* Badges */
+.adm-badge-ok,
+.adm-badge-warn,
+.adm-badge-muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.adm-badge-ok {
+  background: var(--accent-soft);
+  color: var(--status-success);
+}
+
+.adm-badge-warn {
+  background: var(--warning-soft);
+  color: var(--status-warning);
+}
+
+.adm-badge-muted {
+  font-weight: 500;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+/* Download Offer Window */
+.adm-offer-url-box {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.adm-prefetch-box {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: var(--border-width) solid color-mix(in oklch, var(--accent-brand) 30%, var(--border));
+  background: var(--accent-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adm-prefetch-box.is-failed {
+  border-color: color-mix(in oklch, var(--status-danger) 40%, var(--border));
+  background: var(--danger-soft);
+}
+
+.adm-prefetch-track {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--background) 70%, var(--muted));
+  overflow: hidden;
+}
+
+.adm-prefetch-fill {
+  height: 100%;
+  background: var(--accent-brand);
+  transition: width var(--transition-fast);
+}
+
+.adm-offer-dup-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: var(--border-width) solid color-mix(in oklch, var(--status-warning) 50%, var(--border));
+  background: var(--warning-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Floating Drop Target Window (~220x156) */
+.adm-drop-shell {
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  position: relative;
+}
+
+.adm-drop-inner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.adm-drop-topbar {
+  height: 26px;
+  padding: 0 8px;
+  background: var(--sidebar);
+  border-bottom: var(--border-width) solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.adm-drop-topbar:active { cursor: grabbing; }
+
+.adm-drop-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.adm-drop-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent-brand);
+}
+
+.adm-drop-zone {
+  flex: 1;
+  min-height: 0;
+  margin: 6px 8px 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  border: 1.5px dashed color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+  background: var(--sidebar);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  transition: border-color var(--transition-fast), background var(--transition-fast),
+    transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.adm-drop-zone.is-drag-over {
+  border-color: var(--accent-brand);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  animation: adm-drop-pulse 1.1s ease-in-out infinite;
+}
+
+.adm-drop-zone.is-captured {
+  border-color: var(--status-success);
+  background: var(--accent-soft);
+  animation: adm-capture-pop 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.adm-drop-icon {
+  color: var(--accent-brand);
+  display: inline-flex;
+}
+
+.adm-drop-hint {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+}
+
+.adm-drop-feedback {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--status-success);
+}
+
+.adm-drop-feedback.is-warn { color: var(--status-warning); }
+
+.adm-drop-quickbar {
+  flex-shrink: 0;
+  padding: 4px 8px 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.adm-drop-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--input);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.adm-drop-input:focus {
+  outline: none;
+  border-color: var(--accent-brand);
+}
+
+.adm-drop-mini-btn {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--border);
+  background: var(--sidebar);
+  color: var(--foreground);
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.adm-drop-mini-btn:hover { background: var(--accent); }
+
+.adm-drop-mini-btn.is-primary {
+  background: var(--accent-brand);
+  border-color: var(--accent-brand);
+  color: var(--accent-fg);
+}
+
+.adm-drop-ctx-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 148px;
+  padding: 4px;
+  border-radius: var(--radius);
+  border: var(--border-width) solid var(--border);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 10px 26px oklch(0 0 0 / 26%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adm-drop-ctx-item {
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.adm-drop-ctx-item:hover { background: var(--accent); }
+
+/* Task Progress Window */
+.adm-prog-bar-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--muted);
+  overflow: hidden;
+}
+
+.adm-prog-bar-fill {
+  position: relative;
+  height: 100%;
+  background: var(--accent-brand);
+  border-radius: 999px;
+  overflow: hidden;
+  transition: width var(--transition-fast);
+}
+
+.adm-prog-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.adm-prog-metric {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--sidebar);
+  border: var(--border-width) solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adm-prog-metric-k {
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+
+.adm-prog-metric-v {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.adm-pin-btn.is-pinned {
+  background: var(--accent-soft);
+  border-color: var(--accent-brand);
+  color: var(--accent-brand);
+}
+
+/* Download Complete Window */
+.adm-complete-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.adm-complete-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--status-success);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.adm-drag-file-chip {
+  padding: 9px 11px;
+  border-radius: var(--radius);
+  border: 1.5px dashed color-mix(in oklch, var(--accent-brand) 55%, var(--border));
+  background: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: grab;
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.adm-drag-file-chip:hover {
+  border-color: var(--accent-brand);
+  transform: translateY(-1px);
+}
+
+.adm-drag-file-chip:active { cursor: grabbing; }
+
+.adm-drag-file-left {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-drag-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@keyframes adm-drop-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--accent-soft); }
+  50% { box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent-brand) 26%, transparent); }
+}
+
+@keyframes adm-capture-pop {
+  0% { transform: scale(0.97); }
+  50% { transform: scale(1.015); }
+  100% { transform: scale(1); }
+}

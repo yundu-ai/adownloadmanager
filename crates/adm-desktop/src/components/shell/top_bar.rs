@@ -7,7 +7,8 @@ use crate::format::format_speed;
 use crate::i18n::tr;
 use crate::icons::{
     IconBroom, IconClipboard, IconFilm, IconGauge, IconGlobe, IconMonitor, IconMoon, IconPause,
-    IconPlay, IconPlus, IconSearch, IconSidebar, IconSliders, IconStop, IconSun, IconTrash, IconX,
+    IconPlay, IconPlus, IconSearch, IconSidebar, IconSliders, IconStop, IconSun, IconTarget,
+    IconTrash, IconX,
 };
 use crate::prefs::{save_prefs, ThemeMode};
 use crate::state::{ActiveDialog, ActiveView, DesktopState};
@@ -23,7 +24,9 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let total_speed = snap.total_speed_bps();
     let limiter_enabled = snap.settings.speed_limiter_enabled;
     let limit_kbps = snap.settings.global_speed_limit_kbps;
+    let drop_target_enabled = snap.settings.drop_target_enabled;
     let pending_offers_count = snap.pending_offers.len();
+    let first_offer_id = snap.pending_offers.first().map(|o| o.offer_id.clone());
     let selected_ids = snap.selected_ids.clone();
     let visible_toolbar = snap.prefs.ordered_visible_toolbar_items();
     let quota_paused_count = snap
@@ -50,6 +53,7 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     };
 
     let ipc_limiter = ipc.clone();
+    let ipc_drop_target = ipc.clone();
     let ipc_lang = ipc.clone();
     let has_selection = !selected_ids.is_empty();
 
@@ -134,7 +138,14 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             // Right: Speed & Limiter/Quota Capsule + Theme Cycle + 中文 / EN Switcher
             div { class: "adm-topbar-right",
                 if pending_offers_count > 0 {
-                    span { class: "adm-pill-info num",
+                    button {
+                        class: "adm-btn adm-btn-subtle adm-btn-xs adm-pill-info num",
+                        "data-testid": "btn-pending-offers-pill",
+                        onclick: move |_| {
+                            if let Some(ref oid) = first_offer_id {
+                                state.write().ui.pending_offer_window_id = Some(oid.clone());
+                            }
+                        },
                         "{s.top_bar.pending_offers_prefix}: {pending_offers_count}"
                     }
                 }
@@ -158,6 +169,26 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     if quota_paused_count > 0 {
                         span { class: "adm-pill-warn", "{s.top_bar.quota_pill_active}" }
                     }
+                }
+                button {
+                    class: if drop_target_enabled {
+                        "adm-btn adm-btn-subtle adm-btn-icon adm-pin-btn is-pinned"
+                    } else {
+                        "adm-btn adm-btn-subtle adm-btn-icon"
+                    },
+                    title: "{s.windows.toggle_drop_target}",
+                    "data-testid": "btn-toggle-drop-target",
+                    onclick: move |_| {
+                        let next_settings = {
+                            let mut st = state.write();
+                            st.settings.drop_target_enabled = !st.settings.drop_target_enabled;
+                            st.settings.clone()
+                        };
+                        ipc_drop_target.send(MessageBody::UpdateSettings {
+                            settings: next_settings,
+                        });
+                    },
+                    IconTarget { size: 15 }
                 }
                 button {
                     class: "adm-btn adm-btn-subtle adm-btn-icon",

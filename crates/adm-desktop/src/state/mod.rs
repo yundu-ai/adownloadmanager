@@ -131,6 +131,7 @@ pub struct UiState {
     pub active_view: ActiveView,
     pub active_dialog: Option<ActiveDialog>,
     pub pending_progress_window_task_id: Option<String>,
+    pub pending_offer_window_id: Option<String>,
     pub theme: ThemeMode,
     pub preset: VisualPreset,
     pub density: DensityMode,
@@ -149,6 +150,7 @@ impl Default for UiState {
             active_view: ActiveView::Tasks,
             active_dialog: None,
             pending_progress_window_task_id: None,
+            pending_offer_window_id: None,
             theme: ThemeMode::System,
             preset: VisualPreset::Modern,
             density: DensityMode::Comfortable,
@@ -162,11 +164,15 @@ impl Default for UiState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ApplyOutcome {
     pub needs_task_list_refresh: bool,
     pub focus_window: bool,
     pub exit_app: bool,
+    pub opened_offer_ids: Vec<String>,
+    pub resolved_offer_ids: Vec<String>,
+    pub started_progress_task_ids: Vec<String>,
+    pub completed_task_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +214,7 @@ impl DesktopState {
             active_view: ActiveView::Tasks,
             active_dialog: None,
             pending_progress_window_task_id: None,
+            pending_offer_window_id: None,
             theme: prefs.theme,
             preset: prefs.preset,
             density: prefs.density,

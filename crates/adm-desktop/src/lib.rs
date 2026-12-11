@@ -1,12 +1,15 @@
 pub mod app;
 pub mod bootstrap;
+pub mod clipboard_monitor;
 pub mod components;
 pub mod format;
 pub mod headers;
 pub mod i18n;
 pub mod icons;
 pub mod ipc_client;
+pub mod native_ops;
 pub mod prefs;
 pub mod state;
 pub mod tray;
 pub mod window_ops;
+pub mod windows;

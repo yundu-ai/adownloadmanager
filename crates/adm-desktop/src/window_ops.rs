@@ -5,6 +5,12 @@ use std::path::{Path, PathBuf};
 use crate::format::format_speed;
 use crate::i18n::{tr, Language};
 
+pub use crate::native_ops::{
+    build_local_file_uri, extract_urls_from_drop_parts, extract_urls_from_drop_text,
+    extract_urls_from_link_file, file_drag_payload, guess_mime_from_filename,
+    open_file_with_system, FileDragPayload, MAX_LINK_FILE_BYTES,
+};
+
 /// Format main window title with live aggregate progress badge and total speed while downloading.
 pub fn format_window_title(
     lang: Language,

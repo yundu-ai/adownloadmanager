@@ -1,11 +1,19 @@
-use adm_ipc::{AppSettings, MessageBody, QueueCompletionAction, TaskStatusDto, MAIN_QUEUE_ID};
+use adm_ipc::{
+    is_active_task_status, AppSettings, MessageBody, QueueCompletionAction, TaskStatusDto,
+    MAIN_QUEUE_ID,
+};
 use std::collections::HashMap;
 
 use super::{
-    ApplyOutcome, ConnectionStatus, DesktopState, DuplicateUrlPending, PowerCountdownState,
-    QuotaStatusState,
+    is_completed_status, ApplyOutcome, ConnectionStatus, DesktopState, DuplicateUrlPending,
+    PowerCountdownState, QuotaStatusState,
 };
 use crate::i18n::Language;
+
+fn is_progress_window_trigger_status(status: &str) -> bool {
+    let lower = status.to_ascii_lowercase();
+    lower.starts_with("downloading") || lower.starts_with("recording")
+}
 
 impl DesktopState {
     /// Pure domain reducer applying an incoming `adm-ipc` `MessageBody` into `DesktopState`.
@@ -22,6 +30,16 @@ impl DesktopState {
                 self.connection.ws_url = ws_url;
             }
             MessageBody::TaskList { tasks } => {
+                for task in &tasks {
+                    if is_completed_status(&task.status)
+                        && self
+                            .tasks
+                            .get(&task.task_id)
+                            .is_some_and(|prev| is_active_task_status(&prev.status))
+                    {
+                        outcome.completed_task_ids.push(task.task_id.clone());
+                    }
+                }
                 self.replace_tasks(tasks);
             }
             MessageBody::TaskProgress {
@@ -39,6 +57,20 @@ impl DesktopState {
                 recorded_duration_secs,
                 segments,
             } => {
+                let prev_status = self.tasks.get(&task_id).map(|t| t.status.clone());
+                let entered_progress = is_progress_window_trigger_status(&status)
+                    && !prev_status
+                        .as_deref()
+                        .is_some_and(is_progress_window_trigger_status);
+                if entered_progress {
+                    outcome.started_progress_task_ids.push(task_id.clone());
+                }
+                let became_completed = is_completed_status(&status)
+                    && prev_status.as_deref().is_some_and(is_active_task_status);
+                if became_completed {
+                    outcome.completed_task_ids.push(task_id.clone());
+                }
+
                 if let Some(existing) = self.tasks.get_mut(&task_id) {
                     if !url.is_empty() {
                         existing.url = url;
@@ -156,23 +188,36 @@ impl DesktopState {
                 self.grabber_templates = templates;
             }
             MessageBody::PendingOffersList { offers } => {
+                let prev_ids: std::collections::HashSet<&str> = self
+                    .pending_offers
+                    .iter()
+                    .map(|o| o.offer_id.as_str())
+                    .collect();
+                for o in &offers {
+                    if !prev_ids.contains(o.offer_id.as_str()) {
+                        outcome.opened_offer_ids.push(o.offer_id.clone());
+                    }
+                }
                 self.pending_offers = offers;
             }
             MessageBody::DownloadOfferPending { offer } => {
+                let offer_id = offer.offer_id.clone();
                 if let Some(existing) = self
                     .pending_offers
                     .iter_mut()
-                    .find(|o| o.offer_id == offer.offer_id)
+                    .find(|o| o.offer_id == offer_id)
                 {
                     *existing = offer;
                 } else {
                     self.pending_offers.push(offer);
+                    outcome.opened_offer_ids.push(offer_id);
                 }
             }
             MessageBody::DownloadOfferResolved {
                 offer_id, accepted, ..
             } => {
                 self.pending_offers.retain(|o| o.offer_id != offer_id);
+                outcome.resolved_offer_ids.push(offer_id);
                 if accepted {
                     outcome.needs_task_list_refresh = true;
                 }

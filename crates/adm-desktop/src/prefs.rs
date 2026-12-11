@@ -227,6 +227,8 @@ pub struct DesktopUiPrefs {
     pub url_history: Vec<String>,
     #[serde(default = "default_show_complete_window")]
     pub show_complete_window: bool,
+    #[serde(default)]
+    pub progress_start_minimized: bool,
 }
 
 impl Default for DesktopUiPrefs {
@@ -246,6 +248,7 @@ impl Default for DesktopUiPrefs {
             toolbar_items: default_toolbar_items(),
             url_history: Vec::new(),
             show_complete_window: true,
+            progress_start_minimized: false,
         }
     }
 }

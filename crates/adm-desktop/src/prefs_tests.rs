@@ -16,6 +16,7 @@ fn roundtrips_ui_prefs_to_disk_and_handles_corrupt_json() {
     custom.reduced_motion = true;
     custom.language = "en".into();
     custom.show_complete_window = false;
+    custom.progress_start_minimized = true;
     custom.column_widths.insert("filename".into(), 320);
     custom.push_url_history("https://example.com/a.zip");
     custom.push_url_history("https://example.com/b.iso");

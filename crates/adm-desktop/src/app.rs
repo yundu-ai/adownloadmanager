@@ -13,6 +13,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use crate::bootstrap::DesktopLaunchContext;
+use crate::clipboard_monitor::run_clipboard_monitor_loop;
 use crate::components::dialogs::DialogHost;
 use crate::components::shell::ShellFrame;
 use crate::ipc_client::{AdmWsClient, WsClientConfig, WsEvent};
@@ -22,6 +23,8 @@ use crate::tray::{DesktopTray, TrayAction};
 use crate::window_ops::{
     format_window_title, show_and_focus_window, sync_native_window, toggle_window_visibility,
 };
+use crate::windows::manager::{apply_window_outcome, dispatch_host_command, WindowManager};
+use crate::windows::WindowBridge;
 
 pub const THEME_CSS: &str = include_str!("../assets/theme.css");
 pub const LAYOUT_CSS: &str = include_str!("../assets/layout.css");
@@ -201,15 +204,32 @@ pub fn App() -> Element {
     let ipc = ws_init.0.clone();
     let rx_slot = ws_init.1.clone();
 
-    // Shutdown WS cleanly when root component drops.
+    // Shared reactive bridge & multi-window orchestrator for independent native child windows.
+    let bridge_init = use_hook(|| {
+        let (bridge, host_rx) = WindowBridge::new(state.peek().clone(), ipc.clone());
+        (
+            bridge,
+            Rc::new(RefCell::new(Some(host_rx))),
+            WindowManager::new(),
+        )
+    });
+    let bridge = bridge_init.0.clone();
+    let host_rx_slot = bridge_init.1.clone();
+    let window_mgr = bridge_init.2.clone();
+
+    // Shutdown WS and close child windows cleanly when root component drops.
     let ipc_drop = ipc.clone();
+    let mgr_drop = window_mgr.clone();
     use_drop(move || {
+        mgr_drop.close_all();
         ipc_drop.shutdown();
     });
 
-    // Feed incoming WebSocket events into reactive DesktopState.
+    // Feed incoming WebSocket events into reactive DesktopState and trigger native child windows.
     let ipc_corr = ipc.clone();
     let desktop_corr = desktop_opt.clone();
+    let bridge_corr = bridge.clone();
+    let mgr_corr = window_mgr.clone();
     use_hook(|| {
         let maybe_rx: Option<mpsc::UnboundedReceiver<WsEvent>> = rx_slot.borrow_mut().take();
         if let Some(mut rx) = maybe_rx {
@@ -219,19 +239,31 @@ pub fn App() -> Element {
                     match ev {
                         WsEvent::StatusChanged(status) => {
                             st_sig.write().set_connection_status(status);
+                            bridge_corr.publish(st_sig.peek().clone());
                         }
                         WsEvent::Message(msg) => {
-                            let outcome = st_sig.write().apply_message(msg);
+                            let (outcome, snap) = {
+                                let mut guard = st_sig.write();
+                                let out = guard.apply_message(msg);
+                                (out, guard.clone())
+                            };
+                            bridge_corr.publish(snap.clone());
                             if outcome.needs_task_list_refresh {
                                 ipc_corr.send(MessageBody::ListTasks);
                             }
-                            if outcome.focus_window {
-                                if let Some(ref desktop) = desktop_corr {
+                            if let Some(ref desktop) = desktop_corr {
+                                apply_window_outcome(
+                                    &mgr_corr,
+                                    desktop,
+                                    &bridge_corr,
+                                    &snap,
+                                    &outcome,
+                                );
+                                if outcome.focus_window {
                                     show_and_focus_window(desktop);
                                 }
-                            }
-                            if outcome.exit_app {
-                                if let Some(ref desktop) = desktop_corr {
+                                if outcome.exit_app {
+                                    mgr_corr.close_all();
                                     desktop.set_close_behavior(WindowCloseBehaviour::WindowCloses);
                                     desktop.close();
                                 }
@@ -243,10 +275,35 @@ pub fn App() -> Element {
         }
     });
 
-    // Native desktop tray + window title/progress/close-to-tray bridge (skipped under SSR).
+    // Process host commands sent back from independent child windows and run clipboard monitor.
+    let desktop_host = desktop_opt.clone();
+    let ipc_host = ipc.clone();
+    let mgr_host = window_mgr.clone();
+    let bridge_clip = bridge.clone();
+    let ipc_clip = ipc.clone();
+    use_hook(|| {
+        if let Some(desktop) = desktop_host {
+            if let Some(mut host_rx) = host_rx_slot.borrow_mut().take() {
+                let mut st_sig = state;
+                spawn(async move {
+                    while let Some(cmd) = host_rx.recv().await {
+                        dispatch_host_command(cmd, &mut st_sig, &ipc_host, &desktop, &mgr_host);
+                    }
+                });
+            }
+            spawn(run_clipboard_monitor_loop(bridge_clip.subscribe(), ipc_clip));
+        }
+    });
+
+    // Native desktop tray + multi-window + title/progress/close-to-tray bridge (skipped under SSR).
     if desktop_opt.is_some() {
         return rsx! {
-            DesktopNativeBridge { state, ipc: ipc.clone() }
+            DesktopNativeBridge {
+                state,
+                ipc: ipc.clone(),
+                bridge,
+                window_mgr,
+            }
             ShellRoot { state, ipc }
         };
     }
@@ -257,7 +314,12 @@ pub fn App() -> Element {
 }
 
 #[component]
-fn DesktopNativeBridge(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
+fn DesktopNativeBridge(
+    mut state: Signal<DesktopState>,
+    ipc: IpcHandle,
+    bridge: WindowBridge,
+    window_mgr: WindowManager,
+) -> Element {
     let desktop = dioxus::desktop::use_window();
     let initial_lang = state.peek().ui.language;
     let tray_cell: Rc<RefCell<Option<DesktopTray>>> =
@@ -267,41 +329,59 @@ fn DesktopNativeBridge(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
     let tray_for_menu = tray_cell.clone();
     let desktop_for_menu = desktop.clone();
     let ipc_for_menu = ipc.clone();
+    let mgr_for_menu = window_mgr.clone();
     use_tray_menu_event_handler(move |ev| {
         let action = tray_for_menu
             .borrow()
             .as_ref()
             .and_then(|tray| tray.action_for_menu_id(ev.id()));
         if let Some(act) = action {
-            dispatch_tray_action(act, &mut state, &ipc_for_menu, &desktop_for_menu);
+            dispatch_tray_action(act, &mut state, &ipc_for_menu, &desktop_for_menu, &mgr_for_menu);
         }
     });
 
     // Handle left-click on tray icon to toggle main window visibility.
     let desktop_for_icon = desktop.clone();
     let ipc_for_icon = ipc.clone();
+    let mgr_for_icon = window_mgr.clone();
     use_tray_icon_event_handler(move |ev| {
         if let Some(act) = DesktopTray::action_for_tray_event(ev) {
-            dispatch_tray_action(act, &mut state, &ipc_for_icon, &desktop_for_icon);
+            dispatch_tray_action(act, &mut state, &ipc_for_icon, &desktop_for_icon, &mgr_for_icon);
         }
     });
 
-    // Keep native window title badge, taskbar progress, close-to-tray, and tray tooltip synced.
+    // Keep child windows, native window title badge, taskbar progress, close-to-tray, and tray synced.
     let tray_for_sync = tray_cell.clone();
     let desktop_for_sync = desktop.clone();
+    let bridge_for_sync = bridge.clone();
+    let mgr_for_sync = window_mgr.clone();
     use_effect(move || {
-        let snap = state.read();
+        let snap = state.read().clone();
         let lang = snap.ui.language;
         let total_speed = snap.total_speed_bps();
         let active_count = snap.sidebar_counts().active;
         let active_progress = snap.aggregate_active_progress();
         let close_to_tray = snap.settings.close_to_tray;
         let limiter_enabled = snap.settings.speed_limiter_enabled;
+        let drop_target_enabled = snap.settings.drop_target_enabled;
+        let pending_progress_tid = snap.ui.pending_progress_window_task_id.clone();
+        let pending_offer_id = snap.ui.pending_offer_window_id.clone();
         let has_quota_paused = snap
             .quota
             .as_ref()
             .is_some_and(|q| q.has_paused_tasks());
-        drop(snap);
+
+        bridge_for_sync.publish(snap);
+        mgr_for_sync.sync_drop_target(&desktop_for_sync, &bridge_for_sync, drop_target_enabled);
+
+        if let Some(tid) = pending_progress_tid {
+            state.write().ui.pending_progress_window_task_id = None;
+            mgr_for_sync.open_progress(&desktop_for_sync, &bridge_for_sync, tid, false);
+        }
+        if let Some(oid) = pending_offer_id {
+            state.write().ui.pending_offer_window_id = None;
+            mgr_for_sync.open_offer(&desktop_for_sync, &bridge_for_sync, oid);
+        }
 
         let tray_available = {
             let mut guard = tray_for_sync.borrow_mut();
@@ -333,6 +413,7 @@ fn dispatch_tray_action(
     state: &mut Signal<DesktopState>,
     ipc: &IpcHandle,
     desktop: &DesktopContext,
+    window_mgr: &WindowManager,
 ) {
     match action {
         TrayAction::ToggleMainWindow => {
@@ -382,6 +463,7 @@ fn dispatch_tray_action(
             ipc.send(MessageBody::PauseAllTasks);
         }
         TrayAction::Quit => {
+            window_mgr.close_all();
             ipc.shutdown();
             desktop.set_close_behavior(WindowCloseBehaviour::WindowCloses);
             desktop.close();

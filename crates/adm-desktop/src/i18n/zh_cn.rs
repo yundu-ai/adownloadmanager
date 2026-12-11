@@ -1,4 +1,5 @@
 use super::task_ui::{ZH_CN_CONTEXT_MENU, ZH_CN_DIALOGS, ZH_CN_INSPECTOR};
+use super::windows::ZH_CN_WINDOWS;
 use super::{
     CommonStrings, SidebarStrings, StatusStrings, Strings, TableStrings, TopBarStrings,
     TrayStrings, ViewStrings,
@@ -145,4 +146,5 @@ pub static ZH_CN: Strings = Strings {
     context_menu: &ZH_CN_CONTEXT_MENU,
     inspector: &ZH_CN_INSPECTOR,
     dialogs: &ZH_CN_DIALOGS,
+    windows: &ZH_CN_WINDOWS,
 };

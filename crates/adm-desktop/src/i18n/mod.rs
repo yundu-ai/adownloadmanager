@@ -1,9 +1,11 @@
 mod en;
 pub mod task_ui;
+pub mod windows;
 mod zh_cn;
 
 use serde::{Deserialize, Serialize};
 pub use task_ui::{ContextMenuStrings, DialogStrings, InspectorStrings};
+pub use windows::WindowStrings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
@@ -57,6 +59,7 @@ pub struct Strings {
     pub context_menu: &'static ContextMenuStrings,
     pub inspector: &'static InspectorStrings,
     pub dialogs: &'static DialogStrings,
+    pub windows: &'static WindowStrings,
 }
 
 pub struct CommonStrings {

@@ -179,3 +179,38 @@ pub fn IconBroom(props: IconProps) -> Element {
         }
     }
 }
+
+#[component]
+pub fn IconPin(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M12 17v5" }
+            path { d: "M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" }
+        }
+    }
+}
+
+#[component]
+pub fn IconTarget(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            circle { cx: "12", cy: "12", r: "9" }
+            circle { cx: "12", cy: "12", r: "4.5" }
+            circle { cx: "12", cy: "12", r: "1.5", fill: "currentColor" }
+        }
+    }
+}
+
+#[component]
+pub fn IconGrip(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "currentColor", stroke: "none",
+            circle { cx: "9", cy: "6", r: "1.5" }
+            circle { cx: "15", cy: "6", r: "1.5" }
+            circle { cx: "9", cy: "12", r: "1.5" }
+            circle { cx: "15", cy: "12", r: "1.5" }
+            circle { cx: "9", cy: "18", r: "1.5" }
+            circle { cx: "15", cy: "18", r: "1.5" }
+        }
+    }
+}
