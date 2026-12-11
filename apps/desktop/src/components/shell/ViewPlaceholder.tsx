@@ -1,12 +1,10 @@
-import { Globe, Settings } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/i18n';
 import { sendIpcCommand } from '@/ipc/dispatch';
 import type { RowDensity, ThemeMode, VisualPreset } from '@/ipc/types';
 import { cn } from '@/lib/utils';
 import { useConnectionStore } from '@/stores/connection';
-import { useQueuesStore } from '@/stores/queues';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore, type ActiveView } from '@/stores/ui';
 import { toggleDropTargetHost, useWindowsStore } from '@/stores/windows';
@@ -14,12 +12,11 @@ import { toggleDropTargetHost, useWindowsStore } from '@/stores/windows';
 const ACCENT_SWATCHES = ['#2563eb', '#0284c7', '#059669', '#7c3aed', '#d97706', '#dc2626'];
 
 export function ViewPlaceholder({
-  view,
+  view: _view,
 }: {
-  view: Exclude<ActiveView, 'tasks' | 'scheduler'>;
+  view: Exclude<ActiveView, 'tasks' | 'scheduler' | 'grabber'>;
 }) {
   const { t } = useI18n();
-  const grabberProjects = useQueuesStore((s) => s.grabberProjects);
   const conn = useConnectionStore();
   const resolvedProxy = useSettingsStore((s) => s.resolvedProxy);
   const settings = useSettingsStore((s) => s.settings);
@@ -39,46 +36,6 @@ export function ViewPlaceholder({
   const setReducedMotion = useUiStore((s) => s.setReducedMotion);
   const setShowCompleteWindow = useUiStore((s) => s.setShowCompleteWindow);
   const setStartProgressMinimized = useUiStore((s) => s.setStartProgressMinimized);
-
-  if (view === 'grabber') {
-    return (
-      <div className="h-full overflow-auto bg-[var(--bg-surface)] p-6">
-        <div className="max-w-3xl space-y-5">
-          <div>
-            <div className="flex items-center gap-2">
-              <Globe className="h-5 w-5 text-[var(--accent-brand)]" />
-              <h1 className="text-[16px] font-semibold">{t.views.grabberTitle}</h1>
-            </div>
-            <p className="mt-1 text-[12.5px] text-[var(--fg-secondary)]">
-              {t.views.grabberHint}
-            </p>
-          </div>
-          <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-            {grabberProjects.length === 0 ? (
-              <div className="p-4 text-[12.5px] text-[var(--fg-muted)]">
-                0 {t.views.grabberProjectsCount}
-              </div>
-            ) : (
-              grabberProjects.map((p) => (
-                <div
-                  key={p.config.project_id}
-                  className="flex items-center justify-between px-4 py-3"
-                >
-                  <div>
-                    <div className="font-medium">{p.config.name || p.config.start_url}</div>
-                    <div className="num text-[11.5px] text-[var(--fg-muted)]">
-                      {p.config.start_url} — {p.resources.length} resources
-                    </div>
-                  </div>
-                  <Badge variant="neutral">{p.state}</Badge>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const themes: Array<{ value: ThemeMode; label: string }> = [
     { value: 'system', label: t.topbar.themeSystem },

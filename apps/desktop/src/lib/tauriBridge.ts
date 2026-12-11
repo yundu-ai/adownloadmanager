@@ -292,3 +292,13 @@ export async function pickSaveFile(options?: {
     return null;
   }
 }
+
+export async function writeExportFile(path: string, content: string): Promise<boolean> {
+  if (!path.trim() || !isTauriRuntime()) return false;
+  try {
+    await invoke('write_export_file', { path, content });
+    return true;
+  } catch {
+    return false;
+  }
+}

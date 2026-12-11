@@ -8,6 +8,7 @@ import {
 import { isActiveTaskStatus } from '@/lib/format';
 import { useCategoriesStore } from '@/stores/categories';
 import { useConnectionStore } from '@/stores/connection';
+import { useGrabberStore } from '@/stores/grabber';
 import { useQueuesStore } from '@/stores/queues';
 import { useSettingsStore } from '@/stores/settings';
 import { computeAggregateProgress, useTasksStore } from '@/stores/tasks';
@@ -193,11 +194,17 @@ export function dispatchIncomingEnvelope(
       break;
 
     case 'grabber_projects_list':
+      useGrabberStore.getState().setProjects(env.projects);
       useQueuesStore.getState().setGrabberProjects(env.projects);
       break;
 
     case 'grabber_project_update':
+      useGrabberStore.getState().upsertProject(env.project);
       useQueuesStore.getState().upsertGrabberProject(env.project);
+      break;
+
+    case 'grabber_templates_list':
+      useGrabberStore.getState().setTemplates(env.templates);
       break;
 
     case 'pending_offers_list':

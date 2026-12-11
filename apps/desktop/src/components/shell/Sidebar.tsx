@@ -19,13 +19,14 @@ import { useI18n } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { useCategoriesStore } from '@/stores/categories';
 import { useConnectionStore } from '@/stores/connection';
-import { useQueuesStore } from '@/stores/queues';
+import { useGrabberStore } from '@/stores/grabber';
 import {
   computeTaskStatusCounts,
   useTasksStore,
   type TaskStatusFilter,
 } from '@/stores/tasks';
 import { shouldReduceMotion, useUiStore } from '@/stores/ui';
+import { GrabberNavList } from './GrabberNavList';
 import { QueueNavList } from './QueueNavList';
 import { QuotaMiniGauge } from './QuotaMiniGauge';
 
@@ -51,7 +52,7 @@ export function Sidebar() {
     useShallow((s) => computeTaskStatusCounts(s.byId, s.order)),
   );
   const categories = useCategoriesStore((s) => s.categories);
-  const grabberCount = useQueuesStore((s) => s.grabberProjects.length);
+  const grabberCount = useGrabberStore((s) => s.projects.length);
   const connStatus = useConnectionStore((s) => s.status);
   const portableMode = useConnectionStore((s) => s.portableMode);
   const daemonVersion = useConnectionStore((s) => s.daemonVersion);
@@ -259,6 +260,9 @@ export function Sidebar() {
 
         {/* Queues (Download Queue vs Sync Queue) with cross-queue DnD */}
         {!sidebarCollapsed && <QueueNavList />}
+
+        {/* Saved Grabber Projects with right-click context actions */}
+        {!sidebarCollapsed && <GrabberNavList />}
 
         {/* Tools / Workspace */}
         <div>

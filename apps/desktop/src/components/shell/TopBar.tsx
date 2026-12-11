@@ -61,7 +61,7 @@ export function TopBar() {
 
   const openAddDownload = useDialogsStore((s) => s.openAddDownload);
   const openAddMedia = useDialogsStore((s) => s.openAddMedia);
-  const openClipboardImport = useDialogsStore((s) => s.openClipboardImport);
+  const openBatchIo = useDialogsStore((s) => s.openBatchIo);
   const openDeleteConfirm = useDialogsStore((s) => s.openDeleteConfirm);
 
   const speedLimiterEnabled = useSettingsStore(
@@ -145,7 +145,7 @@ export function TopBar() {
             data-testid="toolbar-btn-batch_clipboard"
             onClick={() => {
               setActiveView('tasks');
-              openClipboardImport();
+              openBatchIo();
             }}
           >
             <ListPlus className="h-3.5 w-3.5" />

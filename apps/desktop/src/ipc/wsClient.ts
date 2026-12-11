@@ -338,6 +338,7 @@ export class AdmWsClient {
       { type: 'get_settings' },
       { type: 'get_quota_status' },
       { type: 'list_grabber_projects' },
+      { type: 'list_grabber_templates' },
       { type: 'list_pending_offers' },
       { type: 'get_diagnostics' },
     ];

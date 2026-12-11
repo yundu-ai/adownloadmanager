@@ -1,3 +1,5 @@
+import { batchIoEn } from './batchIo';
+import { grabberEn } from './grabber';
 import { schedulerEn } from './scheduler';
 import type { TranslationDict } from './zhCN';
 
@@ -46,7 +48,7 @@ export const en: TranslationDict = {
   topbar: {
     newDownload: 'New download',
     stream: 'Stream',
-    batch: 'Batch clipboard',
+    batch: 'Batch & I/O',
     grabber: 'Grabber',
     resume: 'Resume',
     pause: 'Pause',
@@ -376,4 +378,6 @@ export const en: TranslationDict = {
     clipboardMonitorLabel: 'Monitor system clipboard for download URLs',
   },
   scheduler: schedulerEn,
+  grabber: grabberEn,
+  batchIo: batchIoEn,
 } as const;

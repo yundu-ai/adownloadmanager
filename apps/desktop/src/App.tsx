@@ -3,6 +3,7 @@ import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { X } from 'lucide-react';
 import { DialogHost } from '@/components/dialogs/DialogHost';
+import { GrabberWorkbench } from '@/components/grabber/Workbench';
 import { InspectorDrawer } from '@/components/inspector/Drawer';
 import { PowerCountdownModal } from '@/components/scheduler/PowerCountdownModal';
 import { SchedulerWorkbench } from '@/components/scheduler/Workbench';
@@ -183,6 +184,8 @@ export function App({ autoConnect = true, windowRoute }: AppProps) {
               </div>
             ) : activeView === 'scheduler' ? (
               <SchedulerWorkbench />
+            ) : activeView === 'grabber' ? (
+              <GrabberWorkbench />
             ) : (
               <ViewPlaceholder view={activeView} />
             )}

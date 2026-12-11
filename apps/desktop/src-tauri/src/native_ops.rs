@@ -3,7 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const MAX_LINK_FILE_BYTES: u64 = 256 * 1024;
+const MAX_LINK_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_EXPORT_FILE_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FileDragInfo {
@@ -266,6 +267,42 @@ fn prepare_file_drag_sync(path: &Path) -> Result<FileDragInfo, String> {
     })
 }
 
+/// Safely write an exported `.ef2` or `.txt` batch task file to disk.
+#[tauri::command]
+pub async fn write_export_file(path: String, content: String) -> Result<(), String> {
+    let target = PathBuf::from(path.trim());
+    tauri::async_runtime::spawn_blocking(move || write_export_file_sync(&target, &content))
+        .await
+        .map_err(|e| format!("write_export_file join error: {e}"))?
+}
+
+fn write_export_file_sync(path: &Path, content: &str) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("export destination path cannot be empty".into());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "ef2" | "txt") {
+        return Err(format!(
+            "unsupported export file extension (expected .ef2 or .txt): {}",
+            path.display()
+        ));
+    }
+    if content.len() > MAX_EXPORT_FILE_BYTES {
+        return Err("export content exceeds 8 MB safety limit".into());
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create export parent directory: {e}"))?;
+        }
+    }
+    fs::write(path, content).map_err(|e| format!("failed to write export file: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +328,13 @@ mod tests {
         assert!(drag.ready);
         assert!(drag.file_url.starts_with("file://"));
         assert_eq!(drag.filename, "sample.url");
+
+        let export_ok = dir.join("tasks.ef2");
+        write_export_file_sync(&export_ok, "<\nhttps://example.com/a.zip\n>\n").unwrap();
+        assert!(fs::read_to_string(&export_ok).unwrap().contains("a.zip"));
+
+        let export_bad = dir.join("tasks.exe");
+        assert!(write_export_file_sync(&export_bad, "nope").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

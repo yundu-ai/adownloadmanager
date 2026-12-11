@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdmIpcError, AdmWsClient, buildAuthenticatedWsUrl, type WsLike } from './wsClient';
 import { dispatchIncomingEnvelope } from './dispatch';
 import type { Envelope, TaskStatusDto } from './types';
+import { useGrabberStore } from '@/stores/grabber';
 import { useQueuesStore } from '@/stores/queues';
 import { useSettingsStore } from '@/stores/settings';
 import { useTasksStore } from '@/stores/tasks';
@@ -73,6 +74,7 @@ describe('AdmWsClient & IPC store dispatch', () => {
   beforeEach(() => {
     useTasksStore.getState().reset();
     useQueuesStore.getState().reset();
+    useGrabberStore.getState().reset();
     useSettingsStore.getState().reset();
     useUiStore.getState().reset();
   });
@@ -148,6 +150,7 @@ describe('AdmWsClient & IPC store dispatch', () => {
         'get_settings',
         'get_quota_status',
         'list_grabber_projects',
+        'list_grabber_templates',
         'list_pending_offers',
         'get_diagnostics',
       ]),

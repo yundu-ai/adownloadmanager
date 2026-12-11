@@ -1,3 +1,5 @@
+import { batchIoZhCN } from './batchIo';
+import { grabberZhCN } from './grabber';
 import { schedulerZhCN } from './scheduler';
 
 export const zhCN = {
@@ -45,7 +47,7 @@ export const zhCN = {
   topbar: {
     newDownload: '新建下载',
     stream: '流媒体',
-    batch: '剪贴板导入',
+    batch: '批量 / 导入导出',
     grabber: '抓站',
     resume: '继续',
     pause: '暂停',
@@ -370,6 +372,8 @@ export const zhCN = {
     clipboardMonitorLabel: '启用后台系统剪贴板链接自动监听',
   },
   scheduler: schedulerZhCN,
+  grabber: grabberZhCN,
+  batchIo: batchIoZhCN,
 } as const;
 
 type DeepString<T> = {

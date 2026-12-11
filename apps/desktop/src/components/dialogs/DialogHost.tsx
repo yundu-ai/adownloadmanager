@@ -1,5 +1,6 @@
 import { AddDownloadDialog } from './AddDownloadDialog';
 import { AddMediaDialog } from './AddMediaDialog';
+import { BatchIoDialog } from './BatchIoDialog';
 import { BatchSaveDirDialog } from './BatchSaveDirDialog';
 import { ClipboardImportDialog } from './ClipboardImportDialog';
 import { DeleteTasksDialog } from './DeleteTasksDialog';
@@ -11,6 +12,7 @@ export function DialogHost() {
     <>
       <AddDownloadDialog />
       <AddMediaDialog />
+      <BatchIoDialog />
       <TaskPropertiesDialog />
       <ClipboardImportDialog />
       <BatchSaveDirDialog />

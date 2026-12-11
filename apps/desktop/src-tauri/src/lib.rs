@@ -12,6 +12,7 @@ use daemon::get_daemon_connection_info;
 use dialogs::{pick_folder, pick_open_file, pick_save_file};
 use native_ops::{
     open_file_with_system, read_clipboard_text, read_local_link_file, start_file_drag,
+    write_export_file,
 };
 use windows::{
     ShellState, close_child_window, focus_main_window, open_child_window, set_always_on_top,
@@ -87,6 +88,7 @@ pub fn run() {
             read_clipboard_text,
             read_local_link_file,
             start_file_drag,
+            write_export_file,
             pick_folder,
             pick_open_file,
             pick_save_file

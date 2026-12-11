@@ -109,6 +109,7 @@ export function TaskTable() {
         d.addDownloadOpen ||
         d.addMediaOpen ||
         d.clipboardImportOpen ||
+        d.batchIoOpen ||
         d.propertiesTaskId !== null ||
         d.batchSaveDirTaskIds !== null ||
         d.deleteConfirmTaskIds !== null ||
