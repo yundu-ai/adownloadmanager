@@ -1,18 +1,24 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
+  CheckCheck,
   Gauge,
   Globe,
   Languages,
   ListPlus,
   Monitor,
   Moon,
+  OctagonX,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
+  Play,
   Plus,
   Radio,
   Search,
+  SlidersHorizontal,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -21,30 +27,40 @@ import { useI18n } from '@/i18n';
 import { sendIpcCommand } from '@/ipc/dispatch';
 import { formatSpeed } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { useDialogsStore } from '@/stores/dialogs';
 import { useQueuesStore } from '@/stores/queues';
 import { useSettingsStore } from '@/stores/settings';
+import type { ToolbarButtonId } from '@/stores/tablePrefs';
 import { computeAggregateProgress, useTasksStore } from '@/stores/tasks';
 import { useUiStore } from '@/stores/ui';
+import { getToolbarButtonLabel, ToolbarCustomizer } from './ToolbarCustomizer';
 
 export function TopBar() {
   const { lang, t, toggleLanguage } = useI18n();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [customizerOpen, setCustomizerOpen] = useState(false);
 
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const theme = useUiStore((s) => s.theme);
   const cycleTheme = useUiStore((s) => s.cycleTheme);
   const setActiveView = useUiStore((s) => s.setActiveView);
-  const setActionBanner = useUiStore((s) => s.setActionBanner);
+  const toolbarButtons = useUiStore((s) => s.toolbarButtons);
 
   const searchQuery = useTasksStore((s) => s.searchQuery);
   const setSearchQuery = useTasksStore((s) => s.setSearchQuery);
+  const selectedIds = useTasksStore((s) => s.selectedIds);
   const { totalSpeedBps } = useTasksStore(
     useShallow((s) => {
       const agg = computeAggregateProgress(s.byId, s.order);
       return { totalSpeedBps: agg.totalSpeedBps };
     }),
   );
+
+  const openAddDownload = useDialogsStore((s) => s.openAddDownload);
+  const openAddMedia = useDialogsStore((s) => s.openAddMedia);
+  const openClipboardImport = useDialogsStore((s) => s.openClipboardImport);
+  const openDeleteConfirm = useDialogsStore((s) => s.openDeleteConfirm);
 
   const speedLimiterEnabled = useSettingsStore(
     (s) => s.settings?.speed_limiter_enabled ?? false,
@@ -78,6 +94,162 @@ export function TopBar() {
     });
   };
 
+  const renderToolbarButton = (id: ToolbarButtonId) => {
+    const label = getToolbarButtonLabel(id, t);
+    const hasSelection = selectedIds.length > 0;
+
+    switch (id) {
+      case 'add_url':
+        return (
+          <Button
+            key={id}
+            variant="primary"
+            size="sm"
+            data-testid="toolbar-btn-add_url"
+            onClick={() => {
+              setActiveView('tasks');
+              openAddDownload();
+            }}
+          >
+            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+            <span>{label}</span>
+          </Button>
+        );
+      case 'add_media':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="sm"
+            title={label}
+            data-testid="toolbar-btn-add_media"
+            onClick={() => {
+              setActiveView('tasks');
+              openAddMedia();
+            }}
+          >
+            <Radio className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{label}</span>
+          </Button>
+        );
+      case 'batch_clipboard':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="sm"
+            title={label}
+            data-testid="toolbar-btn-batch_clipboard"
+            onClick={() => {
+              setActiveView('tasks');
+              openClipboardImport();
+            }}
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{label}</span>
+          </Button>
+        );
+      case 'grabber':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="sm"
+            title={label}
+            data-testid="toolbar-btn-grabber"
+            onClick={() => setActiveView('grabber')}
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{label}</span>
+          </Button>
+        );
+      case 'resume':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            title={label}
+            disabled={!hasSelection}
+            data-testid="toolbar-btn-resume"
+            onClick={() => {
+              for (const taskId of selectedIds) {
+                sendIpcCommand({ type: 'resume_task', task_id: taskId });
+              }
+            }}
+          >
+            <Play className="h-3.5 w-3.5" />
+          </Button>
+        );
+      case 'pause':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            title={label}
+            disabled={!hasSelection}
+            data-testid="toolbar-btn-pause"
+            onClick={() => {
+              for (const taskId of selectedIds) {
+                sendIpcCommand({ type: 'cancel_task', task_id: taskId });
+              }
+            }}
+          >
+            <Pause className="h-3.5 w-3.5" />
+          </Button>
+        );
+      case 'stop_all':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            title={label}
+            data-testid="toolbar-btn-stop_all"
+            onClick={() => sendIpcCommand({ type: 'pause_all_tasks' })}
+          >
+            <OctagonX className="h-3.5 w-3.5" />
+          </Button>
+        );
+      case 'clear_completed':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            title={label}
+            data-testid="toolbar-btn-clear_completed"
+            onClick={() =>
+              sendIpcCommand({ type: 'clear_completed_tasks', delete_files: false })
+            }
+          >
+            <CheckCheck className="h-3.5 w-3.5" />
+          </Button>
+        );
+      case 'delete_selected':
+        return (
+          <Button
+            key={id}
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            title={label}
+            disabled={!hasSelection}
+            data-testid="toolbar-btn-delete_selected"
+            className="hover:text-[var(--status-danger)]"
+            onClick={() => openDeleteConfirm(selectedIds)}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        );
+    }
+  };
+
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
   const themeTitle =
     theme === 'light'
@@ -86,13 +258,15 @@ export function TopBar() {
         ? t.topbar.themeDark
         : t.topbar.themeSystem;
 
+  const visibleButtons = toolbarButtons.filter((b) => b.visible);
+
   return (
     <header
       data-tauri-drag-region
-      className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3"
+      className="relative flex h-13 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3"
     >
-      {/* Left: Rail toggle + primary task CTAs */}
-      <div className="flex items-center gap-1.5">
+      {/* Left: Rail toggle + customizable toolbar actions */}
+      <div className="flex items-center gap-1" data-testid="topbar-actions">
         <Button
           variant="ghost"
           size="icon"
@@ -107,51 +281,24 @@ export function TopBar() {
           )}
         </Button>
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => {
-            setActiveView('tasks');
-            setActionBanner(t.topbar.newDownload);
-          }}
-        >
-          <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-          <span>{t.topbar.newDownload}</span>
-        </Button>
-
-        <div className="hidden items-center gap-1 sm:flex">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setActiveView('tasks');
-              setActionBanner(t.topbar.stream);
-            }}
-          >
-            <Radio className="h-3.5 w-3.5" />
-            <span>{t.topbar.stream}</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setActiveView('tasks');
-              setActionBanner(t.topbar.batch);
-            }}
-          >
-            <ListPlus className="h-3.5 w-3.5" />
-            <span>{t.topbar.batch}</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setActiveView('grabber')}
-          >
-            <Globe className="h-3.5 w-3.5" />
-            <span>{t.topbar.grabber}</span>
-          </Button>
+        <div className="flex items-center gap-1">
+          {visibleButtons.map((btn) => renderToolbarButton(btn.id))}
         </div>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t.topbar.customizeToolbar}
+          title={t.topbar.customizeToolbar}
+          onClick={() => setCustomizerOpen((open) => !open)}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+        </Button>
       </div>
+
+      {customizerOpen && (
+        <ToolbarCustomizer onClose={() => setCustomizerOpen(false)} />
+      )}
 
       {/* Center: Global Search (Ctrl/Cmd+F, Escape clears) */}
       <div className="relative flex max-w-md flex-1 items-center">

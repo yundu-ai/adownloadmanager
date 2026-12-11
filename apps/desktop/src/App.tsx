@@ -2,14 +2,17 @@ import { useEffect, useRef } from 'react';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { X } from 'lucide-react';
+import { DialogHost } from '@/components/dialogs/DialogHost';
+import { InspectorDrawer } from '@/components/inspector/Drawer';
 import { Sidebar } from '@/components/shell/Sidebar';
-import { TaskTable } from '@/components/shell/TaskTable';
 import { TopBar } from '@/components/shell/TopBar';
 import { ViewPlaceholder } from '@/components/shell/ViewPlaceholder';
+import { TaskTable } from '@/components/tasks/Table';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useI18n } from '@/i18n';
 import { getSharedWsClient, sendIpcCommand } from '@/ipc/dispatch';
 import { listenTrayAction, openChildWindow } from '@/lib/tauriBridge';
+import { useDialogsStore } from '@/stores/dialogs';
 import { useSettingsStore } from '@/stores/settings';
 import {
   applyUiPreferencesToDom,
@@ -66,7 +69,7 @@ export function App({ autoConnect = true }: AppProps) {
       switch (action) {
         case 'new_download':
           useUiStore.getState().setActiveView('tasks');
-          useUiStore.getState().setActionBanner(t.topbar.newDownload);
+          useDialogsStore.getState().openAddDownload();
           break;
         case 'toggle_speed_limiter':
           sendIpcCommand({
@@ -105,7 +108,7 @@ export function App({ autoConnect = true }: AppProps) {
       disposed = true;
       unlisten?.();
     };
-  }, [t.topbar.newDownload]);
+  }, []);
 
   // Deliberate, restrained view transition respecting reduced-motion preference.
   useGSAP(
@@ -145,13 +148,17 @@ export function App({ autoConnect = true }: AppProps) {
           )}
           <main ref={mainRef} className="min-h-0 flex-1 overflow-hidden">
             {activeView === 'tasks' ? (
-              <TaskTable />
+              <div className="flex h-full min-h-0 min-w-0 overflow-hidden">
+                <TaskTable />
+                <InspectorDrawer />
+              </div>
             ) : (
               <ViewPlaceholder view={activeView} />
             )}
           </main>
         </div>
       </div>
+      <DialogHost />
     </TooltipProvider>
   );
 }

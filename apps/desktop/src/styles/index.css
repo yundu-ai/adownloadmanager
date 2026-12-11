@@ -156,3 +156,26 @@
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--fg-muted) 52%, transparent);
 }
+
+@keyframes adm-segment-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(180%);
+  }
+}
+
+.adm-segment-shimmer {
+  animation: adm-segment-shimmer 1.8s ease-in-out infinite;
+}
+
+[data-reduced-motion="true"] .adm-segment-shimmer {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-segment-shimmer {
+    animation: none;
+  }
+}

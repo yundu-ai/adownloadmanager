@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import type { SegmentDto, TaskStatusDto } from '@/ipc/types';
 import {
+  computeEtaSeconds,
   computeTaskProgress,
   isActiveTaskStatus,
   isCompletedTaskStatus,
   isPausedOrFailedTaskStatus,
   isQueuedTaskStatus,
 } from '@/lib/format';
+import type { TaskColumnId } from './tablePrefs';
 
 export type TaskStatusFilter =
   | 'all'
@@ -15,13 +17,7 @@ export type TaskStatusFilter =
   | 'completed'
   | 'paused_failed';
 
-export type TaskSortKey =
-  | 'created_at'
-  | 'filename'
-  | 'size'
-  | 'progress'
-  | 'speed'
-  | 'status';
+export type TaskSortKey = TaskColumnId;
 
 export type SortDirection = 'asc' | 'desc';
 
@@ -55,6 +51,8 @@ export interface TasksState {
   setTaskList: (tasks: TaskStatusDto[]) => void;
   /** Patch a single task in place for 60fps updates; returns true if the task was unknown and a full refresh is advised. */
   patchTaskProgress: (patch: TaskProgressPatch) => boolean;
+  patchTaskChecksum: (taskId: string, actual: string, status: string) => void;
+  patchTaskAddressRefresh: (taskId: string, awaiting: boolean) => void;
   selectOnly: (taskId: string) => void;
   toggleSelect: (taskId: string) => void;
   selectRange: (targetId: string, visibleOrder: string[]) => void;
@@ -82,6 +80,17 @@ const initialState = {
   sortDir: 'desc' as SortDirection,
 };
 
+const ASC_DEFAULT_KEYS = new Set<TaskSortKey>([
+  'filename',
+  'category',
+  'queue',
+  'status',
+  'save_path',
+  'referer',
+  'description',
+  'eta',
+]);
+
 export const useTasksStore = create<TasksState>((set, get) => ({
   ...initialState,
   setTaskList: (tasks) => {
@@ -107,6 +116,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     }
     const updated: TaskStatusDto = {
       ...existing,
+      url: patch.url || existing.url,
       filename: patch.filename || existing.filename,
       output_path: patch.output_path || existing.output_path,
       downloaded_bytes: patch.downloaded_bytes,
@@ -123,6 +133,33 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       byId: { ...prev.byId, [patch.task_id]: updated },
     }));
     return false;
+  },
+  patchTaskChecksum: (taskId, actual, status) => {
+    const existing = get().byId[taskId];
+    if (!existing) return;
+    set((prev) => ({
+      byId: {
+        ...prev.byId,
+        [taskId]: {
+          ...existing,
+          actual_checksum: actual,
+          checksum_status: status,
+        },
+      },
+    }));
+  },
+  patchTaskAddressRefresh: (taskId, awaiting) => {
+    const existing = get().byId[taskId];
+    if (!existing) return;
+    set((prev) => ({
+      byId: {
+        ...prev.byId,
+        [taskId]: {
+          ...existing,
+          awaiting_address_refresh: awaiting,
+        },
+      },
+    }));
   },
   selectOnly: (taskId) =>
     set({ selectedIds: [taskId], activeInspectorId: taskId }),
@@ -163,7 +200,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     set((prev) =>
       prev.sortBy === key
         ? { sortDir: prev.sortDir === 'asc' ? 'desc' : 'asc' }
-        : { sortBy: key, sortDir: key === 'filename' ? 'asc' : 'desc' },
+        : { sortBy: key, sortDir: ASC_DEFAULT_KEYS.has(key) ? 'asc' : 'desc' },
     ),
   reset: () => set(initialState),
 }));
@@ -213,6 +250,10 @@ export function computeTaskStatusCounts(
   return counts;
 }
 
+function compareNullableStrings(a: string | null | undefined, b: string | null | undefined): number {
+  return (a ?? '').localeCompare(b ?? '');
+}
+
 export function selectFilteredTaskIds(state: Pick<
   TasksState,
   | 'byId'
@@ -234,7 +275,7 @@ export function selectFilteredTaskIds(state: Pick<
     if (state.categoryFilter && task.category !== state.categoryFilter) continue;
     if (state.queueFilter && task.queue_id !== state.queueFilter) continue;
     if (q) {
-      const haystack = `${task.filename}\n${task.url}\n${task.category}\n${task.description ?? ''}`.toLowerCase();
+      const haystack = `${task.filename}\n${task.url}\n${task.category}\n${task.output_path}\n${task.referer ?? ''}\n${task.description ?? ''}`.toLowerCase();
       if (!haystack.includes(q)) continue;
     }
     filtered.push(task);
@@ -247,6 +288,12 @@ export function selectFilteredTaskIds(state: Pick<
       case 'filename':
         cmp = a.filename.localeCompare(b.filename);
         break;
+      case 'category':
+        cmp = a.category.localeCompare(b.category);
+        break;
+      case 'queue':
+        cmp = a.queue_id.localeCompare(b.queue_id);
+        break;
       case 'size':
         cmp = (a.total_bytes ?? a.downloaded_bytes) - (b.total_bytes ?? b.downloaded_bytes);
         break;
@@ -258,8 +305,26 @@ export function selectFilteredTaskIds(state: Pick<
       case 'speed':
         cmp = a.speed_bps - b.speed_bps;
         break;
+      case 'eta': {
+        const ea = computeEtaSeconds(a.downloaded_bytes, a.total_bytes, a.speed_bps);
+        const eb = computeEtaSeconds(b.downloaded_bytes, b.total_bytes, b.speed_bps);
+        cmp = ea === eb ? 0 : ea < eb ? -1 : 1;
+        break;
+      }
       case 'status':
         cmp = a.status.localeCompare(b.status);
+        break;
+      case 'last_attempt_at':
+        cmp = (a.last_attempt_at ?? 0) - (b.last_attempt_at ?? 0);
+        break;
+      case 'save_path':
+        cmp = a.output_path.localeCompare(b.output_path);
+        break;
+      case 'referer':
+        cmp = compareNullableStrings(a.referer, b.referer);
+        break;
+      case 'description':
+        cmp = compareNullableStrings(a.description, b.description);
         break;
       case 'created_at':
       default:

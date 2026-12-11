@@ -1,4 +1,5 @@
 mod daemon;
+mod dialogs;
 mod tray;
 mod windows;
 
@@ -7,6 +8,7 @@ use std::sync::atomic::Ordering;
 use tauri::{Manager, WindowEvent};
 
 use daemon::get_daemon_connection_info;
+use dialogs::{pick_folder, pick_open_file, pick_save_file};
 use windows::{
     ShellState, focus_main_window, open_child_window, set_close_to_tray, set_taskbar_progress,
     show_and_focus_main,
@@ -71,7 +73,10 @@ pub fn run() {
             set_taskbar_progress,
             set_close_to_tray,
             focus_main_window,
-            open_child_window
+            open_child_window,
+            pick_folder,
+            pick_open_file,
+            pick_save_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running ADM Tauri desktop application");

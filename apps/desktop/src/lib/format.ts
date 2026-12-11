@@ -45,11 +45,21 @@ export function formatSpeed(bps: number): string {
   return `${formatBytes(bps)}/s`;
 }
 
-export function formatEta(downloaded: number, total: number | null, speedBps: number): string {
-  if (total == null || total <= 0 || speedBps <= 0) return '—';
+export function computeEtaSeconds(
+  downloaded: number,
+  total: number | null,
+  speedBps: number,
+): number {
+  if (total == null || total <= 0 || speedBps <= 0) return Number.POSITIVE_INFINITY;
   const remaining = Math.max(0, total - downloaded);
-  if (remaining === 0) return '0s';
-  const secs = Math.ceil(remaining / speedBps);
+  if (remaining === 0) return 0;
+  return Math.ceil(remaining / speedBps);
+}
+
+export function formatEta(downloaded: number, total: number | null, speedBps: number): string {
+  const secs = computeEtaSeconds(downloaded, total, speedBps);
+  if (!Number.isFinite(secs)) return '—';
+  if (secs === 0) return '0s';
   return formatDuration(secs);
 }
 
@@ -64,8 +74,41 @@ export function formatDuration(totalSecs: number): string {
   return `${s}s`;
 }
 
-export function computeTaskProgress(downloaded: number, total: number | null, status: string): number {
+export function computeTaskProgress(
+  downloaded: number,
+  total: number | null,
+  status: string,
+): number {
   if (isCompletedTaskStatus(status)) return 100;
   if (total == null || total <= 0) return 0;
   return Math.max(0, Math.min(100, (downloaded / total) * 100));
+}
+
+/** Format a Unix epoch timestamp (seconds or milliseconds) in the user's local timezone. */
+export function formatLocalTimestamp(unixTs: number | null | undefined): string {
+  if (unixTs == null || !Number.isFinite(unixTs) || unixTs <= 0) return '—';
+  const ms = unixTs > 1_000_000_000_000 ? unixTs : unixTs * 1000;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '—';
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
+}
+
+export function extractParentDir(outputPath: string): string {
+  if (!outputPath) return '';
+  const trimmed = outputPath.replace(/[\\/]+$/, '');
+  const lastSlash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  if (lastSlash <= 0) return lastSlash === 0 ? '/' : '';
+  return trimmed.slice(0, lastSlash);
+}
+
+export function formatByteRange(start: number, end: number): string {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '—';
+  if (end <= start) return formatBytes(start);
+  return `${formatBytes(start)} – ${formatBytes(end)}`;
 }

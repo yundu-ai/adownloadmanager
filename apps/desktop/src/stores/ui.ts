@@ -1,5 +1,20 @@
 import { create } from 'zustand';
 import type { AppSettings, RowDensity, ThemeMode, VisualPreset } from '@/ipc/types';
+import {
+  clampColumnWidth,
+  createDefaultTableColumns,
+  createDefaultToolbarButtons,
+  MAX_URL_HISTORY,
+  moveById,
+  normalizeTableColumns,
+  normalizeToolbarButtons,
+  normalizeUrlHistory,
+  reorderById,
+  type TaskColumnConfig,
+  type TaskColumnId,
+  type ToolbarButtonConfig,
+  type ToolbarButtonId,
+} from './tablePrefs';
 
 export type ActiveView = 'tasks' | 'scheduler' | 'grabber' | 'settings';
 export type LanguageCode = 'zh-CN' | 'en';
@@ -16,6 +31,9 @@ export interface PersistedUiPreferences {
   fontSize: number;
   reducedMotion: boolean;
   language: LanguageCode;
+  tableColumns: TaskColumnConfig[];
+  toolbarButtons: ToolbarButtonConfig[];
+  urlHistory: string[];
 }
 
 export interface UiState extends PersistedUiPreferences {
@@ -33,21 +51,37 @@ export interface UiState extends PersistedUiPreferences {
   setLanguage: (lang: LanguageCode) => void;
   toggleLanguage: () => void;
   setActionBanner: (msg: string | null) => void;
+  toggleColumnVisibility: (id: TaskColumnId) => void;
+  setColumnWidth: (id: TaskColumnId, width: number) => void;
+  reorderColumns: (fromId: TaskColumnId, toId: TaskColumnId) => void;
+  moveColumn: (id: TaskColumnId, delta: -1 | 1) => void;
+  resetColumns: () => void;
+  toggleToolbarButton: (id: ToolbarButtonId) => void;
+  reorderToolbarButtons: (fromId: ToolbarButtonId, toId: ToolbarButtonId) => void;
+  moveToolbarButton: (id: ToolbarButtonId, delta: -1 | 1) => void;
+  resetToolbarButtons: () => void;
+  addUrlHistory: (url: string) => void;
+  clearUrlHistory: () => void;
   syncFromSettings: (settings: AppSettings) => void;
   reset: () => void;
 }
 
-const DEFAULT_UI_PREFS: PersistedUiPreferences = {
-  sidebarCollapsed: false,
-  theme: 'system',
-  preset: 'modern',
-  accentColor: '#2563eb',
-  density: 'comfortable',
-  fontFamily: '',
-  fontSize: 13,
-  reducedMotion: false,
-  language: 'zh-CN',
-};
+function createDefaultUiPrefs(): PersistedUiPreferences {
+  return {
+    sidebarCollapsed: false,
+    theme: 'system',
+    preset: 'modern',
+    accentColor: '#2563eb',
+    density: 'comfortable',
+    fontFamily: '',
+    fontSize: 13,
+    reducedMotion: false,
+    language: 'zh-CN',
+    tableColumns: createDefaultTableColumns(),
+    toolbarButtons: createDefaultToolbarButtons(),
+    urlHistory: [],
+  };
+}
 
 function normalizeTheme(raw: string | undefined): ThemeMode {
   return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'system';
@@ -70,13 +104,14 @@ function normalizeLanguage(raw: string | undefined): LanguageCode {
   return raw.toLowerCase().startsWith('en') ? 'en' : 'zh-CN';
 }
 
-function loadPersistedUi(): PersistedUiPreferences {
+export function loadPersistedUi(): PersistedUiPreferences {
+  const defaults = createDefaultUiPrefs();
   if (typeof window === 'undefined' || !window.localStorage) {
-    return { ...DEFAULT_UI_PREFS };
+    return defaults;
   }
   try {
     const raw = window.localStorage.getItem(UI_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_UI_PREFS };
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PersistedUiPreferences>;
     return {
       sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
@@ -85,18 +120,21 @@ function loadPersistedUi(): PersistedUiPreferences {
       accentColor:
         typeof parsed.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.accentColor)
           ? parsed.accentColor
-          : DEFAULT_UI_PREFS.accentColor,
+          : defaults.accentColor,
       density: normalizeDensity(parsed.density),
       fontFamily: typeof parsed.fontFamily === 'string' ? parsed.fontFamily : '',
       fontSize:
         typeof parsed.fontSize === 'number' && parsed.fontSize >= 11 && parsed.fontSize <= 18
           ? parsed.fontSize
-          : DEFAULT_UI_PREFS.fontSize,
+          : defaults.fontSize,
       reducedMotion: Boolean(parsed.reducedMotion),
       language: normalizeLanguage(parsed.language),
+      tableColumns: normalizeTableColumns(parsed.tableColumns),
+      toolbarButtons: normalizeToolbarButtons(parsed.toolbarButtons),
+      urlHistory: normalizeUrlHistory(parsed.urlHistory),
     };
   } catch {
-    return { ...DEFAULT_UI_PREFS };
+    return defaults;
   }
 }
 
@@ -165,6 +203,9 @@ function extractPersisted(state: UiState): PersistedUiPreferences {
     fontSize: state.fontSize,
     reducedMotion: state.reducedMotion,
     language: state.language,
+    tableColumns: state.tableColumns,
+    toolbarButtons: state.toolbarButtons,
+    urlHistory: state.urlHistory,
   };
 }
 
@@ -197,22 +238,81 @@ export const useUiStore = create<UiState>((set, get) => {
     toggleLanguage: () =>
       updatePersisted({ language: get().language === 'zh-CN' ? 'en' : 'zh-CN' }),
     setActionBanner: (actionBanner) => set({ actionBanner }),
+    toggleColumnVisibility: (id) => {
+      const cols = get().tableColumns;
+      const visibleCount = cols.filter((c) => c.visible).length;
+      const target = cols.find((c) => c.id === id);
+      if (!target) return;
+      if (target.visible && visibleCount <= 1) return;
+      updatePersisted({
+        tableColumns: cols.map((c) => (c.id === id ? { ...c, visible: !c.visible } : c)),
+      });
+    },
+    setColumnWidth: (id, width) => {
+      const clamped = clampColumnWidth(id, width);
+      updatePersisted({
+        tableColumns: get().tableColumns.map((c) =>
+          c.id === id ? { ...c, width: clamped } : c,
+        ),
+      });
+    },
+    reorderColumns: (fromId, toId) => {
+      updatePersisted({
+        tableColumns: reorderById(get().tableColumns, fromId, toId),
+      });
+    },
+    moveColumn: (id, delta) => {
+      updatePersisted({
+        tableColumns: moveById(get().tableColumns, id, delta),
+      });
+    },
+    resetColumns: () => updatePersisted({ tableColumns: createDefaultTableColumns() }),
+    toggleToolbarButton: (id) => {
+      updatePersisted({
+        toolbarButtons: get().toolbarButtons.map((b) =>
+          b.id === id ? { ...b, visible: !b.visible } : b,
+        ),
+      });
+    },
+    reorderToolbarButtons: (fromId, toId) => {
+      updatePersisted({
+        toolbarButtons: reorderById(get().toolbarButtons, fromId, toId),
+      });
+    },
+    moveToolbarButton: (id, delta) => {
+      updatePersisted({
+        toolbarButtons: moveById(get().toolbarButtons, id, delta),
+      });
+    },
+    resetToolbarButtons: () =>
+      updatePersisted({ toolbarButtons: createDefaultToolbarButtons() }),
+    addUrlHistory: (url) => {
+      const trimmed = url.trim();
+      if (!trimmed) return;
+      const next = [trimmed, ...get().urlHistory.filter((u) => u !== trimmed)].slice(
+        0,
+        MAX_URL_HISTORY,
+      );
+      updatePersisted({ urlHistory: next });
+    },
+    clearUrlHistory: () => updatePersisted({ urlHistory: [] }),
     syncFromSettings: (settings) => {
       const ui = settings.ui_preferences;
       if (!ui) return;
+      const defaults = createDefaultUiPrefs();
       updatePersisted({
         theme: normalizeTheme(ui.theme),
         preset: normalizePreset(ui.preset),
         accentColor:
           typeof ui.accent_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(ui.accent_color)
             ? ui.accent_color
-            : DEFAULT_UI_PREFS.accentColor,
+            : defaults.accentColor,
         density: normalizeDensity(ui.density),
         fontFamily: ui.font_family ?? '',
         fontSize:
           typeof ui.font_size === 'number' && ui.font_size >= 11 && ui.font_size <= 18
             ? ui.font_size
-            : DEFAULT_UI_PREFS.fontSize,
+            : defaults.fontSize,
         reducedMotion: Boolean(ui.reduced_motion),
         language: normalizeLanguage(settings.language),
       });
@@ -221,8 +321,9 @@ export const useUiStore = create<UiState>((set, get) => {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(UI_STORAGE_KEY);
       }
-      set({ ...DEFAULT_UI_PREFS, activeView: 'tasks', actionBanner: null });
-      applyUiPreferencesToDom(DEFAULT_UI_PREFS);
+      const defaults = createDefaultUiPrefs();
+      set({ ...defaults, activeView: 'tasks', actionBanner: null });
+      applyUiPreferencesToDom(defaults);
     },
   };
 });

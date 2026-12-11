@@ -70,6 +70,21 @@ export function dispatchIncomingEnvelope(
       break;
     }
 
+    case 'checksum_result':
+      useTasksStore.getState().patchTaskChecksum(env.task_id, env.actual, env.status);
+      break;
+
+    case 'address_refresh_started':
+      useTasksStore.getState().patchTaskAddressRefresh(env.task_id, true);
+      break;
+
+    case 'address_refresh_ended':
+      useTasksStore.getState().patchTaskAddressRefresh(env.task_id, false);
+      if (client?.isOpen()) {
+        client.send({ type: 'list_tasks' });
+      }
+      break;
+
     case 'queue_list':
       useQueuesStore.getState().setQueues(env.queues);
       break;
@@ -171,6 +186,12 @@ export function dispatchIncomingEnvelope(
       }
       break;
 
+    case 'batch_download_result':
+      if (env.accepted_count > 0 && client?.isOpen()) {
+        client.send({ type: 'list_tasks' });
+      }
+      break;
+
     default:
       break;
   }
@@ -224,4 +245,12 @@ export function sendIpcCommand(body: MessageBody): boolean {
   } catch {
     return false;
   }
+}
+
+export async function requestIpcCommand<T extends MessageBody = MessageBody>(
+  body: MessageBody,
+  timeoutMs = 20_000,
+): Promise<Envelope<T>> {
+  const client = getSharedWsClient();
+  return client.request<T>(body, timeoutMs);
 }

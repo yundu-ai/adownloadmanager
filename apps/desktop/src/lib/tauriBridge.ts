@@ -85,3 +85,56 @@ export async function listenTrayAction(
     handler(event.payload.action);
   });
 }
+
+export interface PickFileOptions {
+  title?: string;
+  defaultPath?: string;
+  filterName?: string;
+  extensions?: string[];
+}
+
+export async function pickFolder(options?: {
+  title?: string;
+  defaultPath?: string;
+}): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>('pick_folder', {
+      title: options?.title ?? null,
+      defaultPath: options?.defaultPath ?? null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function pickOpenFile(options?: PickFileOptions): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>('pick_open_file', {
+      title: options?.title ?? null,
+      defaultPath: options?.defaultPath ?? null,
+      filterName: options?.filterName ?? null,
+      extensions: options?.extensions ?? null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function pickSaveFile(options?: {
+  title?: string;
+  defaultPath?: string;
+  defaultName?: string;
+}): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>('pick_save_file', {
+      title: options?.title ?? null,
+      defaultPath: options?.defaultPath ?? null,
+      defaultName: options?.defaultName ?? null,
+    });
+  } catch {
+    return null;
+  }
+}
