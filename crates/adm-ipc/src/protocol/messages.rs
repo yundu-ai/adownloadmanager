@@ -171,6 +171,7 @@ pub enum MessageBody {
         #[serde(default)] save_dir: Option<String>,
         #[serde(default)] queue_id: Option<String>,
         #[serde(default)] conflict_policy: Option<ConflictPolicy>,
+        #[serde(default)] description: Option<String>,
         #[serde(default)] expected_checksum: Option<String>,
     },
     /// Broadcast by daemon once a pending Download Offer is accepted or rejected.

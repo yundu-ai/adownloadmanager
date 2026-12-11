@@ -61,6 +61,22 @@ export type MessageBody =
   | { type: 'ping' }
   | { type: 'pong' }
   | {
+      type: 'offer_download';
+      browser_download_id?: number | null;
+      url: string;
+      final_url?: string | null;
+      filename?: string | null;
+      mime?: string | null;
+      file_size?: number | null;
+      referer?: string | null;
+      cookies?: string | null;
+      user_agent?: string | null;
+      headers?: Record<string, string>;
+      method?: string | null;
+      post_body_b64?: string | null;
+      proxy_override?: string | null;
+    }
+  | {
       type: 'download_file';
       url: string;
       filename?: string | null;
@@ -159,6 +175,7 @@ export type MessageBody =
       save_dir?: string | null;
       queue_id?: string | null;
       conflict_policy?: ConflictPolicy | null;
+      description?: string | null;
       expected_checksum?: string | null;
     }
   | {

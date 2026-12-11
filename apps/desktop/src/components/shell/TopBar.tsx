@@ -18,6 +18,7 @@ import {
   Search,
   SlidersHorizontal,
   Sun,
+  Target,
   Trash2,
   X,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import { useSettingsStore } from '@/stores/settings';
 import type { ToolbarButtonId } from '@/stores/tablePrefs';
 import { computeAggregateProgress, useTasksStore } from '@/stores/tasks';
 import { useUiStore } from '@/stores/ui';
+import { toggleDropTargetHost, useWindowsStore } from '@/stores/windows';
 import { getToolbarButtonLabel, ToolbarCustomizer } from './ToolbarCustomizer';
 
 export function TopBar() {
@@ -71,6 +73,7 @@ export function TopBar() {
   const quotaPausedCount = useQueuesStore(
     (s) => s.quota.quota_paused_task_ids.length,
   );
+  const dropTargetOpen = useWindowsStore((s) => s.dropTargetOpen);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -368,6 +371,17 @@ export function TopBar() {
             />
           )}
         </button>
+
+        <Button
+          variant={dropTargetOpen ? 'secondary' : 'ghost'}
+          size="icon"
+          aria-label={t.windows.toggleDropTarget}
+          title={t.windows.toggleDropTarget}
+          data-testid="topbar-drop-target-toggle"
+          onClick={() => void toggleDropTargetHost()}
+        >
+          <Target className="h-4 w-4" />
+        </Button>
 
         <Button
           variant="ghost"

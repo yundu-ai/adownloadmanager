@@ -1,5 +1,6 @@
 mod daemon;
 mod dialogs;
+mod native_ops;
 mod tray;
 mod windows;
 
@@ -9,9 +10,13 @@ use tauri::{Manager, WindowEvent};
 
 use daemon::get_daemon_connection_info;
 use dialogs::{pick_folder, pick_open_file, pick_save_file};
+use native_ops::{
+    open_file_with_system, read_clipboard_text, read_local_link_file, start_file_drag,
+};
 use windows::{
-    ShellState, focus_main_window, open_child_window, set_close_to_tray, set_taskbar_progress,
-    show_and_focus_main,
+    ShellState, close_child_window, focus_main_window, open_child_window, set_always_on_top,
+    set_close_to_tray, set_taskbar_progress, set_window_title, show_and_focus_main,
+    toggle_drop_target_window,
 };
 
 fn parse_data_dir_arg() -> Option<PathBuf> {
@@ -74,6 +79,14 @@ pub fn run() {
             set_close_to_tray,
             focus_main_window,
             open_child_window,
+            close_child_window,
+            toggle_drop_target_window,
+            set_always_on_top,
+            set_window_title,
+            open_file_with_system,
+            read_clipboard_text,
+            read_local_link_file,
+            start_file_drag,
             pick_folder,
             pick_open_file,
             pick_save_file

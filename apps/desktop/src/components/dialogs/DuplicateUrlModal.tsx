@@ -5,16 +5,30 @@ import { ModalDialog } from '@/components/ui/dialog';
 import { translateTaskStatus, useI18n } from '@/i18n';
 import { sendIpcCommand } from '@/ipc/dispatch';
 import type { DuplicateUrlAction } from '@/ipc/types';
+import { isTauriRuntime } from '@/lib/tauriBridge';
 import { useQueuesStore } from '@/stores/queues';
 import { useTasksStore } from '@/stores/tasks';
+import { useWindowsStore } from '@/stores/windows';
 
 export function DuplicateUrlModal() {
   const { t } = useI18n();
   const prompt = useQueuesStore((s) => s.duplicatePrompts[0] ?? null);
+  const pendingOffers = useQueuesStore((s) => s.pendingOffers);
+  const dismissedOfferIds = useWindowsStore((s) => s.dismissedOfferIds);
   const removeDuplicatePrompt = useQueuesStore((s) => s.removeDuplicatePrompt);
   const selectOnly = useTasksStore((s) => s.selectOnly);
 
   if (!prompt) return null;
+
+  // If a visible in-app OfferWindow overlay is already handling this URL inline, avoid duplicating it.
+  if (
+    !isTauriRuntime() &&
+    pendingOffers.some(
+      (o) => !dismissedOfferIds.includes(o.offer_id) && o.url === prompt.url,
+    )
+  ) {
+    return null;
+  }
 
   const resolve = (action: DuplicateUrlAction) => {
     sendIpcCommand({

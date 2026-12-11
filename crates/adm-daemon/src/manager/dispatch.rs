@@ -77,6 +77,7 @@ impl DownloadManager {
                 save_dir,
                 queue_id,
                 conflict_policy,
+                description,
                 expected_checksum,
             } => {
                 let ok = self
@@ -88,6 +89,7 @@ impl DownloadManager {
                         save_dir,
                         queue_id,
                         conflict_policy,
+                        description,
                         expected_checksum,
                     })
                     .await;

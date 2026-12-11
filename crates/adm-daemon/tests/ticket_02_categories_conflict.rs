@@ -245,6 +245,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
             save_dir: None,
             queue_id: None,
             conflict_policy: None,
+            description: None,
             expected_checksum: None,
         },
     )

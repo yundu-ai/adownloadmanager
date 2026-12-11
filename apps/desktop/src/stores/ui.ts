@@ -31,6 +31,8 @@ export interface PersistedUiPreferences {
   fontSize: number;
   reducedMotion: boolean;
   language: LanguageCode;
+  showCompleteWindow: boolean;
+  startProgressMinimized: boolean;
   tableColumns: TaskColumnConfig[];
   toolbarButtons: ToolbarButtonConfig[];
   urlHistory: string[];
@@ -50,6 +52,8 @@ export interface UiState extends PersistedUiPreferences {
   setReducedMotion: (reduced: boolean) => void;
   setLanguage: (lang: LanguageCode) => void;
   toggleLanguage: () => void;
+  setShowCompleteWindow: (enabled: boolean) => void;
+  setStartProgressMinimized: (enabled: boolean) => void;
   setActionBanner: (msg: string | null) => void;
   toggleColumnVisibility: (id: TaskColumnId) => void;
   setColumnWidth: (id: TaskColumnId, width: number) => void;
@@ -77,6 +81,8 @@ function createDefaultUiPrefs(): PersistedUiPreferences {
     fontSize: 13,
     reducedMotion: false,
     language: 'zh-CN',
+    showCompleteWindow: true,
+    startProgressMinimized: false,
     tableColumns: createDefaultTableColumns(),
     toolbarButtons: createDefaultToolbarButtons(),
     urlHistory: [],
@@ -129,6 +135,11 @@ export function loadPersistedUi(): PersistedUiPreferences {
           : defaults.fontSize,
       reducedMotion: Boolean(parsed.reducedMotion),
       language: normalizeLanguage(parsed.language),
+      showCompleteWindow:
+        typeof parsed.showCompleteWindow === 'boolean'
+          ? parsed.showCompleteWindow
+          : defaults.showCompleteWindow,
+      startProgressMinimized: Boolean(parsed.startProgressMinimized),
       tableColumns: normalizeTableColumns(parsed.tableColumns),
       toolbarButtons: normalizeToolbarButtons(parsed.toolbarButtons),
       urlHistory: normalizeUrlHistory(parsed.urlHistory),
@@ -203,6 +214,8 @@ function extractPersisted(state: UiState): PersistedUiPreferences {
     fontSize: state.fontSize,
     reducedMotion: state.reducedMotion,
     language: state.language,
+    showCompleteWindow: state.showCompleteWindow,
+    startProgressMinimized: state.startProgressMinimized,
     tableColumns: state.tableColumns,
     toolbarButtons: state.toolbarButtons,
     urlHistory: state.urlHistory,
@@ -237,6 +250,10 @@ export const useUiStore = create<UiState>((set, get) => {
     setLanguage: (language) => updatePersisted({ language }),
     toggleLanguage: () =>
       updatePersisted({ language: get().language === 'zh-CN' ? 'en' : 'zh-CN' }),
+    setShowCompleteWindow: (showCompleteWindow) =>
+      updatePersisted({ showCompleteWindow }),
+    setStartProgressMinimized: (startProgressMinimized) =>
+      updatePersisted({ startProgressMinimized }),
     setActionBanner: (actionBanner) => set({ actionBanner }),
     toggleColumnVisibility: (id) => {
       const cols = get().tableColumns;

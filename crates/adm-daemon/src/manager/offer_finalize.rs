@@ -42,6 +42,7 @@ pub(crate) struct StartNowPrefetchCtx {
     pub save_dir_override: Option<PathBuf>,
     pub queue_id: Option<String>,
     pub conflict_policy: Option<ConflictPolicy>,
+    pub description: Option<String>,
     pub expected_checksum: Option<String>,
 }
 
@@ -56,6 +57,7 @@ pub(crate) struct FinalizePrefetchedInput {
     pub save_dir_override: Option<PathBuf>,
     pub queue_id: Option<String>,
     pub conflict_policy: Option<ConflictPolicy>,
+    pub description: Option<String>,
     pub expected_checksum: Option<String>,
     pub prefetch: PrefetchResult,
 }
@@ -148,6 +150,7 @@ impl DownloadManager {
                     save_dir_override: ctx.save_dir_override,
                     queue_id: ctx.queue_id,
                     conflict_policy: ctx.conflict_policy,
+                    description: ctx.description,
                     expected_checksum: ctx.expected_checksum,
                     prefetch: res,
                 })
@@ -201,6 +204,7 @@ impl DownloadManager {
             save_dir_override,
             queue_id,
             conflict_policy,
+            description,
             expected_checksum,
             prefetch,
         } = input;
@@ -317,7 +321,7 @@ impl DownloadManager {
             is_live_recording: false,
             recorded_duration_secs: 0,
             referer: referer_val,
-            description: None,
+            description,
             expected_checksum: expected_checksum.clone(),
             actual_checksum: None,
             checksum_status: None,

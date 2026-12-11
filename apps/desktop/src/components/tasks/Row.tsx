@@ -14,7 +14,7 @@ import {
   isActiveTaskStatus,
   isCompletedTaskStatus,
 } from '@/lib/format';
-import { openChildWindow } from '@/lib/tauriBridge';
+import { launchProgressWindow } from '@/stores/windows';
 import { cn } from '@/lib/utils';
 import type { TaskColumnConfig } from '@/stores/tablePrefs';
 import { useTasksStore } from '@/stores/tasks';
@@ -85,7 +85,7 @@ export const TaskRow = React.memo(function TaskRow({
       sendIpcCommand({ type: 'open_task_file', task_id: taskId });
     } else {
       setActiveInspector(taskId);
-      void openChildWindow('progress', taskId);
+      void launchProgressWindow(taskId);
     }
   };
 

@@ -144,6 +144,7 @@ pub async fn respond_offer_ws(
             save_dir: None,
             queue_id: None,
             conflict_policy: None,
+            description: None,
             expected_checksum: None,
         },
     )

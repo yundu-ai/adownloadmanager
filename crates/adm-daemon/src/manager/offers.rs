@@ -46,6 +46,7 @@ pub struct OfferResponseInput {
     pub save_dir: Option<String>,
     pub queue_id: Option<String>,
     pub conflict_policy: Option<ConflictPolicy>,
+    pub description: Option<String>,
     pub expected_checksum: Option<String>,
 }
 
@@ -375,10 +376,9 @@ impl DownloadManager {
                     .filter(|s| !s.is_empty())
                     .or(Some(pending.dto.queue_id));
                 let conflict_policy = req.conflict_policy.or(Some(pending.dto.conflict_policy));
-                let expected_checksum = req
-                    .expected_checksum
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
+                let trim_opt = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                let description = trim_opt(req.description);
+                let expected_checksum = trim_opt(req.expected_checksum);
 
                 let mut prefetch_handoff: Option<PrefetchHandoff> = None;
                 let mut known_total_bytes = pending.dto.file_size;
@@ -402,6 +402,7 @@ impl DownloadManager {
                                 save_dir_override: save_dir_override.clone(),
                                 queue_id: queue_id.clone(),
                                 conflict_policy,
+                                description: description.clone(),
                                 expected_checksum: expected_checksum.clone(),
                             },
                         )
@@ -449,7 +450,7 @@ impl DownloadManager {
                         start_paused: req.action == OfferAction::DownloadLater,
                         known_total_bytes,
                         expected_checksum,
-                        description: None,
+                        description,
                         proxy_override: pending.proxy_override,
                         completion_action: None,
                         prefetch_handoff,

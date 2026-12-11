@@ -264,6 +264,7 @@ impl OfferDialogsState {
                     save_dir: Some(draft.save_dir.trim().to_string()),
                     queue_id: Some(draft.queue_id.clone()),
                     conflict_policy: Some(draft.conflict_policy),
+                    description: None,
                     expected_checksum: expected,
                 });
             }

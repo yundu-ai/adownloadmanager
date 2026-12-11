@@ -18,7 +18,7 @@ import { translateTaskStatus, useI18n } from '@/i18n';
 import { sendIpcCommand } from '@/ipc/dispatch';
 import type { TaskCompletionAction } from '@/ipc/types';
 import { formatBytes, formatDuration, formatLocalTimestamp } from '@/lib/format';
-import { openChildWindow } from '@/lib/tauriBridge';
+import { launchProgressWindow } from '@/stores/windows';
 import { useDialogsStore } from '@/stores/dialogs';
 import { useQueuesStore } from '@/stores/queues';
 import { useTasksStore } from '@/stores/tasks';
@@ -138,7 +138,7 @@ export function InspectorDrawer() {
             size="icon"
             title={t.inspector.openProgressWindow}
             aria-label={t.inspector.openProgressWindow}
-            onClick={() => void openChildWindow('progress', task.task_id)}
+            onClick={() => void launchProgressWindow(task.task_id)}
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </Button>

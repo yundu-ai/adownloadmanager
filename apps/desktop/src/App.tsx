@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { X } from 'lucide-react';
@@ -11,7 +11,8 @@ import { TaskTable } from '@/components/tasks/Table';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useI18n } from '@/i18n';
 import { getSharedWsClient, sendIpcCommand } from '@/ipc/dispatch';
-import { listenTrayAction, openChildWindow } from '@/lib/tauriBridge';
+import { useClipboardMonitor } from '@/lib/clipboardMonitor';
+import { listenTrayAction } from '@/lib/tauriBridge';
 import { useDialogsStore } from '@/stores/dialogs';
 import { useSettingsStore } from '@/stores/settings';
 import {
@@ -19,16 +20,27 @@ import {
   shouldReduceMotion,
   useUiStore,
 } from '@/stores/ui';
+import { toggleDropTargetHost } from '@/stores/windows';
+import { ChildShell } from '@/windows/ChildShell';
+import { WindowOverlays } from '@/windows/Overlays';
+import { getCurrentWindowRoute, type WindowRoute } from '@/windows/router';
 
 gsap.registerPlugin(useGSAP);
 
 export interface AppProps {
   autoConnect?: boolean;
+  windowRoute?: WindowRoute;
 }
 
-export function App({ autoConnect = true }: AppProps) {
+export function App({ autoConnect = true, windowRoute }: AppProps) {
   const { t } = useI18n();
   const mainRef = useRef<HTMLDivElement>(null);
+  const route = useMemo(
+    () => windowRoute ?? getCurrentWindowRoute(),
+    [windowRoute],
+  );
+  const isMain = route.kind === 'main';
+
   const activeView = useUiStore((s) => s.activeView);
   const reducedMotion = useUiStore((s) => s.reducedMotion);
   const actionBanner = useUiStore((s) => s.actionBanner);
@@ -60,8 +72,12 @@ export function App({ autoConnect = true }: AppProps) {
     };
   }, [autoConnect]);
 
+  // Run background system clipboard URL monitor only in the main window.
+  useClipboardMonitor(isMain);
+
   // Listen for native Tauri system tray events and forward actions to adm-daemon.
   useEffect(() => {
+    if (!isMain) return;
     let disposed = false;
     let unlisten: (() => void) | null = null;
     void listenTrayAction((action) => {
@@ -93,7 +109,7 @@ export function App({ autoConnect = true }: AppProps) {
           }
           break;
         case 'toggle_drop_target':
-          void openChildWindow('drop_target');
+          void toggleDropTargetHost();
           break;
         case 'stop_all':
           sendIpcCommand({ type: 'pause_all_tasks' });
@@ -108,20 +124,24 @@ export function App({ autoConnect = true }: AppProps) {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [isMain]);
 
   // Deliberate, restrained view transition respecting reduced-motion preference.
   useGSAP(
     () => {
-      if (!mainRef.current || shouldReduceMotion(reducedMotion)) return;
+      if (!isMain || !mainRef.current || shouldReduceMotion(reducedMotion)) return;
       gsap.fromTo(
         mainRef.current,
         { opacity: 0.72, y: 4 },
         { opacity: 1, y: 0, duration: 0.16, ease: 'power1.out', clearProps: 'transform,opacity' },
       );
     },
-    { scope: mainRef, dependencies: [activeView, reducedMotion] },
+    { scope: mainRef, dependencies: [isMain, activeView, reducedMotion] },
   );
+
+  if (route.kind !== 'main') {
+    return <ChildShell route={route} />;
+  }
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -159,6 +179,7 @@ export function App({ autoConnect = true }: AppProps) {
         </div>
       </div>
       <DialogHost />
+      <WindowOverlays />
     </TooltipProvider>
   );
 }

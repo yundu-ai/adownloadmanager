@@ -20,7 +20,7 @@ import { useI18n } from '@/i18n';
 import { sendIpcCommand } from '@/ipc/dispatch';
 import type { TaskStatusDto } from '@/ipc/types';
 import { isCompletedTaskStatus } from '@/lib/format';
-import { openChildWindow } from '@/lib/tauriBridge';
+import { launchProgressWindow } from '@/stores/windows';
 import { cn } from '@/lib/utils';
 import { useCategoriesStore } from '@/stores/categories';
 import { useDialogsStore } from '@/stores/dialogs';
@@ -116,7 +116,7 @@ export function TaskContextMenu({
         onClick={() =>
           runAndClose(() => {
             setActiveInspector(primary.task_id);
-            void openChildWindow('progress', primary.task_id);
+            void launchProgressWindow(primary.task_id);
           })
         }
       >

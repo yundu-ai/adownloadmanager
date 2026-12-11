@@ -5,12 +5,22 @@ import {
   syncCloseToTray,
   syncTaskbarProgress,
 } from '@/lib/tauriBridge';
+import { isActiveTaskStatus } from '@/lib/format';
 import { useCategoriesStore } from '@/stores/categories';
 import { useConnectionStore } from '@/stores/connection';
 import { useQueuesStore } from '@/stores/queues';
 import { useSettingsStore } from '@/stores/settings';
 import { computeAggregateProgress, useTasksStore } from '@/stores/tasks';
 import { useUiStore } from '@/stores/ui';
+import {
+  closeDropTargetHost,
+  launchCompleteWindow,
+  launchDropTargetWindow,
+  launchOfferWindow,
+  launchProgressWindow,
+  useWindowsStore,
+} from '@/stores/windows';
+import { isMainWindowRoute } from '@/windows/router';
 
 let sharedClient: AdmWsClient | null = null;
 let lastTaskbarSyncAt = 0;
@@ -48,6 +58,10 @@ export function dispatchIncomingEnvelope(
       break;
 
     case 'task_progress': {
+      const prevTask = useTasksStore.getState().byId[env.task_id];
+      const prevStatus = prevTask?.status.toLowerCase() ?? null;
+      const nextStatus = env.status.toLowerCase();
+
       const needsRefresh = useTasksStore.getState().patchTaskProgress({
         task_id: env.task_id,
         url: env.url,
@@ -64,6 +78,32 @@ export function dispatchIncomingEnvelope(
         segments: env.segments,
       });
       updateTaskbarFromTasks(false);
+
+      if (isMainWindowRoute()) {
+        const settings = useSettingsStore.getState().settings;
+        const ui = useUiStore.getState();
+
+        if (
+          settings?.auto_open_progress_window &&
+          isActiveTaskStatus(env.status) &&
+          useWindowsStore.getState().markAutoOpenedProgress(env.task_id)
+        ) {
+          void launchProgressWindow(env.task_id, {
+            minimized: ui.startProgressMinimized,
+          });
+        }
+
+        if (
+          prevStatus !== null &&
+          prevStatus !== 'completed' &&
+          nextStatus === 'completed' &&
+          ui.showCompleteWindow &&
+          !(settings?.silent_download_mode ?? false)
+        ) {
+          void launchCompleteWindow(env.task_id);
+        }
+      }
+
       if (needsRefresh && client?.isOpen()) {
         client.send({ type: 'list_tasks' });
       }
@@ -123,11 +163,21 @@ export function dispatchIncomingEnvelope(
       break;
 
     case 'settings_snapshot':
-    case 'settings_updated':
+    case 'settings_updated': {
+      const prevDropEnabled =
+        useSettingsStore.getState().settings?.drop_target_enabled ?? false;
       useSettingsStore.getState().setSettingsSnapshot(env.settings, env.resolved_proxy);
       useUiStore.getState().syncFromSettings(env.settings);
       void syncCloseToTray(env.settings.close_to_tray);
+      if (isMainWindowRoute()) {
+        if (env.settings.drop_target_enabled && !prevDropEnabled) {
+          void launchDropTargetWindow();
+        } else if (!env.settings.drop_target_enabled && prevDropEnabled) {
+          void closeDropTargetHost();
+        }
+      }
       break;
+    }
 
     case 'diagnostics_report':
       useSettingsStore.getState().setDiagnostics(env.report);
@@ -147,10 +197,14 @@ export function dispatchIncomingEnvelope(
 
     case 'download_offer_pending':
       useQueuesStore.getState().upsertPendingOffer(env.offer);
+      if (isMainWindowRoute()) {
+        void launchOfferWindow(env.offer.offer_id);
+      }
       break;
 
     case 'download_offer_resolved':
       useQueuesStore.getState().removePendingOffer(env.offer_id);
+      useWindowsStore.getState().undismissOfferOverlay(env.offer_id);
       if (env.accepted && client?.isOpen()) {
         client.send({ type: 'list_tasks' });
       }

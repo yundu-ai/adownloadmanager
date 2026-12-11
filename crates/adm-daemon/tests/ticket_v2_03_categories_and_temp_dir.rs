@@ -104,6 +104,7 @@ async fn accept_offer(
             save_dir,
             queue_id: None,
             conflict_policy: None,
+            description: None,
             expected_checksum: None,
         },
     )
