@@ -62,6 +62,13 @@ pub struct HlsMediaPlaylist {
     pub segments: Vec<HlsSegment>,
 }
 
+impl HlsMediaPlaylist {
+    /// Returns true when the media playlist has no `#EXT-X-ENDLIST` tag (live sliding window).
+    pub fn is_live(&self) -> bool {
+        !self.is_endlist
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HlsKey {
     pub method: String,
@@ -420,5 +427,30 @@ seg11.m4s
             .to_vec();
         let decrypted = decrypt_aes128_cbc(&ct, &key, None, 10).unwrap();
         assert_eq!(decrypted, plain);
+        assert!(!pl.is_live());
+    }
+
+    #[test]
+    fn detects_live_hls_playlist_without_endlist() {
+        let live = r#"#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:2
+#EXT-X-MEDIA-SEQUENCE:42
+#EXTINF:2.0,
+live_42.ts
+#EXTINF:2.0,
+live_43.ts
+"#;
+        let HlsPlaylist::Media(pl) =
+            parse_m3u8(live, "https://live.example.com/ch1/index.m3u8").unwrap()
+        else {
+            panic!("expected media playlist");
+        };
+        assert!(!pl.is_endlist);
+        assert!(pl.is_live());
+        assert_eq!(pl.media_sequence, 42);
+        assert_eq!(pl.segments.len(), 2);
+        assert_eq!(pl.segments[0].sequence, 42);
+        assert_eq!(pl.segments[1].sequence, 43);
     }
 }

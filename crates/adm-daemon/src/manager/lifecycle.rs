@@ -15,13 +15,35 @@ pub(crate) fn is_completed_or_skipped_status(status: &str) -> bool {
 }
 
 impl DownloadManager {
+    /// Gracefully stop an active Live Recording task so it immediately remuxes & saves all recorded fragments.
+    pub async fn stop_live_recording(&self, task_id: &str) -> bool {
+        let control = {
+            let guard = self.tasks.read().await;
+            let Some(entry) = guard.get(task_id) else {
+                return false;
+            };
+            if entry.status.task_kind != "media" || !is_active_status(&entry.status.status) {
+                return false;
+            }
+            entry.control.clone()
+        };
+        if let Some(ctrl) = control {
+            ctrl.stop_and_save();
+            true
+        } else {
+            false
+        }
+    }
+
     pub async fn pause_task(&self, task_id: &str) -> bool {
         self.pause_task_inner(task_id, true).await
     }
 
     pub(crate) async fn pause_task_inner(&self, task_id: &str, should_pump: bool) -> bool {
+        let temp_dir = self.temp_download_dir().await;
         let mut pump_queue_id: Option<String> = None;
         let mut broadcast_dto = None;
+        let mut discard_live_path: Option<PathBuf> = None;
         let paused = {
             let mut guard = self.tasks.write().await;
             let Some(entry) = guard.get_mut(task_id) else {
@@ -29,6 +51,7 @@ impl DownloadManager {
             };
             let was_active = is_active_status(&entry.status.status);
             let was_queued = entry.status.status == "queued";
+            let was_live = entry.status.is_live_recording;
             let mut stopped = false;
             if let Some(ctrl) = entry.control.take() {
                 ctrl.cancel();
@@ -48,6 +71,9 @@ impl DownloadManager {
                 entry.status.status = "paused".into();
                 entry.status.speed_bps = 0;
                 entry.status.active_workers = 0;
+                if was_live {
+                    discard_live_path = Some(PathBuf::from(&entry.status.output_path));
+                }
                 let _ = self.store.update_progress(
                     task_id,
                     entry.status.downloaded_bytes,
@@ -65,6 +91,9 @@ impl DownloadManager {
             }
         };
 
+        if let Some(p) = discard_live_path {
+            remove_task_temp_artifacts(&p, temp_dir.as_deref());
+        }
         if let Some(dto) = broadcast_dto {
             self.broadcast_task_progress(&dto);
         }

@@ -2,6 +2,10 @@ mod parse_helpers;
 pub mod sidx;
 mod template;
 
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;
+
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use serde::{Deserialize, Serialize};
@@ -38,6 +42,10 @@ pub enum TrackKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashManifest {
     pub media_presentation_duration_secs: Option<f64>,
+    #[serde(default)]
+    pub is_dynamic: bool,
+    #[serde(default)]
+    pub minimum_update_period_secs: Option<f64>,
     pub tracks: Vec<DashTrack>,
     #[serde(default)]
     pub is_drm_protected: bool,
@@ -84,6 +92,8 @@ pub struct DashTrack {
     pub init_url: Option<String>,
     pub segment_urls: Vec<String>,
     #[serde(default)]
+    pub segment_durations_secs: Vec<f64>,
+    #[serde(default)]
     pub segment_base: Option<DashSegmentBase>,
     #[serde(default)]
     pub is_drm_protected: bool,
@@ -92,6 +102,8 @@ pub struct DashTrack {
 #[derive(Debug, Clone, Default)]
 pub(super) struct SegmentListRaw {
     pub init_url: Option<String>,
+    pub timescale: u64,
+    pub duration: Option<u64>,
     pub segments: Vec<String>,
 }
 
@@ -124,6 +136,8 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
     reader.config_mut().trim_text(true);
 
     let mut duration_secs: Option<f64> = None;
+    let mut is_dynamic = false;
+    let mut minimum_update_period_secs: Option<f64> = None;
     let mut mpd_base_url: Option<String> = None;
     let mut period_base_url: Option<String> = None;
     let mut adapt_base_url: Option<String> = None;
@@ -133,6 +147,7 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
     let mut adapt_codecs: Option<String> = None;
     let mut adapt_lang: Option<String> = None;
     let mut adapt_template: Option<SegmentTemplateRaw> = None;
+    let mut adapt_list: Option<SegmentListRaw> = None;
     let mut adapt_seg_base: Option<SegmentBaseRaw> = None;
     let mut adapt_drm: Vec<String> = Vec::new();
     let mut adapt_reps: Vec<RepRaw> = Vec::new();
@@ -158,6 +173,12 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
                         if let Some(d) = xml_attr(e, "mediaPresentationDuration") {
                             duration_secs = parse_iso8601_duration(&d);
                         }
+                        if let Some(t) = xml_attr(e, "type") {
+                            is_dynamic = t.trim().eq_ignore_ascii_case("dynamic");
+                        }
+                        if let Some(p) = xml_attr(e, "minimumUpdatePeriod") {
+                            minimum_update_period_secs = parse_iso8601_duration(&p);
+                        }
                     }
                     "BaseURL" => reading_base_url = true,
                     "AdaptationSet" => {
@@ -167,6 +188,7 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
                         adapt_lang = xml_attr(e, "lang");
                         adapt_base_url = None;
                         adapt_template = None;
+                        adapt_list = None;
                         adapt_seg_base = None;
                         adapt_drm.clear();
                         adapt_reps.clear();
@@ -183,7 +205,16 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
                     }
                     "Representation" => current_rep = Some(parse_rep_attrs(e)),
                     "SegmentTemplate" => current_template = Some(parse_segment_template_attrs(e)),
-                    "SegmentList" => current_list = Some(SegmentListRaw::default()),
+                    "SegmentList" => {
+                        current_list = Some(SegmentListRaw {
+                            init_url: None,
+                            timescale: xml_attr(e, "timescale")
+                                .and_then(|v| v.parse().ok())
+                                .unwrap_or(1),
+                            duration: xml_attr(e, "duration").and_then(|v| v.parse().ok()),
+                            segments: Vec::new(),
+                        })
+                    }
                     "SegmentBase" => current_seg_base = Some(parse_segment_base_attrs(e)),
                     "S" => {
                         if let (Some(tmpl), Some(entry)) =
@@ -297,6 +328,8 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
                         if let Some(list) = current_list.take() {
                             if let Some(rep) = current_rep.as_mut() {
                                 rep.list = Some(list);
+                            } else {
+                                adapt_list = Some(list);
                             }
                         }
                     }
@@ -330,45 +363,52 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
                             let kind = classify_track(&mime, adapt_content_type.as_deref(), codecs.as_deref());
                             let is_drm = !adapt_drm.is_empty() || !rep.drm_systems.is_empty();
 
-                            let (init_url, segment_urls, segment_base) = if let Some(tmpl) =
-                                rep.template.or_else(|| adapt_template.clone())
-                            {
-                                let (i, s) = expand_segment_template(
-                                    &tmpl,
-                                    &rep.id,
-                                    rep.bandwidth,
-                                    duration_secs,
-                                    &effective_base,
-                                )?;
-                                (i, s, None)
-                            } else if let Some(list) = rep.list {
-                                let init = match list.init_url {
-                                    Some(u) => Some(effective_base.join(&u)?.to_string()),
-                                    None => None,
+                            let (init_url, segment_urls, segment_durations_secs, segment_base) =
+                                if let Some(tmpl) =
+                                    rep.template.or_else(|| adapt_template.clone())
+                                {
+                                    let (i, s, d) = expand_segment_template(
+                                        &tmpl,
+                                        &rep.id,
+                                        rep.bandwidth,
+                                        duration_secs,
+                                        &effective_base,
+                                    )?;
+                                    (i, s, d, None)
+                                } else if let Some(list) = rep.list.or_else(|| adapt_list.clone()) {
+                                    let init = match list.init_url {
+                                        Some(u) => Some(effective_base.join(&u)?.to_string()),
+                                        None => None,
+                                    };
+                                    let mut segs = Vec::with_capacity(list.segments.len());
+                                    for s in list.segments {
+                                        segs.push(effective_base.join(&s)?.to_string());
+                                    }
+                                    let durs = match list.duration {
+                                        Some(d) => vec![d as f64 / list.timescale.max(1) as f64; segs.len()],
+                                        None => Vec::new(),
+                                    };
+                                    (init, segs, durs, None)
+                                } else if let Some(sb) =
+                                    rep.seg_base.or_else(|| adapt_seg_base.clone())
+                                {
+                                    let init_u = match sb.init_source_url {
+                                        Some(u) => Some(effective_base.join(&u)?.to_string()),
+                                        None => None,
+                                    };
+                                    (
+                                        init_u,
+                                        vec![effective_base.to_string()],
+                                        Vec::new(),
+                                        Some(DashSegmentBase {
+                                            base_url: effective_base.to_string(),
+                                            init_range: sb.init_range,
+                                            index_range: sb.index_range,
+                                        }),
+                                    )
+                                } else {
+                                    (None, vec![effective_base.to_string()], Vec::new(), None)
                                 };
-                                let mut segs = Vec::with_capacity(list.segments.len());
-                                for s in list.segments {
-                                    segs.push(effective_base.join(&s)?.to_string());
-                                }
-                                (init, segs, None)
-                            } else if let Some(sb) = rep.seg_base.or_else(|| adapt_seg_base.clone())
-                            {
-                                let init_u = match sb.init_source_url {
-                                    Some(u) => Some(effective_base.join(&u)?.to_string()),
-                                    None => None,
-                                };
-                                (
-                                    init_u,
-                                    vec![effective_base.to_string()],
-                                    Some(DashSegmentBase {
-                                        base_url: effective_base.to_string(),
-                                        init_range: sb.init_range,
-                                        index_range: sb.index_range,
-                                    }),
-                                )
-                            } else {
-                                (None, vec![effective_base.to_string()], None)
-                            };
 
                             tracks.push(DashTrack {
                                 id: rep.id,
@@ -382,6 +422,7 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
                                 language: adapt_lang.clone(),
                                 init_url,
                                 segment_urls,
+                                segment_durations_secs,
                                 segment_base,
                                 is_drm_protected: is_drm,
                             });
@@ -404,54 +445,10 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
     let is_drm_protected = !all_drm.is_empty() || tracks.iter().any(|t| t.is_drm_protected);
     Ok(DashManifest {
         media_presentation_duration_secs: duration_secs,
+        is_dynamic,
+        minimum_update_period_secs,
         tracks,
         is_drm_protected,
         drm_systems: all_drm,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_dash_segment_template_and_timeline() {
-        let mpd = r#"<?xml version="1.0" encoding="UTF-8"?>
-<MPD mediaPresentationDuration="PT12S">
-  <Period>
-    <AdaptationSet mimeType="video/mp4" contentType="video">
-      <SegmentTemplate timescale="1000" initialization="init_$RepresentationID$.mp4" media="chunk_$RepresentationID$_$Number%03d$.m4s" startNumber="1">
-        <SegmentTimeline>
-          <S t="0" d="4000" r="2"/>
-        </SegmentTimeline>
-      </SegmentTemplate>
-      <Representation id="v720" bandwidth="2500000" width="1280" height="720" codecs="avc1.64001f"/>
-      <Representation id="v1080" bandwidth="5000000" width="1920" height="1080" codecs="avc1.640028"/>
-    </AdaptationSet>
-    <AdaptationSet mimeType="audio/mp4" contentType="audio" lang="en">
-      <SegmentTemplate timescale="1000" duration="4000" initialization="init_$RepresentationID$.mp4" media="chunk_$RepresentationID$_$Time$.m4s" startNumber="1"/>
-      <Representation id="a128" bandwidth="128000" codecs="mp4a.40.2"/>
-    </AdaptationSet>
-    <AdaptationSet mimeType="text/vtt" contentType="text" lang="zh">
-      <Representation id="sub_zh" bandwidth="1000">
-        <BaseURL>subs_zh.vtt</BaseURL>
-      </Representation>
-    </AdaptationSet>
-  </Period>
-</MPD>"#;
-
-        let manifest = parse_mpd(mpd, "https://cdn.example.com/dash/stream.mpd").unwrap();
-        assert_eq!(manifest.media_presentation_duration_secs, Some(12.0));
-        assert!(!manifest.is_drm_protected);
-        let (v, a) = manifest.best_video_and_audio();
-        let v = v.unwrap();
-        let a = a.unwrap();
-        assert_eq!(v.id, "v1080");
-        assert_eq!(v.init_url.as_deref(), Some("https://cdn.example.com/dash/init_v1080.mp4"));
-        assert_eq!(v.segment_urls.len(), 3);
-        assert_eq!(a.language.as_deref(), Some("en"));
-        let sub = manifest.tracks.iter().find(|t| t.kind == TrackKind::Subtitle).unwrap();
-        assert_eq!(sub.id, "sub_zh");
-        assert_eq!(sub.language.as_deref(), Some("zh"));
-    }
 }

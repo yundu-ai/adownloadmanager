@@ -28,6 +28,8 @@ pub struct MediaProbeReport {
     pub protocol: String,
     pub manifest_url: String,
     pub duration_secs: Option<f64>,
+    #[serde(default)]
+    pub is_live: bool,
     pub video_variants: Vec<MediaVariantInfo>,
     pub audio_tracks: Vec<MediaVariantInfo>,
     pub subtitle_tracks: Vec<MediaVariantInfo>,
@@ -53,17 +55,21 @@ impl MediaDownloader {
             match parsed {
                 HlsPlaylist::Master(master) => {
                     let mut drm_systems = master.session_drm_systems.clone();
-                    // Best-effort inspect first variant playlist to learn total duration & media-level DRM.
+                    // Best-effort inspect first variant playlist to learn total duration, live status & media-level DRM.
                     let mut duration_secs: Option<f64> = None;
+                    let mut is_live = false;
                     if let Some(first) = master.variants.first() {
                         if let Ok(sub_txt) =
                             fetch_text_retry(&self.client, &first.url, &headers, 1).await
                         {
                             if let Ok(HlsPlaylist::Media(sub_pl)) = parse_m3u8(&sub_txt, &first.url)
                             {
-                                let sum: f64 = sub_pl.segments.iter().map(|s| s.duration).sum();
-                                if sum > 0.0 {
-                                    duration_secs = Some(sum);
+                                is_live = sub_pl.is_live();
+                                if !is_live {
+                                    let sum: f64 = sub_pl.segments.iter().map(|s| s.duration).sum();
+                                    if sum > 0.0 {
+                                        duration_secs = Some(sum);
+                                    }
                                 }
                                 if let Some(m) = detect_hls_drm_method(&sub_pl) {
                                     if !drm_systems.contains(&m) {
@@ -158,6 +164,7 @@ impl MediaDownloader {
                         protocol: "HLS".into(),
                         manifest_url: manifest_url.to_string(),
                         duration_secs,
+                        is_live,
                         video_variants,
                         audio_tracks,
                         subtitle_tracks,
@@ -167,8 +174,9 @@ impl MediaDownloader {
                     })
                 }
                 HlsPlaylist::Media(pl) => {
+                    let is_live = pl.is_live();
                     let sum: f64 = pl.segments.iter().map(|s| s.duration).sum();
-                    let duration_secs = (sum > 0.0).then_some(sum);
+                    let duration_secs = (!is_live && sum > 0.0).then_some(sum);
                     let mut drm_systems = Vec::new();
                     if let Some(m) = detect_hls_drm_method(&pl) {
                         drm_systems.push(m);
@@ -179,6 +187,7 @@ impl MediaDownloader {
                         protocol: "HLS".into(),
                         manifest_url: manifest_url.to_string(),
                         duration_secs,
+                        is_live,
                         video_variants: vec![MediaVariantInfo {
                             id: "hls_v_0".into(),
                             kind: "video".into(),
@@ -202,7 +211,12 @@ impl MediaDownloader {
             }
         } else if trimmed.starts_with('<') && trimmed.contains("<MPD") {
             let manifest = parse_mpd(&text, manifest_url)?;
-            let dur = manifest.media_presentation_duration_secs;
+            let is_live = manifest.is_dynamic;
+            let dur = if is_live {
+                None
+            } else {
+                manifest.media_presentation_duration_secs
+            };
             let mut video_variants = Vec::new();
             let mut audio_tracks = Vec::new();
             let mut subtitle_tracks = Vec::new();
@@ -294,6 +308,7 @@ impl MediaDownloader {
                 protocol: "DASH".into(),
                 manifest_url: manifest_url.to_string(),
                 duration_secs: dur,
+                is_live,
                 video_variants,
                 audio_tracks,
                 subtitle_tracks,

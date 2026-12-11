@@ -1,14 +1,19 @@
-//! Faststart ISO-BMFF (MP4) box assembly (`ftyp` + `moov` + `mdat`).
+//! Faststart ISO-BMFF (MP4) streaming box writer (`ftyp` + `moov` + streamed `mdat`).
+
+use std::io::{self, Read, Write};
 
 use crate::mp4_mux::Mp4Box;
 
-use super::adts::PreparedAudioTrack;
-use super::h264::PreparedVideoTrack;
+use super::adts::PreparedAudioMeta;
+use super::h264::PreparedVideoMeta;
 
-pub(crate) fn assemble_mp4(
-    video: Option<&PreparedVideoTrack>,
-    audio: Option<&PreparedAudioTrack>,
-) -> Vec<u8> {
+const COPY_BUF_SIZE: usize = 64 * 1024;
+
+pub(crate) fn write_mp4_streaming<RV: Read, RA: Read, W: Write>(
+    video: Option<(&PreparedVideoMeta, &mut RV)>,
+    audio: Option<(&PreparedAudioMeta, &mut RA)>,
+    out: &mut W,
+) -> io::Result<u64> {
     let ftyp = {
         let mut p = Vec::new();
         p.extend_from_slice(b"isom");
@@ -17,30 +22,22 @@ pub(crate) fn assemble_mp4(
         Mp4Box::new(*b"ftyp", p).serialize()
     };
 
-    let mut mdat_payload = Vec::new();
-    let video_rel_offset = 0u64;
-    if let Some(v) = video {
-        for s in &v.samples {
-            mdat_payload.extend_from_slice(&s.data);
-        }
-    }
-    let audio_rel_offset = mdat_payload.len() as u64;
-    if let Some(a) = audio {
-        for s in &a.samples {
-            mdat_payload.extend_from_slice(&s.data);
-        }
-    }
+    let video_meta = video.as_ref().map(|(m, _)| *m);
+    let audio_meta = audio.as_ref().map(|(m, _)| *m);
+    let video_mdat_bytes = video_meta.map(|v| v.mdat_bytes).unwrap_or(0);
+    let audio_mdat_bytes = audio_meta.map(|a| a.mdat_bytes).unwrap_or(0);
+    let mdat_payload_len = video_mdat_bytes + audio_mdat_bytes;
 
-    let video_dur_ms = video
+    let video_dur_ms = video_meta
         .map(|v| (v.total_duration_90khz * 1000) / 90_000)
         .unwrap_or(0);
-    let audio_dur_ms = audio
+    let audio_dur_ms = audio_meta
         .map(|a| (a.total_samples * 1000) / a.config.sample_rate as u64)
         .unwrap_or(0);
-    let movie_dur_ms = video_dur_ms.max(audio_dur_ms).max(1) as u32;
+    let movie_dur_ms = video_dur_ms.max(audio_dur_ms).max(1).min(u32::MAX as u64) as u32;
 
-    let moov_pass1 = build_moov(video, audio, movie_dur_ms, 0, 0);
-    let mdat_header_size = if mdat_payload.len() as u64 + 8 <= u32::MAX as u64 {
+    let moov_pass1 = build_moov(video_meta, audio_meta, movie_dur_ms, 0, 0);
+    let mdat_header_size = if mdat_payload_len + 8 <= u32::MAX as u64 {
         8u64
     } else {
         16u64
@@ -48,26 +45,61 @@ pub(crate) fn assemble_mp4(
     let mdat_data_start = ftyp.len() as u64 + moov_pass1.len() as u64 + mdat_header_size;
 
     let moov = build_moov(
-        video,
-        audio,
+        video_meta,
+        audio_meta,
         movie_dur_ms,
-        mdat_data_start + video_rel_offset,
-        mdat_data_start + audio_rel_offset,
+        mdat_data_start,
+        mdat_data_start + video_mdat_bytes,
     );
     debug_assert_eq!(moov.len(), moov_pass1.len());
 
-    let mdat = Mp4Box::new(*b"mdat", mdat_payload).serialize();
+    out.write_all(&ftyp)?;
+    out.write_all(&moov)?;
+    if mdat_header_size == 8 {
+        out.write_all(&((8 + mdat_payload_len) as u32).to_be_bytes())?;
+        out.write_all(b"mdat")?;
+    } else {
+        out.write_all(&1u32.to_be_bytes())?;
+        out.write_all(b"mdat")?;
+        out.write_all(&(16 + mdat_payload_len).to_be_bytes())?;
+    }
 
-    let mut out = Vec::with_capacity(ftyp.len() + moov.len() + mdat.len());
-    out.extend_from_slice(&ftyp);
-    out.extend_from_slice(&moov);
-    out.extend_from_slice(&mdat);
-    out
+    let mut buf = vec![0u8; COPY_BUF_SIZE];
+    if let Some((v_meta, v_reader)) = video {
+        copy_exact(v_reader, out, v_meta.mdat_bytes, &mut buf)?;
+    }
+    if let Some((a_meta, a_reader)) = audio {
+        copy_exact(a_reader, out, a_meta.mdat_bytes, &mut buf)?;
+    }
+
+    Ok(ftyp.len() as u64 + moov.len() as u64 + mdat_header_size + mdat_payload_len)
+}
+
+fn copy_exact<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    expected: u64,
+    buf: &mut [u8],
+) -> io::Result<()> {
+    let mut remaining = expected;
+    while remaining > 0 {
+        let to_read = (remaining as usize).min(buf.len());
+        let n = reader.read(&mut buf[..to_read])?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                format!("short mdat stream ({remaining} bytes remaining)"),
+            ));
+        }
+        writer.write_all(&buf[..n])?;
+        remaining -= n as u64;
+    }
+    Ok(())
 }
 
 fn build_moov(
-    video: Option<&PreparedVideoTrack>,
-    audio: Option<&PreparedAudioTrack>,
+    video: Option<&PreparedVideoMeta>,
+    audio: Option<&PreparedAudioMeta>,
     movie_dur_ms: u32,
     video_chunk_offset: u64,
     audio_chunk_offset: u64,
@@ -75,11 +107,21 @@ fn build_moov(
     let mut next_track_id = 1u32;
     let mut children = Vec::new();
     if let Some(v) = video {
-        children.push(build_video_trak(v, next_track_id, movie_dur_ms, video_chunk_offset));
+        children.push(build_video_trak(
+            v,
+            next_track_id,
+            movie_dur_ms,
+            video_chunk_offset,
+        ));
         next_track_id += 1;
     }
     if let Some(a) = audio {
-        children.push(build_audio_trak(a, next_track_id, movie_dur_ms, audio_chunk_offset));
+        children.push(build_audio_trak(
+            a,
+            next_track_id,
+            movie_dur_ms,
+            audio_chunk_offset,
+        ));
         next_track_id += 1;
     }
     let mut moov_payload = build_mvhd(1000, movie_dur_ms, next_track_id);
@@ -124,16 +166,28 @@ fn build_tkhd(track_id: u32, duration_ms: u32, width: u32, height: u32, is_audio
     Mp4Box::new(*b"tkhd", p).serialize()
 }
 
-fn build_mdhd(timescale: u32, duration: u32) -> Vec<u8> {
-    let mut p = Vec::with_capacity(24);
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&0u32.to_be_bytes());
-    p.extend_from_slice(&timescale.to_be_bytes());
-    p.extend_from_slice(&duration.to_be_bytes());
-    p.extend_from_slice(&0x55C4u16.to_be_bytes());
-    p.extend_from_slice(&0u16.to_be_bytes());
-    Mp4Box::new(*b"mdhd", p).serialize()
+fn build_mdhd(timescale: u32, duration: u64) -> Vec<u8> {
+    if duration <= u32::MAX as u64 {
+        let mut p = Vec::with_capacity(24);
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&0u32.to_be_bytes());
+        p.extend_from_slice(&timescale.to_be_bytes());
+        p.extend_from_slice(&(duration as u32).to_be_bytes());
+        p.extend_from_slice(&0x55C4u16.to_be_bytes());
+        p.extend_from_slice(&0u16.to_be_bytes());
+        Mp4Box::new(*b"mdhd", p).serialize()
+    } else {
+        let mut p = Vec::with_capacity(36);
+        p.extend_from_slice(&0x0100_0000u32.to_be_bytes());
+        p.extend_from_slice(&0u64.to_be_bytes());
+        p.extend_from_slice(&0u64.to_be_bytes());
+        p.extend_from_slice(&timescale.to_be_bytes());
+        p.extend_from_slice(&duration.to_be_bytes());
+        p.extend_from_slice(&0x55C4u16.to_be_bytes());
+        p.extend_from_slice(&0u16.to_be_bytes());
+        Mp4Box::new(*b"mdhd", p).serialize()
+    }
 }
 
 fn build_hdlr(handler_type: &[u8; 4], name: &[u8]) -> Vec<u8> {
@@ -157,13 +211,13 @@ fn build_dinf() -> Vec<u8> {
 }
 
 fn build_video_trak(
-    v: &PreparedVideoTrack,
+    v: &PreparedVideoMeta,
     track_id: u32,
     movie_dur_ms: u32,
     chunk_offset: u64,
 ) -> Vec<u8> {
     let tkhd = build_tkhd(track_id, movie_dur_ms, v.width, v.height, false);
-    let mdhd = build_mdhd(90_000, v.total_duration_90khz as u32);
+    let mdhd = build_mdhd(90_000, v.total_duration_90khz);
     let hdlr = build_hdlr(b"vide", b"VideoHandler");
 
     let mut vmhd_p = vec![0u8; 12];
@@ -209,17 +263,9 @@ fn build_video_trak(
 
     let stts = build_stts_rle(&v.durations);
     let ctts = v.ctts_offsets.as_deref().map(build_ctts_rle);
-    let sync_indices: Vec<u32> = v
-        .samples
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.is_sync)
-        .map(|(i, _)| (i + 1) as u32)
-        .collect();
-    let stss = build_stss(&sync_indices);
-    let stsc = build_single_chunk_stsc(v.samples.len() as u32);
-    let sizes: Vec<u32> = v.samples.iter().map(|s| s.data.len() as u32).collect();
-    let stsz = build_stsz(&sizes);
+    let stss = build_stss(&v.sync_indices);
+    let stsc = build_single_chunk_stsc(v.sample_sizes.len() as u32);
+    let stsz = build_stsz(&v.sample_sizes);
     let co = build_co64_single(chunk_offset);
 
     let mut stbl_p = Vec::new();
@@ -228,7 +274,7 @@ fn build_video_trak(
     if let Some(c) = ctts {
         stbl_p.extend_from_slice(&c);
     }
-    if !sync_indices.is_empty() {
+    if !v.sync_indices.is_empty() {
         stbl_p.extend_from_slice(&stss);
     }
     stbl_p.extend_from_slice(&stsc);
@@ -255,13 +301,13 @@ fn build_video_trak(
 }
 
 fn build_audio_trak(
-    a: &PreparedAudioTrack,
+    a: &PreparedAudioMeta,
     track_id: u32,
     movie_dur_ms: u32,
     chunk_offset: u64,
 ) -> Vec<u8> {
     let tkhd = build_tkhd(track_id, movie_dur_ms, 0, 0, true);
-    let mdhd = build_mdhd(a.config.sample_rate, a.total_samples as u32);
+    let mdhd = build_mdhd(a.config.sample_rate, a.total_samples);
     let hdlr = build_hdlr(b"soun", b"SoundHandler");
     let smhd = Mp4Box::new(*b"smhd", vec![0u8; 8]).serialize();
 
@@ -298,13 +344,12 @@ fn build_audio_trak(
     let mut stts_p = Vec::new();
     stts_p.extend_from_slice(&0u32.to_be_bytes());
     stts_p.extend_from_slice(&1u32.to_be_bytes());
-    stts_p.extend_from_slice(&(a.samples.len() as u32).to_be_bytes());
+    stts_p.extend_from_slice(&(a.sample_sizes.len() as u32).to_be_bytes());
     stts_p.extend_from_slice(&1024u32.to_be_bytes());
     let stts = Mp4Box::new(*b"stts", stts_p).serialize();
 
-    let stsc = build_single_chunk_stsc(a.samples.len() as u32);
-    let sizes: Vec<u32> = a.samples.iter().map(|s| s.data.len() as u32).collect();
-    let stsz = build_stsz(&sizes);
+    let stsc = build_single_chunk_stsc(a.sample_sizes.len() as u32);
+    let stsz = build_stsz(&a.sample_sizes);
     let co = build_co64_single(chunk_offset);
 
     let mut stbl_p = Vec::new();

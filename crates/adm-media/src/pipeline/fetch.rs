@@ -2,15 +2,15 @@ use adm_core::{format_error_chain, TwoTierLimiter};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::time::Duration;
 use tracing::warn;
 
-use super::MediaPipelineError;
+use super::{MediaPipelineError, PipelineControl};
 
-fn is_cancelled(flag: Option<&Arc<AtomicBool>>) -> bool {
-    flag.is_some_and(|f| f.load(Ordering::SeqCst))
+fn is_cancelled(pctrl: Option<&PipelineControl>) -> bool {
+    pctrl.is_some_and(PipelineControl::is_cancelled)
 }
 
 fn is_retryable_status(status: reqwest::StatusCode) -> bool {
@@ -57,12 +57,12 @@ pub(crate) async fn fetch_bytes_retry(
     byte_range: Option<(u64, u64)>,
     max_retries: u32,
     live_bytes: Option<&Arc<AtomicU64>>,
-    cancel_flag: Option<&Arc<AtomicBool>>,
+    pctrl: Option<&PipelineControl>,
     rate_limiter: Option<&TwoTierLimiter>,
 ) -> Result<Vec<u8>, MediaPipelineError> {
     let mut attempt = 0;
     loop {
-        if is_cancelled(cancel_flag) {
+        if is_cancelled(pctrl) {
             return Err(MediaPipelineError::Cancelled);
         }
         let mut req = client.get(url).headers(headers.clone());
@@ -77,7 +77,7 @@ pub(crate) async fn fetch_bytes_retry(
                         let mut buf = Vec::new();
                         let mut read_err = None;
                         while let Some(chunk_res) = ok.chunk().await.transpose() {
-                            if is_cancelled(cancel_flag) {
+                            if is_cancelled(pctrl) {
                                 return Err(MediaPipelineError::Cancelled);
                             }
                             match chunk_res {
@@ -85,7 +85,7 @@ pub(crate) async fn fetch_bytes_retry(
                                     if let Some(limiter) = rate_limiter {
                                         limiter.acquire(chunk.len()).await;
                                     }
-                                    if is_cancelled(cancel_flag) {
+                                    if is_cancelled(pctrl) {
                                         return Err(MediaPipelineError::Cancelled);
                                     }
                                     if let Some(counter) = live_bytes {
@@ -121,7 +121,7 @@ pub(crate) async fn fetch_bytes_retry(
             }
             Err(e) => return Err(e.into()),
         }
-        if is_cancelled(cancel_flag) {
+        if is_cancelled(pctrl) {
             return Err(MediaPipelineError::Cancelled);
         }
         tokio::time::sleep(Duration::from_millis(250 * attempt as u64)).await;

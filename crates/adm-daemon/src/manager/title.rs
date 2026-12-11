@@ -17,13 +17,22 @@ pub fn is_media_manifest_url(url: &str) -> bool {
     lower.ends_with(".m3u8") || lower.ends_with(".mpd")
 }
 
+fn has_explicit_media_container_ext(lower: &str) -> bool {
+    [
+        ".mp4", ".m4v", ".m4a", ".mkv", ".webm", ".flv", ".ts", ".m2ts", ".mp3", ".ogg", ".opus",
+        ".aac", ".flac",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
 pub(crate) fn ensure_mp4_extension(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".m3u8") {
         format!("{}.mp4", &name[..name.len() - 5])
     } else if lower.ends_with(".mpd") {
         format!("{}.mp4", &name[..name.len() - 4])
-    } else if lower.ends_with(".mp4") || lower.ends_with(".mkv") {
+    } else if has_explicit_media_container_ext(&lower) {
         name.to_string()
     } else {
         format!("{name}.mp4")
@@ -120,7 +129,7 @@ pub fn title_to_mp4_filename(title: &str) -> Option<String> {
         return None;
     }
     let lower = sanitized.to_ascii_lowercase();
-    let final_name = if lower.ends_with(".mp4") || lower.ends_with(".mkv") {
+    let final_name = if has_explicit_media_container_ext(&lower) {
         sanitized
     } else if lower.ends_with(".m3u8") {
         format!("{}.mp4", &sanitized[..sanitized.len() - 5])

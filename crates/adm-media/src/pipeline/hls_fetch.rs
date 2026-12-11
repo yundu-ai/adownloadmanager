@@ -2,7 +2,7 @@ use adm_core::{finalize_part_file, TwoTierLimiter};
 use reqwest::header::HeaderMap;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::sync::{broadcast, Semaphore};
 use tracing::info;
@@ -15,7 +15,7 @@ use super::fragment_store::FragmentStore;
 use super::tracker::{AbortOnDrop, ProgressTracker};
 use super::{
     MediaDownloadOptions, MediaDownloadSummary, MediaDownloader, MediaPipelineError,
-    MediaProgressEvent,
+    MediaProgressEvent, PipelineControl,
 };
 
 impl MediaDownloader {
@@ -24,13 +24,13 @@ impl MediaDownloader {
         text: &str,
         opts: &MediaDownloadOptions,
         headers: &HeaderMap,
-        cancel_flag: Option<Arc<AtomicBool>>,
+        pctrl: &PipelineControl,
         progress_tx: Option<broadcast::Sender<MediaProgressEvent>>,
         limiter: &TwoTierLimiter,
     ) -> Result<MediaDownloadSummary, MediaPipelineError> {
         let parsed = parse_m3u8(text, &opts.manifest_url)?;
         let (video_pl, audio_pl, subtitle_pl) = match parsed {
-            HlsPlaylist::Media(pl) => (Some(pl), None, None),
+            HlsPlaylist::Media(pl) => (Some((opts.manifest_url.clone(), pl)), None, None),
             HlsPlaylist::Master(master) => {
                 if !master.session_drm_systems.is_empty() {
                     return Err(MediaPipelineError::DrmProtected(format!(
@@ -62,7 +62,7 @@ impl MediaDownloader {
                             "variant URL did not resolve to a media playlist".into(),
                         ));
                     };
-                    Some(pl)
+                    Some((v.url.clone(), pl))
                 } else {
                     None
                 };
@@ -105,7 +105,7 @@ impl MediaDownloader {
                             fetch_text_retry(&self.client, a_url, headers, opts.max_segment_retries)
                                 .await?;
                         match parse_m3u8(&a_text, a_url)? {
-                            HlsPlaylist::Media(pl) => Some(pl),
+                            HlsPlaylist::Media(pl) => Some((a_url.clone(), pl)),
                             _ => None,
                         }
                     } else {
@@ -145,13 +145,25 @@ impl MediaDownloader {
         };
 
         // Check for DRM-encrypted Media Fragments (SAMPLE-AES / FairPlay / Widevine / PlayReady) per ADR-0006.
-        for pl in video_pl.iter().chain(audio_pl.iter()) {
+        for (_, pl) in video_pl.iter().chain(audio_pl.iter()) {
             if let Some(drm_method) = detect_hls_drm_method(pl) {
                 return Err(MediaPipelineError::DrmProtected(format!(
                     "HLS stream uses DRM encryption ({drm_method})"
                 )));
             }
         }
+
+        // Route live HLS playlists (missing `#EXT-X-ENDLIST`) to the Live Recording pipeline.
+        if video_pl.as_ref().is_some_and(|(_, p)| p.is_live())
+            || audio_pl.as_ref().is_some_and(|(_, p)| p.is_live())
+        {
+            return self
+                .record_hls_live(video_pl, audio_pl, opts, headers, pctrl, progress_tx, limiter)
+                .await;
+        }
+
+        let video_pl = video_pl.map(|(_, p)| p);
+        let audio_pl = audio_pl.map(|(_, p)| p);
 
         let store = Arc::new(FragmentStore::open(
             opts.effective_work_dir(),
@@ -186,7 +198,7 @@ impl MediaDownloader {
                             &store,
                             opts,
                             headers,
-                            cancel_flag.clone(),
+                            pctrl,
                             &tracker,
                             0,
                             limiter,
@@ -205,7 +217,7 @@ impl MediaDownloader {
                             &store,
                             opts,
                             headers,
-                            cancel_flag.clone(),
+                            pctrl,
                             &tracker,
                             v_segs,
                             limiter,
@@ -224,7 +236,7 @@ impl MediaDownloader {
                             &store,
                             opts,
                             headers,
-                            cancel_flag.clone(),
+                            pctrl,
                             &tracker,
                             v_segs + a_segs,
                             limiter,
@@ -298,6 +310,8 @@ impl MediaDownloader {
             remux_backend: remux_res.backend_used,
             output_bytes: remux_res.output_bytes,
             skipped: finalized.skipped,
+            is_live_recording: false,
+            recorded_duration_secs: 0,
         })
     }
 
@@ -310,7 +324,7 @@ impl MediaDownloader {
         store: &Arc<FragmentStore>,
         opts: &MediaDownloadOptions,
         headers: &HeaderMap,
-        cancel_flag: Option<Arc<AtomicBool>>,
+        pctrl: &PipelineControl,
         tracker: &Arc<ProgressTracker>,
         base_index: usize,
         limiter: &TwoTierLimiter,
@@ -327,7 +341,7 @@ impl MediaDownloader {
                     None,
                     opts.max_segment_retries,
                     Some(&tracker.live_bytes),
-                    cancel_flag.as_ref(),
+                    Some(pctrl),
                     Some(limiter),
                 )
                 .await?;
@@ -352,7 +366,7 @@ impl MediaDownloader {
                         None,
                         opts.max_segment_retries,
                         None,
-                        cancel_flag.as_ref(),
+                        Some(pctrl),
                         None,
                     )
                     .await?;
@@ -385,11 +399,11 @@ impl MediaDownloader {
                 continue;
             }
 
-            if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+            if pctrl.is_cancelled() {
                 return Err(MediaPipelineError::Cancelled);
             }
             let permit = sem.clone().acquire_owned().await.unwrap();
-            if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+            if pctrl.is_cancelled() {
                 return Err(MediaPipelineError::Cancelled);
             }
 
@@ -397,14 +411,14 @@ impl MediaDownloader {
             let keys = key_cache.clone();
             let hdrs = headers.clone();
             let retries = opts.max_segment_retries;
-            let cancel = cancel_flag.clone();
+            let ctrl = pctrl.clone();
             let trk = tracker.clone();
             let seg_limiter = limiter.clone();
             let frag_store = store.clone();
 
             tasks.0.push(tokio::spawn(async move {
                 let _permit = permit;
-                if cancel.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+                if ctrl.is_cancelled() {
                     return Err(MediaPipelineError::Cancelled);
                 }
                 trk.mark_active(seg_idx);
@@ -415,7 +429,7 @@ impl MediaDownloader {
                     seg.byte_range,
                     retries,
                     Some(&trk.live_bytes),
-                    cancel.as_ref(),
+                    Some(&ctrl),
                     Some(&seg_limiter),
                 )
                 .await

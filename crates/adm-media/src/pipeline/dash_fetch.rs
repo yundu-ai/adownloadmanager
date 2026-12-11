@@ -1,7 +1,7 @@
 use adm_core::{finalize_part_file, TwoTierLimiter};
 use reqwest::header::HeaderMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::sync::{broadcast, Semaphore};
 
@@ -13,7 +13,7 @@ use super::fragment_store::FragmentStore;
 use super::tracker::{AbortOnDrop, ProgressTracker};
 use super::{
     MediaDownloadOptions, MediaDownloadSummary, MediaDownloader, MediaPipelineError,
-    MediaProgressEvent,
+    MediaProgressEvent, PipelineControl,
 };
 
 #[derive(Clone)]
@@ -29,7 +29,7 @@ impl MediaDownloader {
         xml: &str,
         opts: &MediaDownloadOptions,
         headers: &HeaderMap,
-        cancel_flag: Option<Arc<AtomicBool>>,
+        pctrl: &PipelineControl,
         progress_tx: Option<broadcast::Sender<MediaProgressEvent>>,
         limiter: &TwoTierLimiter,
     ) -> Result<MediaDownloadSummary, MediaPipelineError> {
@@ -39,6 +39,13 @@ impl MediaDownloader {
                 "DASH stream is DRM-protected ({})",
                 manifest.drm_systems.join(", ")
             )));
+        }
+
+        // Route dynamic live DASH manifests (`type="dynamic"`) to the Live Recording pipeline.
+        if manifest.is_dynamic {
+            return self
+                .record_dash_live(manifest, opts, headers, pctrl, progress_tx, limiter)
+                .await;
         }
 
         let (default_v, default_a) = manifest.best_video_and_audio();
@@ -77,21 +84,21 @@ impl MediaDownloader {
         // Expand tracks into concrete disk-keyed fragment jobs (resolving `SegmentBase` `sidx` boxes if present).
         let v_jobs = match video {
             Some(t) => {
-                self.expand_dash_track_jobs(t, "v", &store, opts, headers, cancel_flag.as_ref())
+                self.expand_dash_track_jobs(t, "v", &store, opts, headers, pctrl)
                     .await?
             }
             None => Vec::new(),
         };
         let a_jobs = match audio {
             Some(t) => {
-                self.expand_dash_track_jobs(t, "a", &store, opts, headers, cancel_flag.as_ref())
+                self.expand_dash_track_jobs(t, "a", &store, opts, headers, pctrl)
                     .await?
             }
             None => Vec::new(),
         };
         let s_jobs = match subtitle {
             Some(t) => {
-                self.expand_dash_track_jobs(t, "s", &store, opts, headers, cancel_flag.as_ref())
+                self.expand_dash_track_jobs(t, "s", &store, opts, headers, pctrl)
                     .await?
             }
             None => Vec::new(),
@@ -122,7 +129,7 @@ impl MediaDownloader {
                             &store,
                             opts,
                             headers,
-                            cancel_flag.clone(),
+                            pctrl,
                             &tracker,
                             0,
                             limiter,
@@ -140,7 +147,7 @@ impl MediaDownloader {
                             &store,
                             opts,
                             headers,
-                            cancel_flag.clone(),
+                            pctrl,
                             &tracker,
                             v_jobs.len(),
                             limiter,
@@ -158,7 +165,7 @@ impl MediaDownloader {
                             &store,
                             opts,
                             headers,
-                            cancel_flag.clone(),
+                            pctrl,
                             &tracker,
                             v_jobs.len() + a_jobs.len(),
                             limiter,
@@ -232,6 +239,8 @@ impl MediaDownloader {
             remux_backend: remux_res.backend_used,
             output_bytes: remux_res.output_bytes,
             skipped: finalized.skipped,
+            is_live_recording: false,
+            recorded_duration_secs: 0,
         })
     }
 
@@ -242,7 +251,7 @@ impl MediaDownloader {
         store: &Arc<FragmentStore>,
         opts: &MediaDownloadOptions,
         headers: &HeaderMap,
-        cancel_flag: Option<&Arc<AtomicBool>>,
+        pctrl: &PipelineControl,
     ) -> Result<Vec<DashFragmentJob>, MediaPipelineError> {
         if let Some(sb) = &track.segment_base {
             let mut jobs = Vec::new();
@@ -266,7 +275,7 @@ impl MediaDownloader {
                         Some((idx_off, idx_len)),
                         opts.max_segment_retries,
                         None,
-                        cancel_flag,
+                        Some(pctrl),
                         None,
                     )
                     .await?;
@@ -322,7 +331,7 @@ impl MediaDownloader {
         store: &Arc<FragmentStore>,
         opts: &MediaDownloadOptions,
         headers: &HeaderMap,
-        cancel_flag: Option<Arc<AtomicBool>>,
+        pctrl: &PipelineControl,
         tracker: &Arc<ProgressTracker>,
         base_index: usize,
         limiter: &TwoTierLimiter,
@@ -340,25 +349,25 @@ impl MediaDownloader {
                 continue;
             }
 
-            if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+            if pctrl.is_cancelled() {
                 return Err(MediaPipelineError::Cancelled);
             }
             let permit = sem.clone().acquire_owned().await.unwrap();
-            if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+            if pctrl.is_cancelled() {
                 return Err(MediaPipelineError::Cancelled);
             }
 
             let client = self.client.clone();
             let hdrs = headers.clone();
             let retries = opts.max_segment_retries;
-            let cancel = cancel_flag.clone();
+            let ctrl = pctrl.clone();
             let trk = tracker.clone();
             let seg_limiter = limiter.clone();
             let frag_store = store.clone();
 
             tasks.0.push(tokio::spawn(async move {
                 let _permit = permit;
-                if cancel.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+                if ctrl.is_cancelled() {
                     return Err(MediaPipelineError::Cancelled);
                 }
                 trk.mark_active(seg_idx);
@@ -369,7 +378,7 @@ impl MediaDownloader {
                     job.byte_range,
                     retries,
                     Some(&trk.live_bytes),
-                    cancel.as_ref(),
+                    Some(&ctrl),
                     Some(&seg_limiter),
                 )
                 .await

@@ -137,6 +137,33 @@ pub fn inspect_mpeg_ts(data: &[u8]) -> TsDemuxReport {
     }
 }
 
+/// Stream-scan the head of an MPEG-TS file (up to 2 MiB in 256 KiB chunks) to discover
+/// elementary stream types from its PAT/PMT without loading the entire file into memory.
+pub fn inspect_ts_file_stream_types(
+    path: &std::path::Path,
+) -> std::io::Result<Vec<ElementaryStreamType>> {
+    use std::io::Read;
+    const CHUNK_SIZE: usize = 256 * 1024;
+    const MAX_SCAN_BYTES: usize = 2 * 1024 * 1024;
+
+    let mut file = std::fs::File::open(path)?;
+    let mut buf = Vec::with_capacity(CHUNK_SIZE);
+    let mut tmp = vec![0u8; CHUNK_SIZE];
+    while buf.len() < MAX_SCAN_BYTES {
+        let n = file.read(&mut tmp)?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        let report = inspect_mpeg_ts(&buf);
+        if report.pmt_pid.is_some() && !report.streams.is_empty() {
+            return Ok(report.streams.into_iter().map(|s| s.stream_type).collect());
+        }
+    }
+    let report = inspect_mpeg_ts(&buf);
+    Ok(report.streams.into_iter().map(|s| s.stream_type).collect())
+}
+
 fn parse_pat(payload: &[u8]) -> Option<u16> {
     if payload.is_empty() {
         return None;

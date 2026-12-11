@@ -25,7 +25,7 @@ pub(crate) fn expand_segment_template(
     bandwidth: u64,
     total_duration_secs: Option<f64>,
     base: &Url,
-) -> Result<(Option<String>, Vec<String>), DashError> {
+) -> Result<(Option<String>, Vec<String>, Vec<f64>), DashError> {
     let init_url = match &tmpl.initialization {
         Some(init) => {
             let expanded = substitute_dash_vars(init, rep_id, bandwidth, None, None);
@@ -35,9 +35,11 @@ pub(crate) fn expand_segment_template(
     };
 
     let mut segs = Vec::new();
+    let mut durs = Vec::new();
     let Some(media_pattern) = &tmpl.media else {
-        return Ok((init_url, segs));
+        return Ok((init_url, segs, durs));
     };
+    let timescale = tmpl.timescale.max(1) as f64;
 
     if !tmpl.timeline.is_empty() {
         let mut current_time = 0u64;
@@ -47,6 +49,7 @@ pub(crate) fn expand_segment_template(
                 current_time = t;
             }
             let repeats = if entry.r < 0 { 1 } else { (entry.r + 1) as u64 };
+            let seg_dur = entry.d as f64 / timescale;
             for _ in 0..repeats {
                 let rel = substitute_dash_vars(
                     media_pattern,
@@ -56,12 +59,12 @@ pub(crate) fn expand_segment_template(
                     Some(current_time),
                 );
                 segs.push(base.join(&rel)?.to_string());
+                durs.push(seg_dur);
                 current_time = current_time.saturating_add(entry.d);
                 num += 1;
             }
         }
     } else if let (Some(dur), Some(total_secs)) = (tmpl.duration, total_duration_secs) {
-        let timescale = tmpl.timescale.max(1) as f64;
         let seg_secs = dur as f64 / timescale;
         let count = if seg_secs > 0.0 {
             (total_secs / seg_secs).ceil() as u64
@@ -79,10 +82,11 @@ pub(crate) fn expand_segment_template(
                 Some(time),
             );
             segs.push(base.join(&rel)?.to_string());
+            durs.push(seg_secs);
         }
     }
 
-    Ok((init_url, segs))
+    Ok((init_url, segs, durs))
 }
 
 fn substitute_dash_vars(
@@ -139,27 +143,46 @@ fn format_dash_numeric(token: &str, name: &str, val: Option<u64>) -> Option<Stri
     None
 }
 
-/// Parse ISO 8601 duration such as `PT1H2M3.5S` or `PT120S`.
+/// Parse ISO 8601 duration such as `PT1H2M3.5S`, `PT120S`, or `P0DT0H0M2S`.
 pub fn parse_iso8601_duration(s: &str) -> Option<f64> {
-    let rest = s.trim().strip_prefix("PT")?;
-    let mut num = String::new();
+    let trimmed = s.trim().strip_prefix('P')?;
+    let (date_part, time_part) = match trimmed.split_once('T') {
+        Some((d, t)) => (d, Some(t)),
+        None => (trimmed, None),
+    };
     let mut total = 0.0;
-    for ch in rest.chars() {
-        match ch {
-            '0'..='9' | '.' => num.push(ch),
-            'H' => {
-                total += num.parse::<f64>().ok()? * 3600.0;
-                num.clear();
+    if !date_part.is_empty() {
+        let mut num = String::new();
+        for ch in date_part.chars() {
+            match ch {
+                '0'..='9' | '.' => num.push(ch),
+                'D' => {
+                    total += num.parse::<f64>().ok()? * 86_400.0;
+                    num.clear();
+                }
+                _ => return None,
             }
-            'M' => {
-                total += num.parse::<f64>().ok()? * 60.0;
-                num.clear();
+        }
+    }
+    if let Some(rest) = time_part {
+        let mut num = String::new();
+        for ch in rest.chars() {
+            match ch {
+                '0'..='9' | '.' => num.push(ch),
+                'H' => {
+                    total += num.parse::<f64>().ok()? * 3600.0;
+                    num.clear();
+                }
+                'M' => {
+                    total += num.parse::<f64>().ok()? * 60.0;
+                    num.clear();
+                }
+                'S' => {
+                    total += num.parse::<f64>().ok()?;
+                    num.clear();
+                }
+                _ => return None,
             }
-            'S' => {
-                total += num.parse::<f64>().ok()?;
-                num.clear();
-            }
-            _ => return None,
         }
     }
     Some(total)

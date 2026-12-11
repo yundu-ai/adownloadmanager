@@ -111,6 +111,27 @@ impl TaskStore {
         )
     }
 
+    pub fn update_live_recording_progress(
+        &self,
+        task_id: &str,
+        downloaded_bytes: u64,
+        total_splits: u64,
+        status: &str,
+        is_live_recording: bool,
+        recorded_duration_secs: u64,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        tasks::update_live_recording_progress_in_conn(
+            &conn,
+            task_id,
+            downloaded_bytes,
+            total_splits,
+            status,
+            is_live_recording,
+            recorded_duration_secs,
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn update_completion(
         &self,

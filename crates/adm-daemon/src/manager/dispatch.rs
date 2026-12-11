@@ -180,6 +180,17 @@ impl DownloadManager {
                 )
                 .await
             }
+            MessageBody::StopLiveRecording { task_id } => {
+                let ok = self.stop_live_recording(&task_id).await;
+                MessageBody::Ack {
+                    ok,
+                    message: Some(if ok {
+                        "stopping live recording and saving".into()
+                    } else {
+                        "active live recording not found".into()
+                    }),
+                }
+            }
             MessageBody::ListTasks => MessageBody::TaskList {
                 tasks: self.list_tasks_snapshot().await,
             },

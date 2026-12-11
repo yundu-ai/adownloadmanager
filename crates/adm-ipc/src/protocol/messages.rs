@@ -17,8 +17,7 @@ pub enum MessageBody {
     Hello {
         client_version: String,
         browser: String,
-        #[serde(default)]
-        auth_token: Option<String>,
+        #[serde(default)] auth_token: Option<String>,
     },
     /// Daemon handshake response supplying capture rules & WS endpoint info.
     Welcome {
@@ -28,32 +27,24 @@ pub enum MessageBody {
         auth_token: String,
         capture_extensions: Vec<String>,
         excluded_domains: Vec<String>,
-        #[serde(default)]
-        site_rules: Vec<SiteRule>,
-        #[serde(default)]
-        media_auto_best_quality: bool,
-        #[serde(default)]
-        force_capture_hotkey: String,
+        #[serde(default)] site_rules: Vec<SiteRule>,
+        #[serde(default)] media_auto_best_quality: bool,
+        #[serde(default)] force_capture_hotkey: String,
     },
     /// Broadcast to connected extensions/clients whenever capture rules, excluded domains, or Site Rules change.
     ConfigUpdated {
         capture_extensions: Vec<String>,
         excluded_domains: Vec<String>,
-        #[serde(default)]
-        site_rules: Vec<SiteRule>,
-        #[serde(default)]
-        media_auto_best_quality: bool,
-        #[serde(default)]
-        force_capture_hotkey: String,
+        #[serde(default)] site_rules: Vec<SiteRule>,
+        #[serde(default)] media_auto_best_quality: bool,
+        #[serde(default)] force_capture_hotkey: String,
     },
     ListSiteRules,
     SiteRulesList {
         version: u64,
         rules: Vec<SiteRule>,
     },
-    ImportSiteRulesJson {
-        json: String,
-    },
+    ImportSiteRulesJson { json: String },
     Ping,
     Pong,
     /// Sent by extension from `downloads.onDeterminingFilename` while the browser download is paused.
@@ -128,10 +119,8 @@ pub enum MessageBody {
     ExportTasks {
         /// `"txt"` | `"ef2"`
         format: String,
-        #[serde(default)]
-        task_ids: Vec<String>,
-        #[serde(default)]
-        queue_id: Option<String>,
+        #[serde(default)] task_ids: Vec<String>,
+        #[serde(default)] queue_id: Option<String>,
     },
     ExportedTasks {
         format: String,
@@ -141,92 +130,64 @@ pub enum MessageBody {
     /// Daemon decision telling the caller whether a download was accepted and its task ID.
     DownloadDecision {
         accepted: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        task_id: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        reason: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        offer_id: Option<String>,
-        #[serde(default)]
-        pending_confirmation: bool,
+        #[serde(skip_serializing_if = "Option::is_none")] task_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] offer_id: Option<String>,
+        #[serde(default)] pending_confirmation: bool,
     },
     /// Broadcast by daemon when a new Download Offer awaits user confirmation in the GUI.
-    DownloadOfferPending {
-        offer: DownloadOfferDto,
-    },
+    DownloadOfferPending { offer: DownloadOfferDto },
     /// Sent by a desktop client to accept (start now / download later) or reject a Download Offer.
     RespondDownloadOffer {
         offer_id: String,
         action: OfferAction,
-        #[serde(default)]
-        filename: Option<String>,
-        #[serde(default)]
-        category: Option<String>,
-        #[serde(default)]
-        save_dir: Option<String>,
-        #[serde(default)]
-        queue_id: Option<String>,
-        #[serde(default)]
-        conflict_policy: Option<ConflictPolicy>,
-        #[serde(default)]
-        expected_checksum: Option<String>,
+        #[serde(default)] filename: Option<String>,
+        #[serde(default)] category: Option<String>,
+        #[serde(default)] save_dir: Option<String>,
+        #[serde(default)] queue_id: Option<String>,
+        #[serde(default)] conflict_policy: Option<ConflictPolicy>,
+        #[serde(default)] expected_checksum: Option<String>,
     },
     /// Broadcast by daemon once a pending Download Offer is accepted or rejected.
     DownloadOfferResolved {
         offer_id: String,
-        #[serde(default)]
-        browser_download_id: Option<i64>,
+        #[serde(default)] browser_download_id: Option<i64>,
         accepted: bool,
         action: OfferAction,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        task_id: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        reason: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] task_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] reason: Option<String>,
     },
     ListPendingOffers,
-    PendingOffersList {
-        offers: Vec<DownloadOfferDto>,
-    },
+    PendingOffersList { offers: Vec<DownloadOfferDto> },
     /// Reported by `content.js` / `document.js` (`ReadableStream.tee()`) when HLS/DASH/MP4 is sniffed.
     MediaDetected {
         tab_id: i64,
         page_url: String,
-        #[serde(default)]
-        page_title: Option<String>,
+        #[serde(default)] page_title: Option<String>,
         media_url: String,
         media_kind: String, // "hls" | "dash" | "mp4" | "webm"
-        #[serde(default)]
-        mime: Option<String>,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-        #[serde(default)]
-        manifest_preview: Option<String>,
+        #[serde(default)] mime: Option<String>,
+        #[serde(default)] headers: HashMap<String, String>,
+        #[serde(default)] manifest_preview: Option<String>,
     },
     /// Two-phase media manifest probe returning selectable Media Variants and DRM status.
     ProbeMedia {
         manifest_url: String,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-        #[serde(default)]
-        page_title: Option<String>,
+        #[serde(default)] headers: HashMap<String, String>,
+        #[serde(default)] page_title: Option<String>,
     },
-    MediaProbeResult {
-        result: MediaProbeResultDto,
-    },
+    MediaProbeResult { result: MediaProbeResultDto },
     /// Trigger an HLS or DASH download + lossless remux from the extension popup or UI.
     DownloadMedia {
         manifest_url: String,
-        #[serde(default)]
-        filename: Option<String>,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-        #[serde(default)]
-        remux_backend: RemuxBackendPreference,
-        #[serde(default)]
-        selection: Option<MediaSelectionDto>,
-        #[serde(default)]
-        proxy_override: Option<String>,
+        #[serde(default)] filename: Option<String>,
+        #[serde(default)] headers: HashMap<String, String>,
+        #[serde(default)] remux_backend: RemuxBackendPreference,
+        #[serde(default)] selection: Option<MediaSelectionDto>,
+        #[serde(default)] proxy_override: Option<String>,
     },
+    /// Stop an active Live Recording task and immediately remux all recorded fragments to disk.
+    StopLiveRecording { task_id: String },
     ListTasks,
     TaskList { tasks: Vec<TaskStatusDto> },
     ListQueues,
@@ -234,35 +195,22 @@ pub enum MessageBody {
     UpdateQueue { queue_id: String, max_concurrent: usize },
     CreateQueue {
         name: String,
-        #[serde(default)]
-        max_concurrent: Option<usize>,
-        #[serde(default)]
-        queue_type: QueueType,
-        #[serde(default)]
-        sync_interval_mins: Option<u32>,
+        #[serde(default)] max_concurrent: Option<usize>,
+        #[serde(default)] queue_type: QueueType,
+        #[serde(default)] sync_interval_mins: Option<u32>,
     },
     ConfigureQueue {
         queue_id: String,
-        #[serde(default)]
-        name: Option<String>,
-        #[serde(default)]
-        queue_type: Option<QueueType>,
-        #[serde(default)]
-        max_concurrent: Option<usize>,
-        #[serde(default)]
-        sync_interval_mins: Option<u32>,
-        #[serde(default)]
-        retry_interval_secs: Option<u64>,
-        #[serde(default)]
-        max_retries: Option<u32>,
-        #[serde(default)]
-        schedule: Option<QueueScheduleDto>,
-        #[serde(default)]
-        completion_action: Option<QueueCompletionAction>,
-        #[serde(default)]
-        completion_command: Option<String>,
-        #[serde(default)]
-        force_shutdown: Option<bool>,
+        #[serde(default)] name: Option<String>,
+        #[serde(default)] queue_type: Option<QueueType>,
+        #[serde(default)] max_concurrent: Option<usize>,
+        #[serde(default)] sync_interval_mins: Option<u32>,
+        #[serde(default)] retry_interval_secs: Option<u64>,
+        #[serde(default)] max_retries: Option<u32>,
+        #[serde(default)] schedule: Option<QueueScheduleDto>,
+        #[serde(default)] completion_action: Option<QueueCompletionAction>,
+        #[serde(default)] completion_command: Option<String>,
+        #[serde(default)] force_shutdown: Option<bool>,
     },
     DeleteQueue { queue_id: String },
     ReorderQueueTasks { queue_id: String, task_ids: Vec<String> },
@@ -270,7 +218,7 @@ pub enum MessageBody {
     StopQueue { queue_id: String },
     /// Immediately run a unidirectional sync probe pass on a `Sync` Queue.
     TriggerSyncQueue { queue_id: String },
-    /// Broadcast per-task outcome of a `Sync` Queue check (updated, unchanged, skipped_no_validator, forced_no_validator, error).
+    /// Broadcast per-task outcome of a `Sync` Queue check.
     SyncQueueEvent {
         queue_id: String,
         task_id: String,
@@ -290,27 +238,21 @@ pub enum MessageBody {
     PauseAllTasks,
     ResumeTask { task_id: String },
     RedownloadTask { task_id: String },
-    /// Initiate Address Refresh for an expired/failed unfinished task: notifies extensions to open
-    /// the original Referer page and capture the refreshed URL/headers back into `task_id`.
+    /// Initiate Address Refresh for an expired/failed unfinished task.
     BeginAddressRefresh { task_id: String },
     CancelAddressRefresh { task_id: String },
     /// Sent by a browser extension (or manual client) to supply refreshed URL/headers for `task_id`.
     CompleteAddressRefresh {
         task_id: String,
         new_url: String,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-        #[serde(default)]
-        referer: Option<String>,
-        #[serde(default)]
-        cookies: Option<String>,
-        #[serde(default)]
-        user_agent: Option<String>,
+        #[serde(default)] headers: HashMap<String, String>,
+        #[serde(default)] referer: Option<String>,
+        #[serde(default)] cookies: Option<String>,
+        #[serde(default)] user_agent: Option<String>,
     },
     AddressRefreshStarted {
         task_id: String,
-        #[serde(default)]
-        referer: Option<String>,
+        #[serde(default)] referer: Option<String>,
         filename: String,
         task_kind: String,
     },
@@ -329,37 +271,31 @@ pub enum MessageBody {
         #[serde(default)] expected_checksum: Option<String>,
         #[serde(default)] force_sync_without_validator: Option<bool>,
     },
-    /// Relocate one or more tasks (completed files or unfinished `.admpart`/checkpoint/media work dirs) to `target_dir`.
+    /// Relocate one or more tasks (completed files or unfinished artifacts) to `target_dir`.
     BatchChangeSaveDir {
         task_ids: Vec<String>,
         target_dir: String,
     },
     VerifyTaskChecksum {
         task_id: String,
-        #[serde(default)]
-        expected_checksum: Option<String>,
-        #[serde(default)]
-        algorithm: Option<String>,
+        #[serde(default)] expected_checksum: Option<String>,
+        #[serde(default)] algorithm: Option<String>,
     },
     ChecksumResult {
         task_id: String,
         algorithm: String,
         actual: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        expected: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] expected: Option<String>,
         status: String,
     },
     MoveTask {
         task_id: String,
-        #[serde(default)]
-        category: Option<String>,
-        #[serde(default)]
-        queue_id: Option<String>,
+        #[serde(default)] category: Option<String>,
+        #[serde(default)] queue_id: Option<String>,
     },
     DeleteTask {
         task_id: String,
-        #[serde(default)]
-        delete_file: bool,
+        #[serde(default)] delete_file: bool,
     },
     DeleteAllTasks {
         #[serde(default)] delete_files: bool,
@@ -373,28 +309,17 @@ pub enum MessageBody {
         settings: AppSettings,
         resolved_proxy: String,
     },
-    UpdateSettings {
-        settings: AppSettings,
-    },
+    UpdateSettings { settings: AppSettings },
     SettingsUpdated {
         settings: AppSettings,
         resolved_proxy: String,
     },
     ListCategories,
-    CategoryList {
-        categories: Vec<CategoryRule>,
-    },
-    UpsertCategory {
-        category: CategoryRule,
-    },
-    DeleteCategory {
-        id: String,
-    },
+    CategoryList { categories: Vec<CategoryRule> },
+    UpsertCategory { category: CategoryRule },
+    DeleteCategory { id: String },
     /// Dynamically toggle and/or adjust the shared global Speed Limiter at runtime.
-    SetGlobalSpeedLimiter {
-        enabled: bool,
-        limit_kbps: u64,
-    },
+    SetGlobalSpeedLimiter { enabled: bool, limit_kbps: u64 },
     /// Dynamically set or clear a per-task speed limit override (in bytes/sec; `None` = unlimited).
     SetTaskSpeedLimit {
         task_id: String,
@@ -413,70 +338,49 @@ pub enum MessageBody {
     /// Broadcast to bring an already-running `adm-gui` window to the foreground.
     FocusGui,
     GetDiagnostics,
-    DiagnosticsReport {
-        report: HealthDiagnosticsDto,
-    },
+    DiagnosticsReport { report: HealthDiagnosticsDto },
     InstallNativeHost {
         /// `"chrome"` | `"edge"` | `"brave"` | `"firefox"` | `"all"`
         browser: String,
-        #[serde(default)]
-        extension_id: Option<String>,
+        #[serde(default)] extension_id: Option<String>,
     },
     UninstallNativeHost {
         /// `"chrome"` | `"edge"` | `"brave"` | `"firefox"` | `"all"`
         browser: String,
     },
-    SetAutostart {
-        enabled: bool,
-    },
+    SetAutostart { enabled: bool },
     ListGrabberProjects,
-    GrabberProjectsList {
-        projects: Vec<GrabberProjectStatusDto>,
-    },
-    SaveGrabberProject {
-        config: GrabberProjectConfigDto,
-    },
-    DeleteGrabberProject {
-        project_id: String,
-    },
-    StartGrabberProject {
-        project_id: String,
-    },
-    StopGrabberProject {
-        project_id: String,
-    },
-    GrabberProjectUpdate {
-        project: GrabberProjectStatusDto,
-    },
+    GrabberProjectsList { projects: Vec<GrabberProjectStatusDto> },
+    SaveGrabberProject { config: GrabberProjectConfigDto },
+    DeleteGrabberProject { project_id: String },
+    StartGrabberProject { project_id: String },
+    StopGrabberProject { project_id: String },
+    GrabberProjectUpdate { project: GrabberProjectStatusDto },
     EnqueueGrabberResources {
         project_id: String,
         resource_urls: Vec<String>,
-        #[serde(default)]
-        target_dir: Option<String>,
-        #[serde(default)]
-        layout_mode: Option<GrabberLayoutMode>,
-        #[serde(default)]
-        queue_id: Option<String>,
+        #[serde(default)] target_dir: Option<String>,
+        #[serde(default)] layout_mode: Option<GrabberLayoutMode>,
+        #[serde(default)] queue_id: Option<String>,
     },
     TaskProgress {
         task_id: String,
         url: String,
         filename: String,
-        #[serde(default)]
-        output_path: String,
+        #[serde(default)] output_path: String,
         downloaded_bytes: u64,
         total_bytes: Option<u64>,
         speed_bps: u64,
         active_workers: usize,
         total_splits: u64,
         status: String,
-        #[serde(default)]
-        segments: Vec<SegmentDto>,
+        #[serde(default)] is_live_recording: bool,
+        #[serde(default)] recorded_duration_secs: u64,
+        #[serde(default)] segments: Vec<SegmentDto>,
     },
     Ack {
         ok: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        message: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] message: Option<String>,
     },
     Error {
         code: String,

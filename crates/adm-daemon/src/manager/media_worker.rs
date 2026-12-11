@@ -17,7 +17,27 @@ use super::temp_paths::configured_temp_dir;
 use super::workers::to_core_conflict_policy;
 use super::DownloadManager;
 
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct LiveRecordingOverrides {
+    pub max_duration_secs: Option<u64>,
+    pub max_bytes: Option<u64>,
+    pub poll_interval_ms: Option<u64>,
+}
+
 impl DownloadManager {
+    /// Override Live Recording safety caps and/or poll interval (primarily for deterministic tests).
+    pub fn set_live_recording_overrides(
+        &self,
+        max_duration_secs: Option<u64>,
+        max_bytes: Option<u64>,
+        poll_interval_ms: Option<u64>,
+    ) {
+        let mut guard = self.live_overrides.lock().unwrap();
+        guard.max_duration_secs = max_duration_secs;
+        guard.max_bytes = max_bytes;
+        guard.poll_interval_ms = poll_interval_ms;
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn launch_media_worker(
         &self,
@@ -36,9 +56,10 @@ impl DownloadManager {
         let mgr_p = self.clone();
         let tid_p = task_id.clone();
         let cancel_p = cancel_flag.clone();
+        let ctrl_p = control.clone();
         let prog_handle = tokio::spawn(async move {
             while let Ok(ev) = prog_rx.recv().await {
-                if cancel_p.load(Ordering::SeqCst) {
+                if cancel_p.load(Ordering::SeqCst) || ctrl_p.is_cancelled() {
                     break;
                 }
                 let segs: Vec<SegmentDto> = ev
@@ -65,7 +86,11 @@ impl DownloadManager {
                     })
                     .collect();
 
-                if let Some(entry) = mgr_p.tasks.write().await.get_mut(&tid_p) {
+                let snapshot = {
+                    let mut guard = mgr_p.tasks.write().await;
+                    let Some(entry) = guard.get_mut(&tid_p) else {
+                        break;
+                    };
                     if entry.launch_id != launch_id || !is_active_status(&entry.status.status) {
                         break;
                     }
@@ -74,34 +99,52 @@ impl DownloadManager {
                     entry.status.active_workers = ev.active_workers;
                     entry.status.total_splits = ev.downloaded_segments as u64;
                     entry.status.status = ev.stage.clone();
+                    entry.status.is_live_recording = ev.is_live_recording;
+                    entry.status.recorded_duration_secs = ev.recorded_duration_secs;
                     entry.status.segments = segs.clone();
-                    // Only estimate total bytes from *completed* segments (never inflight multi-worker bytes!),
-                    // and wait until at least 8 segments finish so VBR variance stays smooth.
-                    if ev.total_segments > 0 && ev.downloaded_segments >= 8 && ev.completed_segment_bytes > 0 {
-                        let avg_per_seg = ev.completed_segment_bytes as f64 / ev.downloaded_segments as f64;
+                    if !ev.is_live_recording
+                        && ev.total_segments > 0
+                        && ev.downloaded_segments >= 8
+                        && ev.completed_segment_bytes > 0
+                    {
+                        let avg_per_seg =
+                            ev.completed_segment_bytes as f64 / ev.downloaded_segments as f64;
                         let est = (avg_per_seg * ev.total_segments as f64) as u64;
                         entry.status.total_bytes = Some(est.max(ev.downloaded_bytes));
                     } else {
                         entry.status.total_bytes = None;
                     }
-                    let st = entry.status.clone();
-                    let _ = mgr_p.events_tx.send(Envelope::request(
-                        mgr_p.next_seq(),
-                        MessageBody::TaskProgress {
-                            task_id: st.task_id,
-                            url: st.url,
-                            filename: st.filename,
-                            output_path: st.output_path,
-                            downloaded_bytes: st.downloaded_bytes,
-                            total_bytes: st.total_bytes,
-                            speed_bps: st.speed_bps,
-                            active_workers: st.active_workers,
-                            total_splits: st.total_splits,
-                            status: st.status,
-                            segments: segs,
-                        },
-                    ));
+                    entry.status.clone()
+                };
+
+                if snapshot.is_live_recording {
+                    let _ = mgr_p.store.update_live_recording_progress(
+                        &tid_p,
+                        snapshot.downloaded_bytes,
+                        snapshot.total_splits,
+                        &snapshot.status,
+                        snapshot.is_live_recording,
+                        snapshot.recorded_duration_secs,
+                    );
                 }
+                let _ = mgr_p.events_tx.send(Envelope::request(
+                    mgr_p.next_seq(),
+                    MessageBody::TaskProgress {
+                        task_id: snapshot.task_id,
+                        url: snapshot.url,
+                        filename: snapshot.filename,
+                        output_path: snapshot.output_path,
+                        downloaded_bytes: snapshot.downloaded_bytes,
+                        total_bytes: snapshot.total_bytes,
+                        speed_bps: snapshot.speed_bps,
+                        active_workers: snapshot.active_workers,
+                        total_splits: snapshot.total_splits,
+                        status: snapshot.status,
+                        is_live_recording: snapshot.is_live_recording,
+                        recorded_duration_secs: snapshot.recorded_duration_secs,
+                        segments: segs,
+                    },
+                ));
             }
         });
 
@@ -121,6 +164,7 @@ impl DownloadManager {
                 .resolve_effective_connections(&manifest_url, None)
                 .await
                 .clamp(1, 32);
+            let ov = *mgr.live_overrides.lock().unwrap();
             let mut opts = MediaDownloadOptions::simple(manifest_url, output_path);
             opts.concurrency = concurrency;
             opts.remux_backend = backend;
@@ -128,6 +172,13 @@ impl DownloadManager {
             opts.conflict_policy = conflict_policy;
             opts.ffmpeg_path = ffmpeg_path;
             opts.temp_dir = configured_temp_dir(&cfg.temp_download_dir);
+            opts.live_max_duration_secs = ov
+                .max_duration_secs
+                .unwrap_or_else(|| cfg.live_recording_max_hours.saturating_mul(3600));
+            opts.live_max_bytes = ov
+                .max_bytes
+                .unwrap_or_else(|| cfg.live_recording_max_gb.saturating_mul(1024 * 1024 * 1024));
+            opts.live_poll_interval_override_ms = ov.poll_interval_ms;
             if let Some(sel) = selection {
                 opts.selected_video_id = sel.video_id;
                 opts.selected_audio_id = sel.audio_id;
@@ -137,19 +188,34 @@ impl DownloadManager {
             opts.global_limiter = control.global_limiter().cloned();
             opts.task_limiter = Some(control.task_limiter().clone());
             let res = media
-                .download_with_progress(opts, Some(cancel_flag.clone()), Some(prog_tx))
+                .download_with_control(opts, Some(control.clone()), Some(prog_tx))
                 .await;
-            let (status, bytes, resolved_path) = match res {
+            let (status, bytes, resolved_path, live_meta) = match res {
                 Ok(s) => {
-                    info!(task_id = %tid_main, protocol = %s.protocol, backend = %s.remux_backend, bytes = s.output_bytes, "media download completed");
+                    info!(
+                        task_id = %tid_main,
+                        protocol = %s.protocol,
+                        backend = %s.remux_backend,
+                        bytes = s.output_bytes,
+                        is_live = s.is_live_recording,
+                        duration_secs = s.recorded_duration_secs,
+                        "media download completed"
+                    );
                     let st = if s.skipped {
                         "skipped".to_string()
                     } else {
                         format!("completed ({}/{})", s.protocol, s.remux_backend)
                     };
-                    (st, Some(s.output_bytes), Some(s.output_path))
+                    (
+                        st,
+                        Some(s.output_bytes),
+                        Some(s.output_path),
+                        Some((s.is_live_recording, s.recorded_duration_secs)),
+                    )
                 }
-                Err(_) if cancel_flag.load(Ordering::SeqCst) => ("paused".to_string(), None, None),
+                Err(_) if cancel_flag.load(Ordering::SeqCst) || control.is_cancelled() => {
+                    ("paused".to_string(), None, None, None)
+                }
                 Err(e) => {
                     let retryable = is_retryable_media_error(&e);
                     mgr.handle_download_failure(&tid_main, launch_id, e.to_string(), retryable)
@@ -173,6 +239,10 @@ impl DownloadManager {
                         entry.control = None;
                         entry.media_cancel = None;
                         entry.abort_handles.clear();
+                        if let Some((is_live, rec_secs)) = live_meta {
+                            entry.status.is_live_recording = is_live;
+                            entry.status.recorded_duration_secs = rec_secs;
+                        }
                         if let Some(b) = bytes {
                             entry.status.downloaded_bytes = b;
                             entry.status.total_bytes = Some(b);
@@ -219,7 +289,6 @@ impl DownloadManager {
             }
         });
 
-        // Register AbortHandles so clicking Stop/Delete aborts both tasks immediately!
         let mgr_reg = self.clone();
         let h1 = prog_handle.abort_handle();
         let h2 = main_handle.abort_handle();

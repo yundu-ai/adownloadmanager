@@ -1,35 +1,47 @@
-//! H.264 Annex-B -> AVCC conversion and SPS Exp-Golomb resolution parser.
+//! Streaming H.264 Annex-B -> AVCC writer and SPS Exp-Golomb resolution parser.
+
+use std::io::{self, Write};
 
 use super::{PesUnit, TsToMp4Error};
 
-#[derive(Debug, Clone)]
-pub(crate) struct VideoSample {
-    pub data: Vec<u8>,
-    pub pts: u64,
-    pub dts: u64,
-    pub is_sync: bool,
+#[derive(Debug, Clone, Copy)]
+struct VideoSampleMeta {
+    size: u32,
+    pts: u64,
+    dts: u64,
+    is_sync: bool,
 }
 
-pub(crate) struct PreparedVideoTrack {
+pub(crate) struct PreparedVideoMeta {
     pub sps: Vec<u8>,
     pub pps: Vec<u8>,
     pub width: u32,
     pub height: u32,
-    pub samples: Vec<VideoSample>,
+    pub sample_sizes: Vec<u32>,
+    pub sync_indices: Vec<u32>,
     pub durations: Vec<u32>,
     pub ctts_offsets: Option<Vec<i32>>,
     pub total_duration_90khz: u64,
+    pub mdat_bytes: u64,
 }
 
-pub(crate) fn build_video_track_data(units: &[PesUnit]) -> Result<PreparedVideoTrack, TsToMp4Error> {
-    let mut sps: Option<Vec<u8>> = None;
-    let mut pps: Option<Vec<u8>> = None;
-    let mut samples = Vec::with_capacity(units.len());
-    let mut fallback_ts = 0u64;
+#[derive(Default)]
+pub(crate) struct StreamingH264Writer {
+    sps: Option<Vec<u8>>,
+    pps: Option<Vec<u8>>,
+    samples: Vec<VideoSampleMeta>,
+    fallback_ts: u64,
+    mdat_bytes: u64,
+}
 
-    for unit in units {
+impl StreamingH264Writer {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn push_pes<W: Write>(&mut self, unit: &PesUnit, sink: &mut W) -> io::Result<()> {
         let nalus = split_annex_b_nalus(&unit.payload);
-        let mut avcc_sample = Vec::new();
+        let mut sample_size = 0u32;
         let mut is_sync = false;
 
         for nalu in nalus {
@@ -39,13 +51,13 @@ pub(crate) fn build_video_track_data(units: &[PesUnit]) -> Result<PreparedVideoT
             let nal_type = nalu[0] & 0x1F;
             match nal_type {
                 7 => {
-                    if sps.is_none() {
-                        sps = Some(nalu.to_vec());
+                    if self.sps.is_none() {
+                        self.sps = Some(nalu.to_vec());
                     }
                 }
                 8 => {
-                    if pps.is_none() {
-                        pps = Some(nalu.to_vec());
+                    if self.pps.is_none() {
+                        self.pps = Some(nalu.to_vec());
                     }
                 }
                 9 => {}
@@ -53,73 +65,94 @@ pub(crate) fn build_video_track_data(units: &[PesUnit]) -> Result<PreparedVideoT
                     if nal_type == 5 {
                         is_sync = true;
                     }
-                    avcc_sample.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
-                    avcc_sample.extend_from_slice(nalu);
+                    let nalu_len = nalu.len() as u32;
+                    sink.write_all(&nalu_len.to_be_bytes())?;
+                    sink.write_all(nalu)?;
+                    sample_size = sample_size.saturating_add(4 + nalu_len);
                 }
             }
         }
 
-        if !avcc_sample.is_empty() {
-            let dts = unit.dts.or(unit.pts).unwrap_or(fallback_ts);
+        if sample_size > 0 {
+            let dts = unit.dts.or(unit.pts).unwrap_or(self.fallback_ts);
             let pts = unit.pts.unwrap_or(dts);
-            fallback_ts = dts + 3000;
-            samples.push(VideoSample {
-                data: avcc_sample,
+            self.fallback_ts = dts + 3000;
+            self.samples.push(VideoSampleMeta {
+                size: sample_size,
                 pts,
                 dts,
                 is_sync,
             });
+            self.mdat_bytes += sample_size as u64;
         }
+        Ok(())
     }
 
-    let sps = sps.ok_or(TsToMp4Error::MissingSpsPps)?;
-    let pps = pps.ok_or(TsToMp4Error::MissingSpsPps)?;
-    if samples.is_empty() {
-        return Err(TsToMp4Error::NoSupportedTracks);
+    pub(crate) fn has_samples(&self) -> bool {
+        !self.samples.is_empty()
     }
 
-    let (width, height) = parse_h264_sps_dimensions(&sps).unwrap_or((1920, 1080));
+    pub(crate) fn finish(self) -> Result<PreparedVideoMeta, TsToMp4Error> {
+        let sps = self.sps.ok_or(TsToMp4Error::MissingSpsPps)?;
+        let pps = self.pps.ok_or(TsToMp4Error::MissingSpsPps)?;
+        if self.samples.is_empty() {
+            return Err(TsToMp4Error::NoSupportedTracks);
+        }
 
-    let mut durations = Vec::with_capacity(samples.len());
-    let mut default_dur = 3000u32;
-    for i in 0..samples.len() {
-        let d = if i + 1 < samples.len() {
-            let diff = samples[i + 1].dts.saturating_sub(samples[i].dts);
-            if diff > 0 && diff < 90_000 * 10 {
-                default_dur = diff as u32;
-                diff as u32
+        let (width, height) = parse_h264_sps_dimensions(&sps).unwrap_or((1920, 1080));
+
+        let mut durations = Vec::with_capacity(self.samples.len());
+        let mut default_dur = 3000u32;
+        for i in 0..self.samples.len() {
+            let d = if i + 1 < self.samples.len() {
+                let diff = self.samples[i + 1].dts.saturating_sub(self.samples[i].dts);
+                if diff > 0 && diff < 90_000 * 10 {
+                    default_dur = diff as u32;
+                    diff as u32
+                } else {
+                    default_dur
+                }
             } else {
                 default_dur
-            }
+            };
+            durations.push(d);
+        }
+        let total_duration_90khz: u64 = durations.iter().map(|&d| d as u64).sum();
+
+        let has_ctts = self.samples.iter().any(|s| s.pts != s.dts);
+        let ctts_offsets = if has_ctts {
+            Some(
+                self.samples
+                    .iter()
+                    .map(|s| s.pts.wrapping_sub(s.dts) as i64 as i32)
+                    .collect(),
+            )
         } else {
-            default_dur
+            None
         };
-        durations.push(d);
+
+        let sample_sizes: Vec<u32> = self.samples.iter().map(|s| s.size).collect();
+        let sync_indices: Vec<u32> = self
+            .samples
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.is_sync)
+            .map(|(i, _)| (i + 1) as u32)
+            .collect();
+
+        Ok(PreparedVideoMeta {
+            sps,
+            pps,
+            width,
+            height,
+            sample_sizes,
+            sync_indices,
+            durations,
+            ctts_offsets,
+            total_duration_90khz,
+            mdat_bytes: self.mdat_bytes,
+        })
     }
-    let total_duration_90khz: u64 = durations.iter().map(|&d| d as u64).sum();
-
-    let has_ctts = samples.iter().any(|s| s.pts != s.dts);
-    let ctts_offsets = if has_ctts {
-        Some(
-            samples
-                .iter()
-                .map(|s| s.pts.wrapping_sub(s.dts) as i64 as i32)
-                .collect(),
-        )
-    } else {
-        None
-    };
-
-    Ok(PreparedVideoTrack {
-        sps,
-        pps,
-        width,
-        height,
-        samples,
-        durations,
-        ctts_offsets,
-        total_duration_90khz,
-    })
 }
 
 fn split_annex_b_nalus(data: &[u8]) -> Vec<&[u8]> {
@@ -251,7 +284,11 @@ fn parse_h264_sps_dimensions(sps_nalu: &[u8]) -> Option<(u32, u32)> {
                             let delta = br.read_se()?;
                             next_scale = (last_scale + delta + 256) % 256;
                         }
-                        last_scale = if next_scale == 0 { last_scale } else { next_scale };
+                        last_scale = if next_scale == 0 {
+                            last_scale
+                        } else {
+                            next_scale
+                        };
                     }
                 }
             }

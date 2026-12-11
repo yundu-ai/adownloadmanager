@@ -234,6 +234,37 @@ pub(crate) fn update_progress_in_conn(
     Ok(())
 }
 
+pub(crate) fn update_live_recording_progress_in_conn(
+    conn: &Connection,
+    task_id: &str,
+    downloaded_bytes: u64,
+    total_splits: u64,
+    status: &str,
+    is_live_recording: bool,
+    recorded_duration_secs: u64,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE tasks
+         SET downloaded_bytes = ?2,
+             total_splits = ?3,
+             status = ?4,
+             is_live_recording = ?5,
+             recorded_duration_secs = ?6,
+             updated_at = ?7
+         WHERE task_id = ?1",
+        params![
+            task_id,
+            downloaded_bytes as i64,
+            total_splits as i64,
+            status,
+            if is_live_recording { 1i64 } else { 0i64 },
+            recorded_duration_secs as i64,
+            unix_now(),
+        ],
+    )?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn update_completion_in_conn(
     conn: &Connection,

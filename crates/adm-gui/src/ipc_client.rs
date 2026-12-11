@@ -435,6 +435,8 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
             active_workers,
             total_splits,
             status,
+            is_live_recording,
+            recorded_duration_secs,
             segments,
             ..
         } => {
@@ -451,6 +453,8 @@ fn apply_incoming(state: &Arc<Mutex<ClientSnapshot>>, env: Envelope) -> bool {
                 t.active_workers = active_workers;
                 t.total_splits = total_splits;
                 t.status = status;
+                t.is_live_recording = is_live_recording;
+                t.recorded_duration_secs = recorded_duration_secs;
                 t.segments = segments;
                 false
             } else {

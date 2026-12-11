@@ -135,6 +135,8 @@ impl DownloadManager {
                         active_workers: ev.active_workers,
                         total_splits: ev.total_splits,
                         status: "downloading".into(),
+                        is_live_recording: false,
+                        recorded_duration_secs: 0,
                         segments: segs,
                     },
                 ));

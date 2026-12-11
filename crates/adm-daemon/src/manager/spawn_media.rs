@@ -65,6 +65,7 @@ impl DownloadManager {
             manifest_url: report.manifest_url,
             suggested_title,
             duration_secs: report.duration_secs,
+            is_live: report.is_live,
             video_variants: report.video_variants.into_iter().map(map_var).collect(),
             audio_tracks: report.audio_tracks.into_iter().map(map_var).collect(),
             subtitle_tracks: report.subtitle_tracks.into_iter().map(map_var).collect(),

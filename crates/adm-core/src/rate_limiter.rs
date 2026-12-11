@@ -175,12 +175,14 @@ impl TwoTierLimiter {
     }
 }
 
-/// Per-task execution control holding cancellation state plus two-tier rate limiters
-/// (optional shared global bucket + per-task bucket).
+/// Per-task execution control holding cancellation state, live-recording stop-and-save state,
+/// plus two-tier rate limiters (optional shared global bucket + per-task bucket).
 #[derive(Clone)]
 pub struct DownloadControl {
     cancelled: Arc<AtomicBool>,
     cancel_notify: Arc<Notify>,
+    stop_and_save: Arc<AtomicBool>,
+    stop_and_save_notify: Arc<Notify>,
     global_limiter: Option<TokenBucketLimiter>,
     task_limiter: TokenBucketLimiter,
 }
@@ -197,6 +199,8 @@ impl DownloadControl {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
             cancel_notify: Arc::new(Notify::new()),
+            stop_and_save: Arc::new(AtomicBool::new(false)),
+            stop_and_save_notify: Arc::new(Notify::new()),
             global_limiter,
             task_limiter: TokenBucketLimiter::new(task_speed_limit_bps),
         }
@@ -209,6 +213,20 @@ impl DownloadControl {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// Signal an active Live Recording to stop fetching new fragments and immediately remux & save.
+    pub fn stop_and_save(&self) {
+        self.stop_and_save.store(true, Ordering::SeqCst);
+        self.stop_and_save_notify.notify_waiters();
+    }
+
+    pub fn is_stop_and_save(&self) -> bool {
+        self.stop_and_save.load(Ordering::SeqCst)
+    }
+
+    pub fn stop_and_save_notified(&self) -> tokio::sync::futures::Notified<'_> {
+        self.stop_and_save_notify.notified()
     }
 
     pub async fn set_speed_limit(&self, rate_bps: Option<u64>) {

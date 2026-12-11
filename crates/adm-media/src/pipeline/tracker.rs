@@ -85,6 +85,8 @@ impl ProgressTracker {
             speed_bps,
             stage,
             segment_states: self.states.iter().map(|a| a.load(Ordering::Relaxed)).collect(),
+            is_live_recording: false,
+            recorded_duration_secs: 0,
         }
     }
 

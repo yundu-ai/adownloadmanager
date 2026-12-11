@@ -73,6 +73,8 @@ impl DownloadManager {
                 active_workers: st.active_workers,
                 total_splits: st.total_splits,
                 status: st.status.clone(),
+                is_live_recording: st.is_live_recording,
+                recorded_duration_secs: st.recorded_duration_secs,
                 segments: st.segments.clone(),
             },
         ));

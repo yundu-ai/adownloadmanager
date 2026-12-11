@@ -91,6 +91,7 @@ pub struct DownloadManager {
     pub(crate) last_scheduled_wake: Arc<std::sync::Mutex<Option<i64>>>,
     pub(crate) pending_power_actions: Arc<std::sync::Mutex<HashMap<String, power::PendingPowerAction>>>,
     pub(crate) power_countdown_secs: Arc<AtomicU64>,
+    pub(crate) live_overrides: Arc<std::sync::Mutex<media_worker::LiveRecordingOverrides>>,
     pub(crate) shutdown_notify: Arc<tokio::sync::Notify>,
     gui_clients: Arc<AtomicUsize>,
     ws_listening: Arc<AtomicBool>,
@@ -301,6 +302,9 @@ impl DownloadManager {
             last_scheduled_wake: Arc::new(std::sync::Mutex::new(None)),
             pending_power_actions: Arc::new(std::sync::Mutex::new(HashMap::new())),
             power_countdown_secs: Arc::new(AtomicU64::new(30)),
+            live_overrides: Arc::new(std::sync::Mutex::new(
+                media_worker::LiveRecordingOverrides::default(),
+            )),
             shutdown_notify: Arc::new(tokio::sync::Notify::new()),
             gui_clients: Arc::new(AtomicUsize::new(0)),
             ws_listening: Arc::new(AtomicBool::new(false)),

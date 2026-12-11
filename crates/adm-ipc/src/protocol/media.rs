@@ -64,6 +64,8 @@ pub struct MediaProbeResultDto {
     #[serde(default)]
     pub duration_secs: Option<f64>,
     #[serde(default)]
+    pub is_live: bool,
+    #[serde(default)]
     pub video_variants: Vec<MediaVariantDto>,
     #[serde(default)]
     pub audio_tracks: Vec<MediaVariantDto>,
