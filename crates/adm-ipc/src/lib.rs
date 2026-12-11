@@ -5,7 +5,8 @@ pub mod protocol;
 pub mod settings;
 
 pub use auth::{
-    is_authorized_ws_client, is_trusted_extension_origin, load_or_create_token, token_file_path,
+    is_authorized_ws_client, is_trusted_desktop_origin, is_trusted_extension_origin,
+    load_or_create_token, token_file_path,
 };
 pub use batch_io::{
     expand_batch_pattern, extract_clipboard_entries, normalize_url_for_dedup, parse_ef2,

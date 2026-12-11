@@ -102,7 +102,7 @@ async fn handle_ws_connection(
                             Ok(env) => {
                                 if !is_gui_client {
                                     if let MessageBody::Hello { ref browser, .. } = env.body {
-                                        if browser == "adm-gui" {
+                                        if browser == "adm-gui" || browser == "adm-desktop" {
                                             is_gui_client = true;
                                             gui_guard.active = true;
                                             manager.register_gui_client();
