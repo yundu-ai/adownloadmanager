@@ -2,6 +2,9 @@ use adm_ipc::{MessageBody, QueueType};
 use dioxus::prelude::*;
 
 use crate::app::IpcHandle;
+use crate::components::scheduler::helpers::{
+    evaluate_cross_queue_drop, format_rejected_drop_notice,
+};
 use crate::components::shell::quota_gauge::QuotaMiniGauge;
 use crate::i18n::tr;
 use crate::icons::{
@@ -20,6 +23,9 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let counts = snap.sidebar_counts();
     let categories = snap.categories.clone();
     let queues = snap.queues.clone();
+    let drag_ids_snap = snap.ui.dragging_task_ids.clone();
+    let drag_over_qid = snap.ui.drag_over_queue_id.clone();
+    let tasks_snap = snap.tasks.clone();
     let grabber_count = snap.grabber_projects.len();
     let conn_status = snap.connection.status.clone();
     let portable = snap.connection.portable_mode;
@@ -149,6 +155,9 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         {
                             let qid_filter = queue.queue_id.clone();
                             let qid_toggle = queue.queue_id.clone();
+                            let qid_over = queue.queue_id.clone();
+                            let qid_leave = queue.queue_id.clone();
+                            let queue_for_drop = queue.clone();
                             let q_running = queue.running;
                             let is_sync = queue.queue_type == QueueType::Sync;
                             let is_scheduled = queue.schedule.start_enabled
@@ -156,6 +165,19 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                 || queue.schedule.start_on_startup;
                             let q_count = counts.by_queue.get(&queue.queue_id).copied().unwrap_or(0);
                             let active = is_status_active(SidebarFilter::Queue(queue.queue_id.clone()));
+                            let is_drop_hover = drag_over_qid.as_deref() == Some(queue.queue_id.as_str())
+                                && !drag_ids_snap.is_empty();
+                            let drop_invalid = is_drop_hover
+                                && !evaluate_cross_queue_drop(&tasks_snap, &drag_ids_snap, queue)
+                                    .rejected_completed_names
+                                    .is_empty();
+                            let row_cls = if drop_invalid {
+                                "adm-queue-row is-drop-invalid"
+                            } else if is_drop_hover {
+                                "adm-queue-row is-drop-valid"
+                            } else {
+                                "adm-queue-row"
+                            };
                             let kind_label = if is_sync {
                                 s.sidebar.queue_sync_badge
                             } else {
@@ -172,12 +194,60 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                 s.sidebar.queue_start
                             };
                             let ipc_btn = ipc.clone();
+                            let ipc_drop = ipc.clone();
 
                             rsx! {
                                 div {
                                     key: "queue-{queue.queue_id}",
-                                    class: "adm-queue-row",
+                                    class: "{row_cls}",
+                                    "data-testid": "sidebar-queue-{queue.queue_id}",
                                     "data-queue-type": if is_sync { "sync" } else { "download" },
+                                    ondragover: move |evt| {
+                                        if !state.read().ui.dragging_task_ids.is_empty() {
+                                            evt.prevent_default();
+                                            if state.read().ui.drag_over_queue_id.as_deref() != Some(qid_over.as_str()) {
+                                                state.write().ui.drag_over_queue_id = Some(qid_over.clone());
+                                            }
+                                        }
+                                    },
+                                    ondragleave: move |_| {
+                                        if state.read().ui.drag_over_queue_id.as_deref() == Some(qid_leave.as_str()) {
+                                            state.write().ui.drag_over_queue_id = None;
+                                        }
+                                    },
+                                    ondrop: move |evt| {
+                                        evt.prevent_default();
+                                        let (plan, drop_lang) = {
+                                            let mut st = state.write();
+                                            let dragged = std::mem::take(&mut st.ui.dragging_task_ids);
+                                            st.ui.drag_over_queue_id = None;
+                                            let plan = evaluate_cross_queue_drop(&st.tasks, &dragged, &queue_for_drop);
+                                            (plan, st.ui.language)
+                                        };
+                                        if !plan.movable_ids.is_empty() {
+                                            for tid in plan.movable_ids.iter() {
+                                                ipc_drop.send(MessageBody::MoveTask {
+                                                    task_id: tid.clone(),
+                                                    category: None,
+                                                    queue_id: Some(queue_for_drop.queue_id.clone()),
+                                                });
+                                            }
+                                            ipc_drop.send(MessageBody::ListTasks);
+                                        }
+                                        if !plan.rejected_completed_names.is_empty() {
+                                            state.write().ui.transient_notice = Some(
+                                                format_rejected_drop_notice(&plan.rejected_completed_names, drop_lang),
+                                            );
+                                        } else if !plan.movable_ids.is_empty() {
+                                            let sc = tr(drop_lang).scheduler;
+                                            state.write().ui.transient_notice = Some(format!(
+                                                "{}: {} ({})",
+                                                sc.dnd_moved_notice_prefix,
+                                                queue_for_drop.name,
+                                                plan.movable_ids.len()
+                                            ));
+                                        }
+                                    },
                                     button {
                                         class: if active { "adm-nav-item is-active" } else { "adm-nav-item" },
                                         title: "{queue.name} ({kind_label})",

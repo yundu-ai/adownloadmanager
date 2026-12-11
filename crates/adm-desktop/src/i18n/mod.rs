@@ -1,9 +1,11 @@
 mod en;
+pub mod scheduler;
 pub mod task_ui;
 pub mod windows;
 mod zh_cn;
 
 use serde::{Deserialize, Serialize};
+pub use scheduler::SchedulerStrings;
 pub use task_ui::{ContextMenuStrings, DialogStrings, InspectorStrings};
 pub use windows::WindowStrings;
 
@@ -60,6 +62,7 @@ pub struct Strings {
     pub inspector: &'static InspectorStrings,
     pub dialogs: &'static DialogStrings,
     pub windows: &'static WindowStrings,
+    pub scheduler: &'static SchedulerStrings,
 }
 
 pub struct CommonStrings {

@@ -1,3 +1,4 @@
+use super::scheduler::ZH_CN_SCHEDULER;
 use super::task_ui::{ZH_CN_CONTEXT_MENU, ZH_CN_DIALOGS, ZH_CN_INSPECTOR};
 use super::windows::ZH_CN_WINDOWS;
 use super::{
@@ -147,4 +148,5 @@ pub static ZH_CN: Strings = Strings {
     inspector: &ZH_CN_INSPECTOR,
     dialogs: &ZH_CN_DIALOGS,
     windows: &ZH_CN_WINDOWS,
+    scheduler: &ZH_CN_SCHEDULER,
 };

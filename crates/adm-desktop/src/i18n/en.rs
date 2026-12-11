@@ -1,3 +1,4 @@
+use super::scheduler::EN_SCHEDULER;
 use super::task_ui::{EN_CONTEXT_MENU, EN_DIALOGS, EN_INSPECTOR};
 use super::windows::EN_WINDOWS;
 use super::{
@@ -147,4 +148,5 @@ pub static EN: Strings = Strings {
     inspector: &EN_INSPECTOR,
     dialogs: &EN_DIALOGS,
     windows: &EN_WINDOWS,
+    scheduler: &EN_SCHEDULER,
 };

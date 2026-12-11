@@ -1,6 +1,7 @@
 use adm_ipc::{is_active_task_status, QueueType, TaskStatusDto};
 use dioxus::prelude::*;
 
+use crate::components::scheduler::helpers::resolve_dragged_task_ids;
 use crate::components::tasks::ContextMenuState;
 use crate::format::{
     display_host, format_bytes, format_duration, format_eta, format_local_timestamp,
@@ -33,12 +34,30 @@ pub fn render_task_row(
     let tid_click = tid.clone();
     let tid_dbl = tid.clone();
     let tid_ctx = tid.clone();
+    let tid_drag = tid.clone();
 
     rsx! {
         tr {
             key: "task-{tid}",
             class: if selected { "is-selected" } else { "" },
             "data-task-id": "{tid}",
+            draggable: "true",
+            ondragstart: move |evt| {
+                let ids = {
+                    let mut st = state.write();
+                    let ids = resolve_dragged_task_ids(&st.selected_ids, &tid_drag);
+                    st.ui.dragging_task_ids = ids.clone();
+                    st.ui.drag_over_queue_id = None;
+                    ids
+                };
+                let _ = evt.data_transfer().set_data("text/plain", &ids.join(","));
+                evt.data_transfer().set_effect_allowed("move");
+            },
+            ondragend: move |_| {
+                let mut st = state.write();
+                st.ui.dragging_task_ids.clear();
+                st.ui.drag_over_queue_id = None;
+            },
             onclick: move |evt| {
                 context_menu.set(None);
                 let mods = evt.modifiers();

@@ -134,6 +134,12 @@ impl DesktopState {
                 }
             }
             MessageBody::QueueList { queues } => {
+                if let Some(ref sel) = self.ui.selected_scheduler_queue_id {
+                    if !queues.iter().any(|q| &q.queue_id == sel) {
+                        self.ui.selected_scheduler_queue_id =
+                            queues.first().map(|q| q.queue_id.clone());
+                    }
+                }
                 self.queues = queues;
             }
             MessageBody::CategoryList { categories } => {
@@ -333,6 +339,20 @@ impl DesktopState {
             MessageBody::DownloadDecision { accepted: true, .. }
             | MessageBody::BatchDownloadResult { .. } => {
                 outcome.needs_task_list_refresh = true;
+            }
+            MessageBody::SyncQueueEvent {
+                queue_id,
+                outcome: sync_outcome,
+                message,
+                ..
+            } => {
+                let qname = self.queue_name(&queue_id).to_string();
+                let detail = if message.trim().is_empty() {
+                    sync_outcome
+                } else {
+                    message
+                };
+                self.ui.transient_notice = Some(format!("[{qname}] {detail}"));
             }
             MessageBody::Error { message, .. } => {
                 self.ui.transient_notice = Some(message);

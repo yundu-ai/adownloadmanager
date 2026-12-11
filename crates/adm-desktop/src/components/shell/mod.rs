@@ -3,16 +3,18 @@ pub mod sidebar;
 pub mod toolbar_customizer;
 pub mod top_bar;
 
-use adm_ipc::{MessageBody, QueueType};
+use adm_ipc::MessageBody;
 use dioxus::prelude::*;
 
 use crate::app::IpcHandle;
 use crate::components::inspector::InspectorDrawer;
+use crate::components::scheduler::SchedulerWorkbench;
 use crate::components::shell::sidebar::Sidebar;
 use crate::components::shell::top_bar::TopBar;
 use crate::components::tasks::TaskTable;
-use crate::format::{format_bytes, format_speed};
+use crate::format::format_speed;
 use crate::i18n::tr;
+use crate::icons::{IconAlertTriangle, IconX};
 use crate::prefs::{save_prefs, DensityMode, VisualPreset};
 use crate::state::{ActiveView, DesktopState};
 
@@ -26,12 +28,28 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let selected_count = snap.selected_ids.len();
     let total_speed = snap.total_speed_bps();
     let resolved_proxy = snap.resolved_proxy.clone();
+    let transient_notice = snap.ui.transient_notice.clone();
     drop(snap);
 
     let s = tr(lang);
 
     rsx! {
         TopBar { state, ipc: ipc.clone() }
+        if let Some(notice) = transient_notice {
+            div { class: "adm-notice-banner", "data-testid": "transient-notice-banner",
+                span { class: "adm-notice-banner-msg",
+                    IconAlertTriangle { size: 14 }
+                    span { "{notice}" }
+                }
+                button {
+                    class: "adm-mini-btn",
+                    title: "{s.scheduler.dismiss_notice}",
+                    "data-testid": "btn-dismiss-notice",
+                    onclick: move |_| state.write().ui.transient_notice = None,
+                    IconX { size: 12 }
+                }
+            }
+        }
         div { class: "adm-workspace",
             Sidebar { state, ipc: ipc.clone() }
             main { class: "adm-main", "data-testid": "main-pane",
@@ -42,7 +60,7 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             InspectorDrawer { state, ipc: ipc.clone() }
                         }
                     },
-                    ActiveView::Scheduler => rsx! { SchedulerOverview { state, ipc: ipc.clone() } },
+                    ActiveView::Scheduler => rsx! { SchedulerWorkbench { state, ipc: ipc.clone() } },
                     ActiveView::Grabber => rsx! { GrabberOverview { state } },
                     ActiveView::Settings => rsx! { SettingsOverview { state, ipc: ipc.clone() } },
                 }
@@ -58,79 +76,6 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             "{s.views.proxy_info_label}: {resolved_proxy} · "
                         }
                         "{format_speed(total_speed)}"
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn SchedulerOverview(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
-    let snap = state.read();
-    let lang = snap.ui.language;
-    let queues = snap.queues.clone();
-    let quota = snap.quota.clone();
-    drop(snap);
-    let s = tr(lang);
-
-    rsx! {
-        section { class: "adm-overview", "data-testid": "view-scheduler",
-            div { class: "adm-overview-header",
-                div {
-                    h2 { class: "adm-overview-title", "{s.views.scheduler_title}" }
-                    p { class: "adm-overview-desc", "{s.views.scheduler_desc}" }
-                }
-                button {
-                    class: "adm-btn adm-btn-subtle",
-                    onclick: move |_| state.write().ui.active_view = ActiveView::Tasks,
-                    "{s.views.back_to_tasks}"
-                }
-            }
-            div { class: "adm-card-grid",
-                for q in queues.into_iter() {
-                    {
-                        let qid = q.queue_id.clone();
-                        let running = q.running;
-                        let is_sync = q.queue_type == QueueType::Sync;
-                        let kind = if is_sync {
-                            s.sidebar.queue_sync_badge
-                        } else {
-                            s.sidebar.queue_download_badge
-                        };
-                        let ipc_btn = ipc.clone();
-                        rsx! {
-                            div { key: "sched-q-{qid}", class: "adm-card",
-                                div { class: "adm-card-title",
-                                    span { "{q.name}" }
-                                    span { class: if is_sync { "adm-queue-kind is-sync" } else { "adm-queue-kind is-download" }, "{kind}" }
-                                }
-                                div { class: "num", "max_concurrent: {q.max_concurrent}" }
-                                button {
-                                    class: "adm-btn adm-btn-subtle",
-                                    onclick: move |_| {
-                                        if running {
-                                            ipc_btn.send(MessageBody::StopQueue { queue_id: qid.clone() });
-                                        } else {
-                                            ipc_btn.send(MessageBody::StartQueue { queue_id: qid.clone() });
-                                        }
-                                    },
-                                    if running { "{s.sidebar.queue_stop}" } else { "{s.sidebar.queue_start}" }
-                                }
-                            }
-                        }
-                    }
-                }
-                if let Some(q) = quota {
-                    div { class: "adm-card",
-                        div { class: "adm-card-title", span { "{s.sidebar.quota_title}" } }
-                        div { class: "num",
-                            if q.enabled {
-                                "{format_bytes(q.used_bytes)} / {format_bytes(q.limit_bytes)}"
-                            } else {
-                                "{s.sidebar.quota_disabled}"
-                            }
-                        }
                     }
                 }
             }

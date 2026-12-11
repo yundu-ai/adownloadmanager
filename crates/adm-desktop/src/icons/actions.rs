@@ -214,3 +214,13 @@ pub fn IconGrip(props: IconProps) -> Element {
         }
     }
 }
+
+#[component]
+pub fn IconPower(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M12 3v9" }
+            path { d: "M18.36 6.64a9 9 0 1 1-12.73 0" }
+        }
+    }
+}

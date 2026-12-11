@@ -59,6 +59,14 @@ pub enum ActiveView {
     Settings,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SchedulerTab {
+    #[default]
+    Schedule,
+    Files,
+    Quota,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SidebarFilter {
     #[default]
@@ -129,6 +137,10 @@ pub enum ActiveDialog {
 pub struct UiState {
     pub sidebar_collapsed: bool,
     pub active_view: ActiveView,
+    pub scheduler_tab: SchedulerTab,
+    pub selected_scheduler_queue_id: Option<String>,
+    pub dragging_task_ids: Vec<String>,
+    pub drag_over_queue_id: Option<String>,
     pub active_dialog: Option<ActiveDialog>,
     pub pending_progress_window_task_id: Option<String>,
     pub pending_offer_window_id: Option<String>,
@@ -148,6 +160,10 @@ impl Default for UiState {
         Self {
             sidebar_collapsed: false,
             active_view: ActiveView::Tasks,
+            scheduler_tab: SchedulerTab::Schedule,
+            selected_scheduler_queue_id: None,
+            dragging_task_ids: Vec::new(),
+            drag_over_queue_id: None,
             active_dialog: None,
             pending_progress_window_task_id: None,
             pending_offer_window_id: None,
@@ -212,6 +228,10 @@ impl DesktopState {
         let ui = UiState {
             sidebar_collapsed: prefs.sidebar_collapsed,
             active_view: ActiveView::Tasks,
+            scheduler_tab: SchedulerTab::Schedule,
+            selected_scheduler_queue_id: None,
+            dragging_task_ids: Vec::new(),
+            drag_over_queue_id: None,
             active_dialog: None,
             pending_progress_window_task_id: None,
             pending_offer_window_id: None,
@@ -274,6 +294,11 @@ impl DesktopState {
 
     pub fn open_dialog(&mut self, dialog: ActiveDialog) {
         self.ui.active_dialog = Some(dialog);
+    }
+
+    pub fn open_scheduler_tab(&mut self, tab: SchedulerTab) {
+        self.ui.active_view = ActiveView::Scheduler;
+        self.ui.scheduler_tab = tab;
     }
 
     pub fn close_dialog(&mut self) {

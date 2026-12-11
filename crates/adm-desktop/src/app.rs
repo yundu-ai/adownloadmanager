@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use crate::bootstrap::DesktopLaunchContext;
 use crate::clipboard_monitor::run_clipboard_monitor_loop;
 use crate::components::dialogs::DialogHost;
+use crate::components::scheduler::PowerCountdownModal;
 use crate::components::shell::ShellFrame;
 use crate::ipc_client::{AdmWsClient, WsClientConfig, WsEvent};
 use crate::prefs::ThemeMode;
@@ -32,6 +33,7 @@ pub const VIEWS_CSS: &str = include_str!("../assets/views.css");
 pub const TASKS_CSS: &str = include_str!("../assets/tasks.css");
 pub const INSPECTOR_CSS: &str = include_str!("../assets/inspector.css");
 pub const DIALOGS_CSS: &str = include_str!("../assets/dialogs.css");
+pub const SCHEDULER_CSS: &str = include_str!("../assets/scheduler.css");
 
 /// Lightweight cloneable IPC dispatcher injected into shell components (no-op in SSR tests).
 #[derive(Clone, Default)]
@@ -110,6 +112,8 @@ pub fn ShellRoot(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
         format!("--accent-brand: {accent};")
     };
 
+    let ipc_keys = ipc.clone();
+
     rsx! {
         style { dangerous_inner_html: "{THEME_CSS}" }
         style { dangerous_inner_html: "{LAYOUT_CSS}" }
@@ -117,6 +121,7 @@ pub fn ShellRoot(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
         style { dangerous_inner_html: "{TASKS_CSS}" }
         style { dangerous_inner_html: "{INSPECTOR_CSS}" }
         style { dangerous_inner_html: "{DIALOGS_CSS}" }
+        style { dangerous_inner_html: "{SCHEDULER_CSS}" }
         div {
             class: "{shell_class}",
             style: "{shell_style}",
@@ -159,18 +164,25 @@ pub fn ShellRoot(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         state.write().open_dialog(ActiveDialog::DeleteTasks { task_ids: ids });
                     }
                 } else if key == Key::Escape {
-                    let mut st = state.write();
-                    if st.ui.active_dialog.is_some() {
-                        st.close_dialog();
-                    } else if st.active_inspector_id.is_some() {
-                        st.active_inspector_id = None;
-                    } else if !st.search_query.is_empty() {
-                        st.search_query.clear();
+                    let cancel_id = state.read().power_countdown.as_ref().map(|c| c.countdown_id.clone());
+                    if let Some(cid) = cancel_id {
+                        ipc_keys.send(MessageBody::CancelPowerAction { countdown_id: cid });
+                        state.write().power_countdown = None;
+                    } else {
+                        let mut st = state.write();
+                        if st.ui.active_dialog.is_some() {
+                            st.close_dialog();
+                        } else if st.active_inspector_id.is_some() {
+                            st.active_inspector_id = None;
+                        } else if !st.search_query.is_empty() {
+                            st.search_query.clear();
+                        }
                     }
                 }
             },
             ShellFrame { state, ipc: ipc.clone() }
-            DialogHost { state, ipc }
+            DialogHost { state, ipc: ipc.clone() }
+            PowerCountdownModal { state, ipc }
         }
     }
 }
