@@ -364,3 +364,91 @@ fn filters_sorts_counts_and_multi_selects_tasks_accurately() {
     assert!(state.selected_ids.is_empty());
     assert!(state.active_inspector_id.is_none());
 }
+
+#[test]
+fn enforces_completed_task_download_queue_move_guard_and_13_column_sorting() {
+    let dl_queue = QueueDto {
+        queue_id: "main".into(),
+        name: "Main Queue".into(),
+        queue_type: QueueType::Download,
+        max_concurrent: 4,
+        running: true,
+        sync_interval_mins: 60,
+        retry_interval_secs: 30,
+        max_retries: 5,
+        schedule: QueueScheduleDto::default(),
+        completion_action: QueueCompletionAction::None,
+        completion_command: None,
+        force_shutdown: false,
+    };
+    let sync_queue = QueueDto {
+        queue_id: "sync-1".into(),
+        name: "Nightly Sync".into(),
+        queue_type: QueueType::Sync,
+        ..dl_queue.clone()
+    };
+
+    let mut completed = sample_task("c1", "done.zip", "completed", 100, Some(100), 0, "Docs", "main", 50);
+    completed.referer = Some("https://z-site.example/page".into());
+    completed.description = Some("Beta release".into());
+    completed.output_path = "/srv/z-dir/done.zip".into();
+
+    let mut active = sample_task("a1", "live.mp4", "downloading", 40, Some(100), 500, "Video", "main", 20);
+    active.referer = Some("https://a-site.example/page".into());
+    active.description = Some("Alpha stream".into());
+    active.output_path = "/srv/a-dir/live.mp4".into();
+
+    // Domain rule: completed tasks can ONLY move into Sync Queues, NEVER into Download Queues
+    assert!(!can_move_task_to_queue(&completed, &dl_queue));
+    assert!(can_move_task_to_queue(&completed, &sync_queue));
+    assert!(can_move_task_to_queue(&active, &dl_queue));
+    assert!(can_move_task_to_queue(&active, &sync_queue));
+
+    // Mixed selection containing a completed task is blocked from Download Queue, allowed in Sync Queue
+    assert!(!can_move_tasks_to_queue(&[&active, &completed], &dl_queue));
+    assert!(can_move_tasks_to_queue(&[&active, &completed], &sync_queue));
+    assert!(!can_move_tasks_to_queue(&[], &sync_queue));
+
+    // All 13 column keys roundtrip cleanly through SortColumn
+    for &key in crate::prefs::ALL_TABLE_COLUMNS {
+        let col = SortColumn::from_column_key(key).expect("every canonical column must be sortable");
+        assert_eq!(col.column_key(), key);
+    }
+
+    let mut state = DesktopState::default();
+    state.apply_message(MessageBody::TaskList {
+        tasks: vec![completed, active],
+    });
+
+    state.toggle_sort(SortColumn::Referer);
+    assert_eq!(state.visible_tasks()[0].task_id, "a1");
+    state.toggle_sort(SortColumn::SavePath);
+    assert_eq!(state.visible_tasks()[0].task_id, "a1");
+    state.toggle_sort(SortColumn::Description);
+    assert_eq!(state.visible_tasks()[0].task_id, "a1");
+
+    // ChecksumResult & AddressRefresh reducer handling
+    state.apply_message(MessageBody::ChecksumResult {
+        task_id: "c1".into(),
+        algorithm: "sha256".into(),
+        actual: "deadbeef".into(),
+        expected: Some("sha256:deadbeef".into()),
+        status: "verified".into(),
+    });
+    assert_eq!(state.tasks["c1"].checksum_status.as_deref(), Some("verified"));
+    assert_eq!(state.tasks["c1"].actual_checksum.as_deref(), Some("sha256:deadbeef"));
+
+    state.apply_message(MessageBody::AddressRefreshStarted {
+        task_id: "a1".into(),
+        referer: None,
+        filename: "live.mp4".into(),
+        task_kind: "file".into(),
+    });
+    assert!(state.tasks["a1"].awaiting_address_refresh);
+    let end_out = state.apply_message(MessageBody::AddressRefreshEnded {
+        task_id: "a1".into(),
+        completed: true,
+    });
+    assert!(!state.tasks["a1"].awaiting_address_refresh);
+    assert!(end_out.needs_task_list_refresh);
+}

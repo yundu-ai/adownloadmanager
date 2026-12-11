@@ -2,17 +2,20 @@ use adm_ipc::MessageBody;
 use dioxus::prelude::*;
 
 use crate::app::IpcHandle;
+use crate::components::shell::toolbar_customizer::{toolbar_item_label, ToolbarCustomizer};
 use crate::format::format_speed;
 use crate::i18n::tr;
 use crate::icons::{
-    IconFilm, IconGauge, IconGlobe, IconMonitor, IconMoon, IconPlus, IconSearch, IconSidebar,
-    IconStack, IconSun, IconX,
+    IconBroom, IconClipboard, IconFilm, IconGauge, IconGlobe, IconMonitor, IconMoon, IconPause,
+    IconPlay, IconPlus, IconSearch, IconSidebar, IconSliders, IconStop, IconSun, IconTrash, IconX,
 };
 use crate::prefs::{save_prefs, ThemeMode};
-use crate::state::{ActiveView, DesktopState};
+use crate::state::{ActiveDialog, ActiveView, DesktopState};
 
 #[component]
 pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
+    let mut customizer_open = use_signal(|| false);
+
     let snap = state.read();
     let lang = snap.ui.language;
     let theme = snap.ui.theme;
@@ -21,6 +24,8 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let limiter_enabled = snap.settings.speed_limiter_enabled;
     let limit_kbps = snap.settings.global_speed_limit_kbps;
     let pending_offers_count = snap.pending_offers.len();
+    let selected_ids = snap.selected_ids.clone();
+    let visible_toolbar = snap.prefs.ordered_visible_toolbar_items();
     let quota_paused_count = snap
         .quota
         .as_ref()
@@ -46,12 +51,13 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
 
     let ipc_limiter = ipc.clone();
     let ipc_lang = ipc.clone();
+    let has_selection = !selected_ids.is_empty();
 
     rsx! {
         header {
             class: "adm-topbar",
             "data-testid": "top-bar",
-            // Left: Sidebar toggle + primary New Download + Stream/Batch/Grabber quick actions
+            // Left: Sidebar toggle + customizable action buttons + customizer trigger
             div { class: "adm-topbar-left",
                 button {
                     class: "adm-btn adm-btn-icon",
@@ -67,47 +73,26 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     },
                     IconSidebar {}
                 }
-                button {
-                    class: "adm-btn adm-btn-primary",
-                    "data-testid": "btn-new-download",
-                    onclick: move |_| {
-                        let mut st = state.write();
-                        st.ui.active_view = ActiveView::Tasks;
-                        st.ui.transient_notice = Some(s.top_bar.new_download.to_string());
-                    },
-                    IconPlus { size: 15 }
-                    span { "{s.top_bar.new_download}" }
+
+                for key in visible_toolbar.into_iter() {
+                    {render_toolbar_button(&key, lang, state, ipc.clone(), selected_ids.clone(), has_selection)}
                 }
-                button {
-                    class: "adm-btn adm-btn-subtle",
-                    "data-testid": "btn-new-stream",
-                    onclick: move |_| {
-                        let mut st = state.write();
-                        st.ui.active_view = ActiveView::Tasks;
-                        st.ui.transient_notice = Some(s.top_bar.new_stream.to_string());
-                    },
-                    IconFilm { size: 15 }
-                    span { "{s.top_bar.new_stream}" }
-                }
-                button {
-                    class: "adm-btn adm-btn-subtle",
-                    "data-testid": "btn-batch-io",
-                    onclick: move |_| {
-                        let mut st = state.write();
-                        st.ui.active_view = ActiveView::Tasks;
-                        st.ui.transient_notice = Some(s.top_bar.batch_io.to_string());
-                    },
-                    IconStack { size: 15 }
-                    span { "{s.top_bar.batch_io}" }
-                }
-                button {
-                    class: "adm-btn adm-btn-subtle",
-                    "data-testid": "btn-site-grabber",
-                    onclick: move |_| {
-                        state.write().ui.active_view = ActiveView::Grabber;
-                    },
-                    IconGlobe { size: 15 }
-                    span { "{s.top_bar.site_grabber}" }
+
+                div { class: "adm-popover-anchor",
+                    button {
+                        class: "adm-btn adm-btn-subtle adm-btn-icon",
+                        title: "{s.top_bar.customize_toolbar}",
+                        "data-testid": "btn-customize-toolbar",
+                        onclick: move |evt| {
+                            evt.stop_propagation();
+                            let next = !*customizer_open.read();
+                            customizer_open.set(next);
+                        },
+                        IconSliders { size: 14 }
+                    }
+                    if *customizer_open.read() {
+                        ToolbarCustomizer { state, open: customizer_open }
+                    }
                 }
             }
 
@@ -126,7 +111,10 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         },
                         onkeydown: move |evt| {
                             if evt.key() == Key::Escape {
+                                evt.stop_propagation();
                                 state.write().search_query.clear();
+                            } else {
+                                evt.stop_propagation();
                             }
                         },
                     }
@@ -211,5 +199,153 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 }
             }
         }
+    }
+}
+
+fn render_toolbar_button(
+    key: &str,
+    lang: crate::i18n::Language,
+    mut state: Signal<DesktopState>,
+    ipc: IpcHandle,
+    selected_ids: Vec<String>,
+    has_selection: bool,
+) -> Element {
+    let label = toolbar_item_label(lang, key);
+    match key {
+        "add_url" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-primary",
+                "data-testid": "btn-new-download",
+                onclick: move |_| {
+                    let mut st = state.write();
+                    st.ui.active_view = ActiveView::Tasks;
+                    st.open_dialog(ActiveDialog::AddDownload { initial_url: None });
+                },
+                IconPlus { size: 15 }
+                span { "{label}" }
+            }
+        },
+        "add_media" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                "data-testid": "btn-new-stream",
+                onclick: move |_| {
+                    let mut st = state.write();
+                    st.ui.active_view = ActiveView::Tasks;
+                    st.open_dialog(ActiveDialog::AddMedia { initial_url: None });
+                },
+                IconFilm { size: 15 }
+                span { "{label}" }
+            }
+        },
+        "batch_clipboard" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                "data-testid": "btn-batch-clipboard",
+                onclick: move |_| {
+                    let mut st = state.write();
+                    st.ui.active_view = ActiveView::Tasks;
+                    st.open_dialog(ActiveDialog::ClipboardImport);
+                },
+                IconClipboard { size: 14 }
+                span { "{label}" }
+            }
+        },
+        "grabber" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                "data-testid": "btn-site-grabber",
+                onclick: move |_| {
+                    state.write().ui.active_view = ActiveView::Grabber;
+                },
+                IconGlobe { size: 15 }
+                span { "{label}" }
+            }
+        },
+        "resume" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                title: "{label}",
+                disabled: !has_selection,
+                "data-testid": "btn-tb-resume",
+                onclick: move |_| {
+                    for tid in selected_ids.iter() {
+                        ipc.send(MessageBody::ResumeTask { task_id: tid.clone() });
+                    }
+                    ipc.send(MessageBody::ListTasks);
+                },
+                IconPlay { size: 13 }
+                span { "{label}" }
+            }
+        },
+        "pause" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                title: "{label}",
+                disabled: !has_selection,
+                "data-testid": "btn-tb-pause",
+                onclick: move |_| {
+                    for tid in selected_ids.iter() {
+                        ipc.send(MessageBody::CancelTask { task_id: tid.clone() });
+                    }
+                    ipc.send(MessageBody::ListTasks);
+                },
+                IconPause { size: 13 }
+                span { "{label}" }
+            }
+        },
+        "stop_all" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                title: "{label}",
+                "data-testid": "btn-tb-stop-all",
+                onclick: move |_| {
+                    ipc.send_and_refresh_tasks(MessageBody::PauseAllTasks);
+                },
+                IconStop { size: 13 }
+                span { "{label}" }
+            }
+        },
+        "clear_completed" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle",
+                title: "{label}",
+                "data-testid": "btn-tb-clear-completed",
+                onclick: move |_| {
+                    ipc.send_and_refresh_tasks(MessageBody::ClearCompletedTasks {
+                        delete_files: false,
+                    });
+                },
+                IconBroom { size: 14 }
+                span { "{label}" }
+            }
+        },
+        "delete_selected" => rsx! {
+            button {
+                key: "tb-{key}",
+                class: "adm-btn adm-btn-subtle adm-btn-danger-ghost",
+                title: "{label}",
+                disabled: !has_selection,
+                "data-testid": "btn-tb-delete-selected",
+                onclick: move |_| {
+                    if !selected_ids.is_empty() {
+                        state.write().open_dialog(ActiveDialog::DeleteTasks {
+                            task_ids: selected_ids.clone(),
+                        });
+                    }
+                },
+                IconTrash { size: 14 }
+                span { "{label}" }
+            }
+        },
+        _ => rsx! {},
     }
 }

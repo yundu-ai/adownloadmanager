@@ -1,3 +1,6 @@
+use adm_platform::{civil_from_days, days_from_civil, local_wall_clock};
+use std::path::Path;
+
 /// Pure formatting helpers for desktop UI tabular numbers and labels.
 
 pub fn format_bytes(bytes: u64) -> String {
@@ -83,6 +86,51 @@ pub fn display_host(raw_url: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Extract parent directory of a file output path for display and relocation forms.
+pub fn parent_dir_of(path: &str) -> String {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    Path::new(trimmed)
+        .parent()
+        .map(|p| p.display().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| trimmed.to_string())
+}
+
+/// Resolve current local OS UTC offset in seconds using `adm_platform::local_wall_clock()`.
+/// Rounded to nearest 15 minutes (900s) to stay immune to minute-rollover races on Windows.
+pub fn local_utc_offset_secs() -> i64 {
+    let clk = local_wall_clock();
+    let local_civil_secs = days_from_civil(clk.year, clk.month, clk.day) * 86_400
+        + i64::from(clk.hour) * 3_600
+        + i64::from(clk.minute) * 60;
+    let utc_minute_secs = clk.minute_epoch * 60;
+    let diff = local_civil_secs - utc_minute_secs;
+    ((diff + 450).div_euclid(900)) * 900
+}
+
+/// Format Unix epoch seconds into `YYYY-MM-DD HH:MM:SS` using an explicit timezone offset (seconds).
+pub fn format_timestamp_with_offset(epoch_secs: i64, offset_secs: i64) -> String {
+    if epoch_secs <= 0 {
+        return "—".to_string();
+    }
+    let shifted = epoch_secs.saturating_add(offset_secs);
+    let days = shifted.div_euclid(86_400);
+    let secs_of_day = shifted.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+}
+
+/// Format Unix epoch seconds into local-timezone `YYYY-MM-DD HH:MM:SS`.
+pub fn format_local_timestamp(epoch_secs: i64) -> String {
+    format_timestamp_with_offset(epoch_secs, local_utc_offset_secs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +154,40 @@ mod tests {
         assert_eq!(format_percent(50, Some(200), "downloading"), "25.0%");
         assert_eq!(format_percent(200, Some(200), "completed"), "100%");
         assert_eq!(format_percent(50, None, "downloading"), "—");
+    }
+
+    #[test]
+    fn formats_timestamps_with_local_and_explicit_timezone_offsets() {
+        // 2026-01-15 22:30:45 UTC = 1768516245
+        let ts = 1_768_516_245;
+        assert_eq!(format_timestamp_with_offset(0, 0), "—");
+        assert_eq!(format_timestamp_with_offset(-5, 28_800), "—");
+        assert_eq!(format_timestamp_with_offset(ts, 0), "2026-01-15 22:30:45");
+        // UTC+8 crosses midnight into 2026-01-16 06:30:45
+        assert_eq!(
+            format_timestamp_with_offset(ts, 8 * 3_600),
+            "2026-01-16 06:30:45"
+        );
+        // UTC-5 stays on 2026-01-15 17:30:45
+        assert_eq!(
+            format_timestamp_with_offset(ts, -5 * 3_600),
+            "2026-01-15 17:30:45"
+        );
+        // UTC+5:30 fractional timezone
+        assert_eq!(
+            format_timestamp_with_offset(ts, 5 * 3_600 + 1_800),
+            "2026-01-16 04:00:45"
+        );
+        // Local offset stays within valid IANA bounds (-12h .. +14h)
+        let offset = local_utc_offset_secs();
+        assert!((-12 * 3_600..=14 * 3_600).contains(&offset));
+        assert_eq!(offset % 900, 0);
+        assert_eq!(format_local_timestamp(ts).len(), 19);
+    }
+
+    #[test]
+    fn extracts_parent_directory_cleanly() {
+        assert_eq!(parent_dir_of("/tmp/Downloads/file.zip"), "/tmp/Downloads");
+        assert_eq!(parent_dir_of(""), "");
     }
 }

@@ -1,0 +1,403 @@
+/* ADM 13-Column Customizable Task Table, Popovers & Context Menu */
+
+.adm-tasks-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.adm-table-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  outline: none;
+}
+
+/* Table Controls Strip */
+.adm-table-controls {
+  height: 34px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--background);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.adm-table-controls-info {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+/* Button Size & Danger Variants */
+.adm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.adm-btn-sm {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.adm-btn-xs {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+
+.adm-btn-danger {
+  background: var(--status-danger);
+  color: oklch(0.99 0 0);
+  border-color: color-mix(in oklch, var(--status-danger) 82%, black);
+  font-weight: 600;
+}
+
+.adm-btn-danger:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--status-danger) 88%, black);
+}
+
+.adm-btn-danger-ghost {
+  color: var(--status-danger);
+}
+
+.adm-btn-danger-ghost:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: color-mix(in oklch, var(--status-danger) 35%, var(--border));
+}
+
+.adm-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.adm-mini-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.adm-mini-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* 13-Column Header & Resize Controls */
+.adm-th-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.adm-th-btn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-col-resize-handle {
+  width: 8px;
+  height: 20px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-right: 2px solid transparent;
+  background: transparent;
+  cursor: col-resize;
+  transition: border-color var(--transition-fast);
+}
+
+.adm-table thead th:hover .adm-col-resize-handle,
+.adm-col-resize-handle:hover {
+  border-right-color: var(--accent-brand);
+}
+
+/* Rich Task Cells */
+.adm-file-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.adm-badge-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--status-danger);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.adm-badge-refresh {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--status-warning);
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.adm-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-muted-dash {
+  color: var(--muted-foreground);
+}
+
+.adm-queue-cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.adm-queue-cell-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Popovers (Columns & Toolbar Customizers) */
+.adm-popover-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.adm-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  min-width: 280px;
+  max-height: 400px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  border: var(--border-width) solid var(--border);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 12px 32px oklch(0 0 0 / 16%);
+  overflow: hidden;
+}
+
+.adm-toolbar-popover {
+  left: 0;
+  right: auto;
+  min-width: 260px;
+}
+
+.adm-columns-popover {
+  min-width: 336px;
+}
+
+.adm-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--sidebar);
+}
+
+.adm-popover-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.adm-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.adm-popover-list {
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.adm-col-cfg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  cursor: grab;
+  transition: background var(--transition-fast);
+}
+
+.adm-col-cfg-row:hover {
+  background: var(--accent);
+}
+
+.adm-col-cfg-check {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.adm-col-cfg-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adm-col-cfg-width,
+.adm-col-cfg-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.adm-col-width-val {
+  min-width: 40px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+/* Task Context Menu & Submenus */
+.adm-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.adm-context-menu {
+  position: fixed;
+  z-index: 61;
+  min-width: 224px;
+  padding: 5px;
+  border-radius: var(--radius-lg);
+  border: var(--border-width) solid var(--border);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 14px 36px oklch(0 0 0 / 20%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adm-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--popover-foreground);
+  font-size: 12.5px;
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.adm-menu-item:hover:not(:disabled) {
+  background: var(--accent);
+}
+
+.adm-menu-item.is-disabled,
+.adm-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.adm-menu-item.is-danger {
+  color: var(--status-danger);
+}
+
+.adm-menu-item.is-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.adm-menu-caret {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.adm-menu-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+.adm-menu-sub-wrap {
+  position: relative;
+}
+
+.adm-submenu {
+  position: absolute;
+  top: -4px;
+  left: calc(100% + 4px);
+  min-width: 184px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: var(--radius-lg);
+  border: var(--border-width) solid var(--border);
+  background: var(--popover);
+  box-shadow: 0 12px 28px oklch(0 0 0 / 20%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adm-menu-hint {
+  padding: 6px 9px;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}

@@ -17,8 +17,9 @@ use crate::i18n::Language;
 use crate::prefs::{DensityMode, DesktopUiPrefs, ThemeMode, VisualPreset};
 
 pub use tasks::{
-    is_completed_status, is_failed_status, is_paused_status, is_queued_status,
-    is_quota_paused_status, SidebarCounts, SortColumn, SortDirection,
+    can_move_task_to_queue, can_move_tasks_to_queue, is_completed_status, is_failed_status,
+    is_live_recording_task, is_paused_status, is_queued_status, is_quota_paused_status,
+    SidebarCounts, SortColumn, SortDirection,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -115,9 +116,21 @@ pub struct DuplicateUrlPending {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActiveDialog {
+    AddDownload { initial_url: Option<String> },
+    AddMedia { initial_url: Option<String> },
+    TaskProperties { task_id: String },
+    ClipboardImport,
+    BatchSaveDir { task_ids: Vec<String> },
+    DeleteTasks { task_ids: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiState {
     pub sidebar_collapsed: bool,
     pub active_view: ActiveView,
+    pub active_dialog: Option<ActiveDialog>,
+    pub pending_progress_window_task_id: Option<String>,
     pub theme: ThemeMode,
     pub preset: VisualPreset,
     pub density: DensityMode,
@@ -134,6 +147,8 @@ impl Default for UiState {
         Self {
             sidebar_collapsed: false,
             active_view: ActiveView::Tasks,
+            active_dialog: None,
+            pending_progress_window_task_id: None,
             theme: ThemeMode::System,
             preset: VisualPreset::Modern,
             density: DensityMode::Comfortable,
@@ -191,6 +206,8 @@ impl DesktopState {
         let ui = UiState {
             sidebar_collapsed: prefs.sidebar_collapsed,
             active_view: ActiveView::Tasks,
+            active_dialog: None,
+            pending_progress_window_task_id: None,
             theme: prefs.theme,
             preset: prefs.preset,
             density: prefs.density,
@@ -215,7 +232,7 @@ impl DesktopState {
             active_inspector_id: None,
             filter: SidebarFilter::All,
             search_query: String::new(),
-            sort_column: SortColumn::AddedAt,
+            sort_column: SortColumn::CreatedAt,
             sort_direction: SortDirection::Desc,
             queues: vec![default_main_queue()],
             quota: None,
@@ -246,6 +263,23 @@ impl DesktopState {
 
     pub fn set_connection_status(&mut self, status: ConnectionStatus) {
         self.connection.status = status;
+    }
+
+    pub fn open_dialog(&mut self, dialog: ActiveDialog) {
+        self.ui.active_dialog = Some(dialog);
+    }
+
+    pub fn close_dialog(&mut self) {
+        self.ui.active_dialog = None;
+    }
+
+    /// Emit a clean request to open an independent progress window for `task_id` (wired in Ticket 15).
+    pub fn request_progress_window(&mut self, task_id: impl Into<String>) {
+        let tid = task_id.into();
+        if self.tasks.contains_key(&tid) {
+            self.active_inspector_id = Some(tid.clone());
+            self.ui.pending_progress_window_task_id = Some(tid);
+        }
     }
 }
 

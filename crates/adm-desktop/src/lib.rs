@@ -2,6 +2,7 @@ pub mod app;
 pub mod bootstrap;
 pub mod components;
 pub mod format;
+pub mod headers;
 pub mod i18n;
 pub mod icons;
 pub mod ipc_client;

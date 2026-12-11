@@ -1,15 +1,16 @@
 pub mod quota_gauge;
 pub mod sidebar;
-pub mod task_list;
+pub mod toolbar_customizer;
 pub mod top_bar;
 
 use adm_ipc::{MessageBody, QueueType};
 use dioxus::prelude::*;
 
 use crate::app::IpcHandle;
+use crate::components::inspector::InspectorDrawer;
 use crate::components::shell::sidebar::Sidebar;
-use crate::components::shell::task_list::TaskList;
 use crate::components::shell::top_bar::TopBar;
+use crate::components::tasks::TaskTable;
 use crate::format::{format_bytes, format_speed};
 use crate::i18n::tr;
 use crate::prefs::{save_prefs, DensityMode, VisualPreset};
@@ -35,7 +36,12 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             Sidebar { state, ipc: ipc.clone() }
             main { class: "adm-main", "data-testid": "main-pane",
                 match active_view {
-                    ActiveView::Tasks => rsx! { TaskList { state } },
+                    ActiveView::Tasks => rsx! {
+                        div { class: "adm-tasks-stage",
+                            TaskTable { state, ipc: ipc.clone() }
+                            InspectorDrawer { state, ipc: ipc.clone() }
+                        }
+                    },
                     ActiveView::Scheduler => rsx! { SchedulerOverview { state, ipc: ipc.clone() } },
                     ActiveView::Grabber => rsx! { GrabberOverview { state } },
                     ActiveView::Settings => rsx! { SettingsOverview { state } },

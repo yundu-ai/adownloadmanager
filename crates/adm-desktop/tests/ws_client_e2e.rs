@@ -60,6 +60,7 @@ async fn spawn_mock_range_server(payload: Arc<Vec<u8>>) -> String {
                     return;
                 }
                 let req = String::from_utf8_lossy(&buf[..n]);
+                let is_head = req.starts_with("HEAD ");
                 let mut range: Option<(u64, u64)> = None;
                 for line in req.lines() {
                     if let Some(rest) = line
@@ -78,6 +79,14 @@ async fn spawn_mock_range_server(payload: Arc<Vec<u8>>) -> String {
                     }
                 }
                 let total = data.len() as u64;
+                if is_head {
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nAccept-Ranges: bytes\r\nETag: \"desktop-e2e-v1\"\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = sock.write_all(hdr.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                    return;
+                }
                 let (start, end, status) = match range {
                     Some((s, e)) => (s, e, "HTTP/1.1 206 Partial Content"),
                     None => (0, total - 1, "HTTP/1.1 200 OK"),
@@ -311,6 +320,172 @@ async fn ws_client_reconnects_automatically_when_daemon_becomes_available() {
     .await
     .expect("client should reconnect and receive Welcome");
     assert!(reconnected);
+
+    client.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Build a minimal valid stored-method ZIP archive containing two entries for E2E `PreviewRemoteZip`.
+fn build_minimal_zip_bytes() -> Vec<u8> {
+    let files: &[(&str, &[u8])] = &[
+        ("docs/readme.txt", b"hello adm"),
+        ("bin/tool.sh", b"#!/bin/sh\necho ok\n"),
+    ];
+    let (mut out, mut cd) = (Vec::new(), Vec::new());
+    for &(name, body) in files {
+        let (off, nb, sz) = (out.len() as u32, name.as_bytes(), body.len() as u32);
+        let nlen = (nb.len() as u16).to_le_bytes();
+        // Local File Header + payload
+        for b in [
+            &0x0403_4b50u32.to_le_bytes()[..], &[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            &sz.to_le_bytes(), &sz.to_le_bytes(), &nlen, &[0, 0], nb, body,
+        ] {
+            out.extend_from_slice(b);
+        }
+        // Central Directory Header
+        for b in [
+            &0x0201_4b50u32.to_le_bytes()[..], &[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            &sz.to_le_bytes(), &sz.to_le_bytes(), &nlen, &[0; 12], &off.to_le_bytes(), nb,
+        ] {
+            cd.extend_from_slice(b);
+        }
+    }
+    let (cd_off, cd_sz, cnt) = (out.len() as u32, cd.len() as u32, files.len() as u16);
+    out.extend_from_slice(&cd);
+    for b in [
+        &0x0605_4b50u32.to_le_bytes()[..], &[0; 4], &cnt.to_le_bytes(), &cnt.to_le_bytes(),
+        &cd_sz.to_le_bytes(), &cd_off.to_le_bytes(), &[0, 0],
+    ] {
+        out.extend_from_slice(b);
+    }
+    out
+}
+
+#[tokio::test]
+async fn ws_client_supports_remote_zip_preview_and_safe_clear_completed_tasks() {
+    let dir = temp_test_dir("ws_zip_and_clear");
+    let token = "desktop-zip-clear-token-11223344";
+    let zip_bytes = build_minimal_zip_bytes();
+    let zip_url = spawn_mock_range_server(Arc::new(zip_bytes.clone())).await;
+    let (addr, _mgr) = spawn_isolated_daemon(dir.clone(), token).await;
+
+    let (client, mut event_rx) = AdmWsClient::start(WsClientConfig::with_token(addr.port(), token));
+    let mut state = DesktopState::default();
+
+    timeout(Duration::from_secs(5), async {
+        while let Some(ev) = event_rx.recv().await {
+            if let WsEvent::Message(msg) = ev {
+                let got_settings = matches!(msg, MessageBody::SettingsSnapshot { .. });
+                state.apply_message(msg);
+                if got_settings {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("handshake and initial settings snapshot");
+
+    let mut direct_settings = state.settings.clone();
+    direct_settings.proxy_mode = "direct".into();
+    let _ = client
+        .request(MessageBody::UpdateSettings {
+            settings: direct_settings,
+        })
+        .await
+        .expect("UpdateSettings reply");
+
+    // 1. PreviewRemoteZip returns archive entries without downloading payloads
+    let preview = client
+        .request(MessageBody::PreviewRemoteZip {
+            url: zip_url.clone(),
+            headers: HashMap::new(),
+            proxy_override: None,
+        })
+        .await
+        .expect("PreviewRemoteZip reply");
+    let MessageBody::RemoteZipPreviewResult {
+        total_bytes,
+        entries,
+        ..
+    } = preview
+    else {
+        panic!("expected RemoteZipPreviewResult, got {preview:?}");
+    };
+    assert_eq!(total_bytes, zip_bytes.len() as u64);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].path, "docs/readme.txt");
+    assert_eq!(entries[1].path, "bin/tool.sh");
+
+    // 2. Download the archive, wait for completion, then verify ClearCompletedTasks preserves disk file
+    let decision = client
+        .request(MessageBody::DownloadFile {
+            url: zip_url,
+            filename: Some("bundle.zip".into()),
+            headers: HashMap::new(),
+            max_connections: Some(2),
+            speed_limit_bps: None,
+            conflict_policy: None,
+            method: None,
+            post_body_b64: None,
+            expected_checksum: None,
+            proxy_override: None,
+            save_dir: None,
+            queue_id: None,
+            start_now: Some(true),
+            completion_action: None,
+        })
+        .await
+        .expect("DownloadFile reply");
+    let MessageBody::DownloadDecision {
+        accepted: true,
+        task_id: Some(task_id),
+        ..
+    } = decision
+    else {
+        panic!("expected accepted DownloadDecision, got {decision:?}");
+    };
+
+    timeout(Duration::from_secs(10), async {
+        while let Some(ev) = event_rx.recv().await {
+            if let WsEvent::Message(msg) = ev {
+                state.apply_message(msg);
+                if state
+                    .tasks
+                    .get(&task_id)
+                    .is_some_and(|t| t.status == "completed")
+                {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("bundle.zip should complete");
+
+    let saved_path = state.tasks.get(&task_id).unwrap().output_path.clone();
+    assert!(std::path::Path::new(&saved_path).exists());
+
+    let cleared = client
+        .request(MessageBody::ClearCompletedTasks {
+            delete_files: false,
+        })
+        .await
+        .expect("ClearCompletedTasks reply");
+    assert!(matches!(cleared, MessageBody::Ack { ok: true, .. }));
+
+    let listed = client
+        .request(MessageBody::ListTasks)
+        .await
+        .expect("ListTasks reply");
+    let MessageBody::TaskList { tasks } = listed else {
+        panic!("expected TaskList, got {listed:?}");
+    };
+    assert!(tasks.is_empty(), "completed task record should be cleared");
+    assert!(
+        std::path::Path::new(&saved_path).exists(),
+        "safe clear must keep local file on disk"
+    );
 
     client.shutdown();
     let _ = std::fs::remove_dir_all(&dir);

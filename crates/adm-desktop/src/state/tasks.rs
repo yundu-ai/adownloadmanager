@@ -1,23 +1,65 @@
-use adm_ipc::{is_active_task_status, TaskStatusDto};
+use adm_ipc::{is_active_task_status, QueueDto, QueueType, TaskStatusDto};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use super::{DesktopState, SidebarFilter};
-use crate::format::format_progress_ratio;
+use crate::format::{format_progress_ratio, parent_dir_of};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SortColumn {
     Filename,
-    Status,
-    Progress,
+    Category,
+    Queue,
     Size,
+    Progress,
     Speed,
     Eta,
-    Queue,
-    Category,
+    Status,
     #[default]
-    AddedAt,
-    LastAttempt,
+    CreatedAt,
+    LastAttemptAt,
+    SavePath,
+    Referer,
+    Description,
+}
+
+impl SortColumn {
+    pub fn from_column_key(key: &str) -> Option<Self> {
+        match key {
+            "filename" => Some(Self::Filename),
+            "category" => Some(Self::Category),
+            "queue" => Some(Self::Queue),
+            "size" => Some(Self::Size),
+            "progress" => Some(Self::Progress),
+            "speed" => Some(Self::Speed),
+            "eta" => Some(Self::Eta),
+            "status" => Some(Self::Status),
+            "created_at" => Some(Self::CreatedAt),
+            "last_attempt_at" => Some(Self::LastAttemptAt),
+            "save_path" => Some(Self::SavePath),
+            "referer" => Some(Self::Referer),
+            "description" => Some(Self::Description),
+            _ => None,
+        }
+    }
+
+    pub fn column_key(self) -> &'static str {
+        match self {
+            Self::Filename => "filename",
+            Self::Category => "category",
+            Self::Queue => "queue",
+            Self::Size => "size",
+            Self::Progress => "progress",
+            Self::Speed => "speed",
+            Self::Eta => "eta",
+            Self::Status => "status",
+            Self::CreatedAt => "created_at",
+            Self::LastAttemptAt => "last_attempt_at",
+            Self::SavePath => "save_path",
+            Self::Referer => "referer",
+            Self::Description => "description",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -72,6 +114,23 @@ pub fn is_paused_status(status: &str) -> bool {
 pub fn is_failed_status(status: &str) -> bool {
     let lower = status.to_ascii_lowercase();
     lower.starts_with("failed") || lower.starts_with("error")
+}
+
+pub fn is_live_recording_task(task: &TaskStatusDto) -> bool {
+    task.is_live_recording || task.status.eq_ignore_ascii_case("recording")
+}
+
+/// Domain rule guard: completed tasks can ONLY move into Sync Queues, NEVER into Download Queues.
+pub fn can_move_task_to_queue(task: &TaskStatusDto, queue: &QueueDto) -> bool {
+    if is_completed_status(&task.status) && queue.queue_type == QueueType::Download {
+        return false;
+    }
+    true
+}
+
+/// Batch variant of the queue move guard: returns `false` if ANY selected task violates the rule.
+pub fn can_move_tasks_to_queue(tasks: &[&TaskStatusDto], queue: &QueueDto) -> bool {
+    !tasks.is_empty() && tasks.iter().all(|t| can_move_task_to_queue(t, queue))
 }
 
 pub fn task_eta_secs(task: &TaskStatusDto) -> Option<u64> {
@@ -169,9 +228,13 @@ impl DesktopState {
         } else {
             self.sort_column = column;
             self.sort_direction = match column {
-                SortColumn::Filename | SortColumn::Status | SortColumn::Queue | SortColumn::Category => {
-                    SortDirection::Asc
-                }
+                SortColumn::Filename
+                | SortColumn::Status
+                | SortColumn::Queue
+                | SortColumn::Category
+                | SortColumn::SavePath
+                | SortColumn::Referer
+                | SortColumn::Description => SortDirection::Asc,
                 _ => SortDirection::Desc,
             };
         }
@@ -273,6 +336,10 @@ fn matches_query(task: &TaskStatusDto, query_lower: &str) -> bool {
         || task.category.to_ascii_lowercase().contains(query_lower)
         || task.output_path.to_ascii_lowercase().contains(query_lower)
         || task
+            .referer
+            .as_deref()
+            .is_some_and(|r| r.to_ascii_lowercase().contains(query_lower))
+        || task
             .description
             .as_deref()
             .is_some_and(|d| d.to_ascii_lowercase().contains(query_lower))
@@ -284,31 +351,49 @@ fn compare_tasks(a: &TaskStatusDto, b: &TaskStatusDto, col: SortColumn) -> Order
             .filename
             .to_ascii_lowercase()
             .cmp(&b.filename.to_ascii_lowercase()),
-        SortColumn::Status => a.status.cmp(&b.status),
+        SortColumn::Category => a
+            .category
+            .to_ascii_lowercase()
+            .cmp(&b.category.to_ascii_lowercase()),
+        SortColumn::Queue => a
+            .queue_id
+            .cmp(&b.queue_id)
+            .then_with(|| a.queue_order.cmp(&b.queue_order)),
+        SortColumn::Size => a
+            .total_bytes
+            .unwrap_or(a.downloaded_bytes)
+            .cmp(&b.total_bytes.unwrap_or(b.downloaded_bytes)),
         SortColumn::Progress => {
             let pa = format_progress_ratio(a.downloaded_bytes, a.total_bytes, &a.status);
             let pb = format_progress_ratio(b.downloaded_bytes, b.total_bytes, &b.status);
             pa.partial_cmp(&pb).unwrap_or(Ordering::Equal)
         }
-        SortColumn::Size => a
-            .total_bytes
-            .unwrap_or(a.downloaded_bytes)
-            .cmp(&b.total_bytes.unwrap_or(b.downloaded_bytes)),
         SortColumn::Speed => a.speed_bps.cmp(&b.speed_bps),
         SortColumn::Eta => {
             let ea = task_eta_secs(a).unwrap_or(u64::MAX);
             let eb = task_eta_secs(b).unwrap_or(u64::MAX);
             ea.cmp(&eb)
         }
-        SortColumn::Queue => a
-            .queue_id
-            .cmp(&b.queue_id)
-            .then_with(|| a.queue_order.cmp(&b.queue_order)),
-        SortColumn::Category => a.category.cmp(&b.category),
-        SortColumn::AddedAt => a.created_at.cmp(&b.created_at),
-        SortColumn::LastAttempt => a
+        SortColumn::Status => a.status.cmp(&b.status),
+        SortColumn::CreatedAt => a.created_at.cmp(&b.created_at),
+        SortColumn::LastAttemptAt => a
             .last_attempt_at
             .unwrap_or(0)
             .cmp(&b.last_attempt_at.unwrap_or(0)),
+        SortColumn::SavePath => parent_dir_of(&a.output_path)
+            .to_ascii_lowercase()
+            .cmp(&parent_dir_of(&b.output_path).to_ascii_lowercase()),
+        SortColumn::Referer => a
+            .referer
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .cmp(&b.referer.as_deref().unwrap_or("").to_ascii_lowercase()),
+        SortColumn::Description => a
+            .description
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .cmp(&b.description.as_deref().unwrap_or("").to_ascii_lowercase()),
     }
 }

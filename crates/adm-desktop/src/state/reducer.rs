@@ -255,6 +255,32 @@ impl DesktopState {
                 }
                 self.diagnostics = Some(report);
             }
+            MessageBody::ChecksumResult {
+                task_id,
+                algorithm,
+                actual,
+                expected,
+                status,
+            } => {
+                if let Some(task) = self.tasks.get_mut(&task_id) {
+                    task.actual_checksum = Some(format!("{algorithm}:{actual}"));
+                    if expected.is_some() {
+                        task.expected_checksum = expected;
+                    }
+                    task.checksum_status = Some(status);
+                }
+            }
+            MessageBody::AddressRefreshStarted { task_id, .. } => {
+                if let Some(task) = self.tasks.get_mut(&task_id) {
+                    task.awaiting_address_refresh = true;
+                }
+            }
+            MessageBody::AddressRefreshEnded { task_id, .. } => {
+                if let Some(task) = self.tasks.get_mut(&task_id) {
+                    task.awaiting_address_refresh = false;
+                }
+                outcome.needs_task_list_refresh = true;
+            }
             MessageBody::FocusGui => {
                 self.ui.focus_requested_seq = self.ui.focus_requested_seq.saturating_add(1);
                 outcome.focus_window = true;

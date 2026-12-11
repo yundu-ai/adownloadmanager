@@ -1,7 +1,9 @@
 mod en;
+pub mod task_ui;
 mod zh_cn;
 
 use serde::{Deserialize, Serialize};
+pub use task_ui::{ContextMenuStrings, DialogStrings, InspectorStrings};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
@@ -52,6 +54,9 @@ pub struct Strings {
     pub status: StatusStrings,
     pub tray: TrayStrings,
     pub views: ViewStrings,
+    pub context_menu: &'static ContextMenuStrings,
+    pub inspector: &'static InspectorStrings,
+    pub dialogs: &'static DialogStrings,
 }
 
 pub struct CommonStrings {
@@ -96,6 +101,13 @@ pub struct TopBarStrings {
     pub new_stream: &'static str,
     pub batch_io: &'static str,
     pub site_grabber: &'static str,
+    pub resume_selected: &'static str,
+    pub pause_selected: &'static str,
+    pub stop_all: &'static str,
+    pub clear_completed: &'static str,
+    pub delete_selected: &'static str,
+    pub customize_toolbar: &'static str,
+    pub reset_defaults: &'static str,
     pub search_placeholder: &'static str,
     pub clear_search: &'static str,
     pub limiter_on: &'static str,
@@ -117,6 +129,18 @@ pub struct TableStrings {
     pub col_eta: &'static str,
     pub col_queue: &'static str,
     pub col_category: &'static str,
+    pub col_created_at: &'static str,
+    pub col_last_attempt_at: &'static str,
+    pub col_save_path: &'static str,
+    pub col_referer: &'static str,
+    pub col_description: &'static str,
+    pub customize_columns: &'static str,
+    pub reset_columns: &'static str,
+    pub width_narrow: &'static str,
+    pub width_wide: &'static str,
+    pub move_up: &'static str,
+    pub move_down: &'static str,
+    pub awaiting_refresh_badge: &'static str,
     pub empty_title: &'static str,
     pub empty_subtitle: &'static str,
     pub empty_filtered_title: &'static str,
