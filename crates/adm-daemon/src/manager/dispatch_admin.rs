@@ -299,6 +299,7 @@ impl DownloadManager {
                     message: e.to_string(),
                 },
             },
+            MessageBody::TestProxyRoute { url } => self.handle_test_proxy_route(url).await,
             MessageBody::ExcludeMediaPanelDomain { domain } => {
                 match self.exclude_media_panel_domain(&domain).await {
                     Ok(normalized) => {

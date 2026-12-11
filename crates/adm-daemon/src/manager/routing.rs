@@ -5,8 +5,9 @@
 //! - Optional per-task `proxy_override` client builders
 
 use adm_core::{
-    apply_proxy_with_bypass, resolve_max_connections, select_best_host_and_path_match,
-    HostConnectionRule, HttpAuth, ProtocolProxies, ProxyConfig,
+    apply_proxy_with_bypass, is_host_bypassed, redact_proxy_url, resolve_max_connections,
+    select_best_host_and_path_match, select_proxy_candidates_for_url, HostConnectionRule, HttpAuth,
+    PacDirective, ProtocolProxies, ProxyConfig,
 };
 use adm_ipc::{MessageBody, ZipEntryInfoDto};
 use adm_media::MediaDownloader;
@@ -15,8 +16,13 @@ use reqwest::Client;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use url::Url;
 
 use super::DownloadManager;
+
+#[cfg(test)]
+#[path = "routing_tests.rs"]
+mod tests;
 
 pub(crate) fn proxy_config_from_settings(s: &AppSettings) -> ProxyConfig {
     match s.proxy_mode.as_str() {
@@ -235,4 +241,92 @@ impl DownloadManager {
             },
         }
     }
+
+    /// Evaluate the active proxy, per-protocol rules, bypass list, and PAC JS engine for `url`.
+    pub(crate) async fn handle_test_proxy_route(&self, raw_url: String) -> MessageBody {
+        let trimmed = raw_url.trim().to_string();
+        let parsed = match Url::parse(&trimmed) {
+            Ok(u) if matches!(u.scheme(), "http" | "https" | "ftp" | "ftps") => u,
+            Ok(u) => {
+                return MessageBody::ProxyRouteTestResult {
+                    url: trimmed,
+                    resolved_route: String::new(),
+                    bypassed: false,
+                    error: Some(format!("unsupported URL scheme '{}'", u.scheme())),
+                };
+            }
+            Err(e) => {
+                return MessageBody::ProxyRouteTestResult {
+                    url: trimmed,
+                    resolved_route: String::new(),
+                    bypassed: false,
+                    error: Some(format!("invalid URL: {e}")),
+                };
+            }
+        };
+
+        let cfg = self.settings().await;
+        let resolved = self.resolved_proxy().await;
+        let mut bypass = cfg.proxy_bypass_list.clone();
+        if cfg.proxy_mode == "system" {
+            for var in ["NO_PROXY", "no_proxy"] {
+                if let Ok(raw) = std::env::var(var) {
+                    for entry in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                        if !bypass.iter().any(|b| b.eq_ignore_ascii_case(entry)) {
+                            bypass.push(entry.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        let host = parsed.host_str().unwrap_or("");
+        let bypassed = is_host_bypassed(host, &bypass);
+        if bypassed {
+            return MessageBody::ProxyRouteTestResult {
+                url: parsed.to_string(),
+                resolved_route: "DIRECT".to_string(),
+                bypassed: true,
+                error: None,
+            };
+        }
+
+        if cfg.proxy_mode == "pac"
+            && !cfg.proxy_pac_url.trim().is_empty()
+            && resolved.pac_script.is_none()
+        {
+            return MessageBody::ProxyRouteTestResult {
+                url: parsed.to_string(),
+                resolved_route: "DIRECT".to_string(),
+                bypassed: false,
+                error: Some(format!(
+                    "PAC script '{}' could not be loaded (falling back to DIRECT)",
+                    cfg.proxy_pac_url.trim()
+                )),
+            };
+        }
+
+        let candidates = select_proxy_candidates_for_url(&resolved, &bypass, &parsed, None);
+        let resolved_route = format_pac_candidates(&candidates);
+        MessageBody::ProxyRouteTestResult {
+            url: parsed.to_string(),
+            resolved_route,
+            bypassed: false,
+            error: None,
+        }
+    }
+}
+
+pub(crate) fn format_pac_candidates(candidates: &[PacDirective]) -> String {
+    if candidates.is_empty() {
+        return "DIRECT".to_string();
+    }
+    candidates
+        .iter()
+        .map(|d| match d {
+            PacDirective::Direct => "DIRECT".to_string(),
+            PacDirective::Proxy(u) => redact_proxy_url(u),
+        })
+        .collect::<Vec<_>>()
+        .join(" -> ")
 }

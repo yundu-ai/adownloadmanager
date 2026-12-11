@@ -7,6 +7,7 @@ pub const INSPECTOR_CSS: &str = include_str!("../assets/inspector.css");
 pub const DIALOGS_CSS: &str = include_str!("../assets/dialogs.css");
 pub const SCHEDULER_CSS: &str = include_str!("../assets/scheduler.css");
 pub const GRABBER_CSS: &str = include_str!("../assets/grabber.css");
+pub const SETTINGS_CSS: &str = include_str!("../assets/settings.css");
 
 pub const SHELL_STYLES: &[&str] = &[
     THEME_CSS,
@@ -17,4 +18,5 @@ pub const SHELL_STYLES: &[&str] = &[
     DIALOGS_CSS,
     SCHEDULER_CSS,
     GRABBER_CSS,
+    SETTINGS_CSS,
 ];

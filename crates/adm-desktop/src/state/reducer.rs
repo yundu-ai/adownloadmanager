@@ -1,3 +1,7 @@
+#[cfg(test)]
+#[path = "reducer_tests.rs"]
+mod tests;
+
 use adm_ipc::{
     is_active_task_status, AppSettings, MessageBody, QueueCompletionAction, TaskStatusDto,
     MAIN_QUEUE_ID,
@@ -5,8 +9,8 @@ use adm_ipc::{
 use std::collections::HashMap;
 
 use super::{
-    is_completed_status, ApplyOutcome, ConnectionStatus, DesktopState, DuplicateUrlPending,
-    PowerCountdownState, QuotaStatusState,
+    is_completed_status, is_failed_status, ApplyOutcome, ConnectionStatus, DesktopState,
+    DuplicateUrlPending, PowerCountdownState, QuotaStatusState,
 };
 use crate::i18n::Language;
 
@@ -23,24 +27,59 @@ impl DesktopState {
             MessageBody::Welcome {
                 daemon_version,
                 ws_url,
+                site_rules,
                 ..
             } => {
                 self.connection.status = ConnectionStatus::Connected;
                 self.connection.daemon_version = daemon_version;
                 self.connection.ws_url = ws_url;
+                if !site_rules.is_empty() {
+                    self.site_rules = site_rules;
+                }
+            }
+            MessageBody::ConfigUpdated {
+                capture_extensions,
+                excluded_domains,
+                site_rules,
+                media_auto_best_quality,
+                force_capture_hotkey,
+                bypass_capture_hotkey,
+                media_panel,
+            } => {
+                self.settings.capture_extensions = capture_extensions;
+                self.settings.excluded_domains = excluded_domains;
+                self.settings.media_auto_best_quality = media_auto_best_quality;
+                self.settings.force_capture_hotkey = force_capture_hotkey;
+                self.settings.bypass_capture_hotkey = bypass_capture_hotkey;
+                self.settings.media_panel = media_panel;
+                self.site_rules = site_rules;
+            }
+            MessageBody::SiteRulesList { version, rules } => {
+                self.site_rules_version = version;
+                self.site_rules = rules;
             }
             MessageBody::TaskList { tasks } => {
+                let mut completed_queues = Vec::new();
                 for task in &tasks {
-                    if is_completed_status(&task.status)
-                        && self
-                            .tasks
-                            .get(&task.task_id)
-                            .is_some_and(|prev| is_active_task_status(&prev.status))
-                    {
-                        outcome.completed_task_ids.push(task.task_id.clone());
+                    if let Some(prev) = self.tasks.get(&task.task_id) {
+                        if is_completed_status(&task.status) && is_active_task_status(&prev.status)
+                        {
+                            outcome.completed_task_ids.push(task.task_id.clone());
+                            if !completed_queues.contains(&task.queue_id) {
+                                completed_queues.push(task.queue_id.clone());
+                            }
+                        } else if is_failed_status(&task.status) && !is_failed_status(&prev.status)
+                        {
+                            outcome.failed_task_ids.push(task.task_id.clone());
+                        }
                     }
                 }
                 self.replace_tasks(tasks);
+                for qid in completed_queues {
+                    if self.is_queue_cleanly_completed(&qid) {
+                        outcome.completed_queue_ids.push(qid);
+                    }
+                }
             }
             MessageBody::TaskProgress {
                 task_id,
@@ -58,6 +97,7 @@ impl DesktopState {
                 segments,
             } => {
                 let prev_status = self.tasks.get(&task_id).map(|t| t.status.clone());
+                let prev_queue_id = self.tasks.get(&task_id).map(|t| t.queue_id.clone());
                 let entered_progress = is_progress_window_trigger_status(&status)
                     && !prev_status
                         .as_deref()
@@ -69,6 +109,13 @@ impl DesktopState {
                     && prev_status.as_deref().is_some_and(is_active_task_status);
                 if became_completed {
                     outcome.completed_task_ids.push(task_id.clone());
+                }
+                let became_failed = is_failed_status(&status)
+                    && prev_status
+                        .as_deref()
+                        .is_some_and(|p| !is_failed_status(p));
+                if became_failed {
+                    outcome.failed_task_ids.push(task_id.clone());
                 }
 
                 if let Some(existing) = self.tasks.get_mut(&task_id) {
@@ -131,6 +178,13 @@ impl DesktopState {
                         },
                     );
                     outcome.needs_task_list_refresh = true;
+                }
+                if became_completed {
+                    if let Some(qid) = prev_queue_id {
+                        if self.is_queue_cleanly_completed(&qid) {
+                            outcome.completed_queue_ids.push(qid);
+                        }
+                    }
                 }
             }
             MessageBody::QueueList { queues } => {
@@ -366,6 +420,22 @@ impl DesktopState {
             _ => {}
         }
         outcome
+    }
+
+    fn is_queue_cleanly_completed(&self, queue_id: &str) -> bool {
+        let mut completed_any = false;
+        for task in self.tasks.values() {
+            if task.queue_id != queue_id {
+                continue;
+            }
+            if !is_completed_status(&task.status) {
+                return false;
+            }
+            if task.status.to_ascii_lowercase().starts_with("completed") {
+                completed_any = true;
+            }
+        }
+        completed_any
     }
 
     fn apply_settings_update(&mut self, settings: AppSettings, resolved_proxy: String) {

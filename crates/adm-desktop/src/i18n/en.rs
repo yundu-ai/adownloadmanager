@@ -1,6 +1,7 @@
 use super::batch_io::EN_BATCH_IO;
 use super::grabber::EN_GRABBER;
 use super::scheduler::EN_SCHEDULER;
+use super::settings::en::EN_SETTINGS;
 use super::task_ui::{EN_CONTEXT_MENU, EN_DIALOGS, EN_INSPECTOR};
 use super::windows::EN_WINDOWS;
 use super::{
@@ -154,4 +155,5 @@ pub static EN: Strings = Strings {
     scheduler: &EN_SCHEDULER,
     grabber: &EN_GRABBER,
     batch_io: &EN_BATCH_IO,
+    settings: &EN_SETTINGS,
 };

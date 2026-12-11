@@ -1,0 +1,287 @@
+use adm_ipc::{
+    AntivirusPresetDto, CategoryRule, HealthDiagnosticsDto, ManualProxySpec, MessageBody,
+    NativeHostStatusDto, PerProtocolProxies, SiteLogin, SiteRule, SoundEventConfig,
+    REDACTED_SECRET,
+};
+use dioxus::prelude::*;
+
+use crate::app::{IpcHandle, ShellRoot};
+use crate::i18n::Language;
+use crate::prefs::DesktopUiPrefs;
+use crate::state::{ActiveView, ConnectionStatus, DesktopState, SettingsTab};
+
+#[derive(Clone)]
+struct HarnessState(DesktopState);
+
+impl PartialEq for HarnessState {
+    fn eq(&self, _other: &Self) -> bool {
+        false
+    }
+}
+
+#[component]
+fn SettingsSsrHarness(initial: HarnessState) -> Element {
+    let state = use_signal(move || initial.0.clone());
+    rsx! {
+        ShellRoot { state, ipc: IpcHandle::noop() }
+    }
+}
+
+fn render_settings(state: DesktopState) -> String {
+    dioxus_ssr::render_element(rsx! {
+        SettingsSsrHarness { initial: HarnessState(state) }
+    })
+}
+
+fn rich_settings_state(lang: Language, tab: SettingsTab) -> DesktopState {
+    let mut prefs = DesktopUiPrefs::default();
+    prefs.language = lang.code().to_string();
+    prefs.accent_color = "#2563eb".into();
+    prefs.font_family = "Inter".into();
+    prefs.font_size = 14;
+    let mut state = DesktopState::from_prefs(prefs, true);
+    state.set_connection_status(ConnectionStatus::Connected);
+    state.ui.active_view = ActiveView::Settings;
+    state.ui.active_settings_tab = tab;
+    state.resolved_proxy = "http://127.0.0.1:7897 (custom)".into();
+
+    state.settings.proxy_mode = "manual".into();
+    state.settings.proxy_password = REDACTED_SECRET.into();
+    state.settings.per_protocol_proxies = PerProtocolProxies {
+        http: Some(ManualProxySpec {
+            scheme: "http".into(),
+            host: "10.0.0.1".into(),
+            port: "3128".into(),
+            username: "u".into(),
+            password: REDACTED_SECRET.into(),
+        }),
+        https: None,
+        ftp: None,
+        socks5: Some(ManualProxySpec {
+            scheme: "socks5h".into(),
+            host: "127.0.0.1".into(),
+            port: "10808".into(),
+            ..Default::default()
+        }),
+    };
+    state.settings.site_logins = vec![SiteLogin {
+        pattern: "builds.corp.example".into(),
+        path_prefix: "/private/builds".into(),
+        protocol: "http".into(),
+        username: "release-bot".into(),
+        password: REDACTED_SECRET.into(),
+        domain: Some("CORP".into()),
+    }];
+    state.settings.sound_events.task_complete = SoundEventConfig {
+        enabled: true,
+        sound_path: "builtin:glass".into(),
+    };
+    state.settings.sound_events.task_failed = SoundEventConfig {
+        enabled: true,
+        sound_path: "/tmp/alert.wav".into(),
+    };
+    state.settings.sound_events.queue_complete = SoundEventConfig {
+        enabled: false,
+        sound_path: "builtin:chime".into(),
+    };
+
+    state.apply_message(MessageBody::CategoryList {
+        categories: vec![
+            CategoryRule {
+                id: "general".into(),
+                name: "General".into(),
+                extensions: vec![],
+                domain_patterns: vec![],
+                save_dir: "General".into(),
+                sort_order: 100,
+            },
+            CategoryRule {
+                id: "youtube_video".into(),
+                name: "Video CDN".into(),
+                extensions: vec!["mp4".into(), "mkv".into()],
+                domain_patterns: vec!["*.googlevideo.com".into()],
+                save_dir: "/tmp/Videos".into(),
+                sort_order: 1,
+            },
+        ],
+    });
+
+    state.apply_message(MessageBody::SiteRulesList {
+        version: 3,
+        rules: vec![SiteRule {
+            id: "demo-hls".into(),
+            name: "Demo HLS Site".into(),
+            host_patterns: vec!["*.video.example".into()],
+            title_selector: Some("h1.title".into()),
+            response_url_patterns: vec!["*.m3u8".into()],
+            media_json_paths: vec![],
+            media_regexes: vec![],
+            enabled: true,
+        }],
+    });
+
+    state.apply_message(MessageBody::DiagnosticsReport {
+        report: HealthDiagnosticsDto {
+            daemon_ok: true,
+            daemon_version: "0.9.0".into(),
+            ws_ok: true,
+            ws_url: "ws://127.0.0.1:17890".into(),
+            autostart_enabled: true,
+            native_hosts: vec![
+                NativeHostStatusDto {
+                    browser: "chrome".into(),
+                    installed: true,
+                    manifest_path: "/tmp/chrome/host.json".into(),
+                },
+                NativeHostStatusDto {
+                    browser: "edge".into(),
+                    installed: false,
+                    manifest_path: "/tmp/edge/host.json".into(),
+                },
+                NativeHostStatusDto {
+                    browser: "brave".into(),
+                    installed: true,
+                    manifest_path: "/tmp/brave/host.json".into(),
+                },
+                NativeHostStatusDto {
+                    browser: "opera".into(),
+                    installed: true,
+                    manifest_path: "/tmp/opera/host.json".into(),
+                },
+                NativeHostStatusDto {
+                    browser: "firefox".into(),
+                    installed: false,
+                    manifest_path: "/tmp/firefox/host.json".into(),
+                },
+            ],
+            ffmpeg_available: true,
+            ffmpeg_path: Some("/usr/local/bin/ffmpeg".into()),
+            ffmpeg_version: Some("ffmpeg 7.1".into()),
+            ffmpeg_capability_note: "FFmpeg detected: full lossless remux enabled.".into(),
+            antivirus_presets: vec![
+                AntivirusPresetDto {
+                    id: "windows_defender".into(),
+                    name: "Windows Defender".into(),
+                    executable_path: r"C:\Program Files\Windows Defender\MpCmdRun.exe".into(),
+                    args_template: r#"-Scan -ScanType 3 -File "{file}""#.into(),
+                },
+                AntivirusPresetDto {
+                    id: "clamav".into(),
+                    name: "ClamAV".into(),
+                    executable_path: "/usr/bin/clamscan".into(),
+                    args_template: r#"--no-summary "{file}""#.into(),
+                },
+            ],
+            wake_timer_note: None,
+        },
+    });
+
+    state
+}
+
+#[test]
+fn ssr_renders_all_9_settings_tabs_in_zh_cn_and_en() {
+    for lang in [Language::ZhCn, Language::En] {
+        // 1. General & Appearance (verifying custom accent, font, font size, reduced motion)
+        let general = render_settings(rich_settings_state(lang, SettingsTab::General));
+        assert!(general.contains(r#"data-testid="view-settings""#));
+        assert!(general.contains(r#"data-testid="settings-tab-general""#));
+        assert!(general.contains(r#"data-testid="settings-dirty-bar""#));
+        assert!(general.contains("--primary: #2563eb; --accent-brand: #2563eb;"));
+        assert!(general.contains("--font-ui-size: 14px;"));
+        assert!(general.contains("Inter"));
+        assert!(general.contains(r#"data-testid="chk-reduced-motion""#));
+        assert!(general.contains(r#"data-testid="chk-quick-update-enabled""#));
+        for &tab in SettingsTab::ALL {
+            assert!(
+                general.contains(&format!(r#"data-testid="settings-nav-{}""#, tab.as_str())),
+                "missing nav button for {:?}",
+                tab
+            );
+        }
+
+        // 2. Categories & Source-Domain Rules
+        let categories = render_settings(rich_settings_state(lang, SettingsTab::Categories));
+        assert!(categories.contains(r#"data-testid="settings-tab-categories""#));
+        assert!(categories.contains(r#"data-testid="chk-remember-category-dir""#));
+        assert!(categories.contains(r#"data-testid="note-domain-priority""#));
+        assert!(categories.contains("*.googlevideo.com"));
+        assert!(categories.contains(r#"data-testid="cat-row-general""#));
+
+        // 3. Capture, Media Panel & Site Rules JSON Hot-Import
+        let capture = render_settings(rich_settings_state(lang, SettingsTab::Capture));
+        assert!(capture.contains(r#"data-testid="settings-tab-capture""#));
+        assert!(capture.contains(r#"data-testid="inp-force-hotkey""#));
+        assert!(capture.contains(r#"data-testid="inp-bypass-hotkey""#));
+        assert!(capture.contains(r#"data-testid="sec-media-panel""#));
+        assert!(capture.contains(r#"data-testid="chk-capture-audio""#));
+        assert!(capture.contains(r#"data-testid="chk-selection-bubble""#));
+        assert!(capture.contains(r#"data-testid="txt-site-rules-json""#));
+        assert!(capture.contains(r#"data-testid="site-rules-valid-badge""#));
+        assert!(capture.contains("Demo HLS Site"));
+
+        // 4. Download Behavior, Temp Dir, Timestamps & Antivirus Presets
+        let download = render_settings(rich_settings_state(lang, SettingsTab::Download));
+        assert!(download.contains(r#"data-testid="settings-tab-download""#));
+        assert!(download.contains(r#"data-testid="inp-temp-download-dir""#));
+        assert!(download.contains(r#"data-testid="chk-ignore-server-mtime""#));
+        assert!(download.contains(r#"data-testid="chk-set-file-mtime""#));
+        assert!(download.contains(r#"data-testid="btn-av-preset-windows_defender""#));
+        assert!(download.contains(r#"data-testid="btn-av-preset-clamav""#));
+        assert!(download.contains("{file}"));
+        assert!(download.contains("[File]"));
+
+        // 5. Independent Event Sounds (all 3 events + preview buttons)
+        let sounds = render_settings(rich_settings_state(lang, SettingsTab::Sounds));
+        assert!(sounds.contains(r#"data-testid="settings-tab-sounds""#));
+        assert!(sounds.contains(r#"data-testid="sound-card-task_complete""#));
+        assert!(sounds.contains(r#"data-testid="sound-card-task_failed""#));
+        assert!(sounds.contains(r#"data-testid="sound-card-queue_complete""#));
+        assert!(sounds.contains(r#"data-testid="btn-preview-sound-task_complete""#));
+        assert!(sounds.contains("/tmp/alert.wav"));
+
+        // 6. Connections, Speed Limiter & Download Quota
+        let conn = render_settings(rich_settings_state(lang, SettingsTab::Connection));
+        assert!(conn.contains(r#"data-testid="settings-tab-connection""#));
+        assert!(conn.contains(r#"data-testid="inp-default-max-conns""#));
+        assert!(conn.contains(r#"data-testid="sel-ftp-mode""#));
+        assert!(conn.contains(r#"data-testid="chk-quota-enabled""#));
+        assert!(conn.contains(r#"data-testid="btn-jump-scheduler-quota""#));
+
+        // 7. Per-Protocol Proxies & Live PAC Route Tester
+        let proxy = render_settings(rich_settings_state(lang, SettingsTab::Proxy));
+        assert!(proxy.contains(r#"data-testid="settings-tab-proxy""#));
+        assert!(proxy.contains(r#"data-testid="proto-proxy-http""#));
+        assert!(proxy.contains(r#"data-testid="proto-proxy-https""#));
+        assert!(proxy.contains(r#"data-testid="proto-proxy-ftp""#));
+        assert!(proxy.contains(r#"data-testid="proto-proxy-socks5""#));
+        assert!(proxy.contains(r#"data-testid="sec-pac-tester""#));
+        assert!(proxy.contains(r#"data-testid="btn-test-proxy-route""#));
+        assert!(proxy.contains("10.0.0.1"));
+
+        // 8. Directory-Prefix Site Logins
+        let logins = render_settings(rich_settings_state(lang, SettingsTab::SiteLogins));
+        assert!(logins.contains(r#"data-testid="settings-tab-site-logins""#));
+        assert!(logins.contains("builds.corp.example"));
+        assert!(logins.contains("/private/builds"));
+        assert!(logins.contains("release-bot"));
+        assert!(logins.contains("CORP"));
+        assert!(logins.contains(r#"data-testid="inp-login-path-prefix""#));
+
+        // 9. 5-Browser Integration (including Opera) & Health Diagnostics
+        let diag = render_settings(rich_settings_state(lang, SettingsTab::Diagnostics));
+        assert!(diag.contains(r#"data-testid="settings-tab-diagnostics""#));
+        assert!(diag.contains(r#"data-testid="health-daemon""#));
+        assert!(diag.contains(r#"data-testid="health-ws""#));
+        assert!(diag.contains(r#"data-testid="health-ffmpeg""#));
+        assert!(diag.contains("ffmpeg 7.1"));
+        for slug in ["chrome", "edge", "brave", "opera", "firefox"] {
+            assert!(
+                diag.contains(&format!(r#"data-testid="browser-row-{slug}""#)),
+                "missing browser row for {slug}"
+            );
+        }
+        assert!(diag.contains("Opera"));
+        assert!(diag.contains(r#"data-testid="btn-install-all-browsers""#));
+    }
+}

@@ -14,33 +14,14 @@ pub const MAX_COLUMN_WIDTH: u32 = 640;
 
 /// All 13 canonical task table column identifiers.
 pub const ALL_TABLE_COLUMNS: &[&str] = &[
-    "filename",
-    "category",
-    "queue",
-    "size",
-    "progress",
-    "speed",
-    "eta",
-    "status",
-    "created_at",
-    "last_attempt_at",
-    "save_path",
-    "referer",
-    "description",
+    "filename", "category", "queue", "size", "progress", "speed", "eta",
+    "status", "created_at", "last_attempt_at", "save_path", "referer", "description",
 ];
 
 /// All 10 canonical customizable top action bar item identifiers.
 pub const ALL_TOOLBAR_ITEMS: &[&str] = &[
-    "add_url",
-    "add_media",
-    "batch_pattern",
-    "batch_clipboard",
-    "grabber",
-    "resume",
-    "pause",
-    "stop_all",
-    "clear_completed",
-    "delete_selected",
+    "add_url", "add_media", "batch_pattern", "batch_clipboard", "grabber",
+    "resume", "pause", "stop_all", "clear_completed", "delete_selected",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -205,6 +186,10 @@ fn default_language() -> String {
     "zh-CN".to_string()
 }
 
+fn default_font_size() -> u16 {
+    13
+}
+
 /// Persistent client-local UI preferences stored at `<data_dir>/desktop_ui_prefs.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -213,6 +198,9 @@ pub struct DesktopUiPrefs {
     pub preset: VisualPreset,
     pub density: DensityMode,
     pub accent_color: String,
+    pub font_family: String,
+    #[serde(default = "default_font_size")]
+    pub font_size: u16,
     pub reduced_motion: bool,
     #[serde(default = "default_language")]
     pub language: String,
@@ -240,6 +228,8 @@ impl Default for DesktopUiPrefs {
             preset: VisualPreset::Modern,
             density: DensityMode::Comfortable,
             accent_color: String::new(),
+            font_family: String::new(),
+            font_size: default_font_size(),
             reduced_motion: false,
             language: default_language(),
             sidebar_collapsed: false,

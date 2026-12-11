@@ -2,6 +2,7 @@ pub mod batch_io;
 mod en;
 pub mod grabber;
 pub mod scheduler;
+pub mod settings;
 pub mod task_ui;
 pub mod windows;
 mod zh_cn;
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub use batch_io::BatchIoStrings;
 pub use grabber::GrabberStrings;
 pub use scheduler::SchedulerStrings;
+pub use settings::SettingsStrings;
 pub use task_ui::{ContextMenuStrings, DialogStrings, InspectorStrings};
 pub use windows::WindowStrings;
 
@@ -69,6 +71,7 @@ pub struct Strings {
     pub scheduler: &'static SchedulerStrings,
     pub grabber: &'static GrabberStrings,
     pub batch_io: &'static BatchIoStrings,
+    pub settings: &'static SettingsStrings,
 }
 
 pub struct CommonStrings {

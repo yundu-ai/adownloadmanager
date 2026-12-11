@@ -7,7 +7,7 @@ mod tests;
 
 use adm_ipc::{
     AppSettings, CategoryRule, DownloadOfferDto, GrabberProjectStatusDto, GrabberTemplateDto,
-    HealthDiagnosticsDto, QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType,
+    HealthDiagnosticsDto, QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType, SiteRule,
     TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
 };
@@ -57,6 +57,48 @@ pub enum ActiveView {
     Scheduler,
     Grabber,
     Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsTab {
+    #[default]
+    General,
+    Categories,
+    Capture,
+    Download,
+    Sounds,
+    Connection,
+    Proxy,
+    SiteLogins,
+    Diagnostics,
+}
+
+impl SettingsTab {
+    pub const ALL: &'static [Self] = &[
+        Self::General,
+        Self::Categories,
+        Self::Capture,
+        Self::Download,
+        Self::Sounds,
+        Self::Connection,
+        Self::Proxy,
+        Self::SiteLogins,
+        Self::Diagnostics,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Categories => "categories",
+            Self::Capture => "capture",
+            Self::Download => "download",
+            Self::Sounds => "sounds",
+            Self::Connection => "connection",
+            Self::Proxy => "proxy",
+            Self::SiteLogins => "site_logins",
+            Self::Diagnostics => "diagnostics",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -161,6 +203,7 @@ pub enum ActiveDialog {
 pub struct UiState {
     pub sidebar_collapsed: bool,
     pub active_view: ActiveView,
+    pub active_settings_tab: SettingsTab,
     pub scheduler_tab: SchedulerTab,
     pub selected_scheduler_queue_id: Option<String>,
     pub grabber_project_id: Option<String>,
@@ -176,6 +219,8 @@ pub struct UiState {
     pub preset: VisualPreset,
     pub density: DensityMode,
     pub accent_color: String,
+    pub font_family: String,
+    pub font_size: u16,
     pub reduced_motion: bool,
     pub language: Language,
     pub focus_requested_seq: u64,
@@ -188,6 +233,7 @@ impl Default for UiState {
         Self {
             sidebar_collapsed: false,
             active_view: ActiveView::Tasks,
+            active_settings_tab: SettingsTab::General,
             scheduler_tab: SchedulerTab::Schedule,
             selected_scheduler_queue_id: None,
             grabber_project_id: None,
@@ -203,6 +249,8 @@ impl Default for UiState {
             preset: VisualPreset::Modern,
             density: DensityMode::Comfortable,
             accent_color: String::new(),
+            font_family: String::new(),
+            font_size: 13,
             reduced_motion: false,
             language: Language::ZhCn,
             focus_requested_seq: 0,
@@ -221,6 +269,8 @@ pub struct ApplyOutcome {
     pub resolved_offer_ids: Vec<String>,
     pub started_progress_task_ids: Vec<String>,
     pub completed_task_ids: Vec<String>,
+    pub failed_task_ids: Vec<String>,
+    pub completed_queue_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -239,6 +289,8 @@ pub struct DesktopState {
     pub power_countdown: Option<PowerCountdownState>,
     pub categories: Vec<CategoryRule>,
     pub settings: AppSettings,
+    pub site_rules: Vec<SiteRule>,
+    pub site_rules_version: u64,
     pub resolved_proxy: String,
     pub diagnostics: Option<HealthDiagnosticsDto>,
     pub grabber_projects: Vec<GrabberProjectStatusDto>,
@@ -260,6 +312,7 @@ impl DesktopState {
         let ui = UiState {
             sidebar_collapsed: prefs.sidebar_collapsed,
             active_view: ActiveView::Tasks,
+            active_settings_tab: SettingsTab::General,
             scheduler_tab: SchedulerTab::Schedule,
             selected_scheduler_queue_id: None,
             grabber_project_id: None,
@@ -275,6 +328,8 @@ impl DesktopState {
             preset: prefs.preset,
             density: prefs.density,
             accent_color: prefs.accent_color.clone(),
+            font_family: prefs.font_family.clone(),
+            font_size: prefs.font_size.clamp(11, 18),
             reduced_motion: prefs.reduced_motion,
             language: Language::from_code(&prefs.language),
             focus_requested_seq: 0,
@@ -302,6 +357,8 @@ impl DesktopState {
             power_countdown: None,
             categories: Vec::new(),
             settings,
+            site_rules: Vec::new(),
+            site_rules_version: 0,
             resolved_proxy: String::new(),
             diagnostics: None,
             grabber_projects: Vec::new(),
@@ -318,6 +375,8 @@ impl DesktopState {
         self.prefs.preset = self.ui.preset;
         self.prefs.density = self.ui.density;
         self.prefs.accent_color = self.ui.accent_color.clone();
+        self.prefs.font_family = self.ui.font_family.clone();
+        self.prefs.font_size = self.ui.font_size.clamp(11, 18);
         self.prefs.reduced_motion = self.ui.reduced_motion;
         self.prefs.language = self.ui.language.code().to_string();
         self.prefs.sidebar_collapsed = self.ui.sidebar_collapsed;

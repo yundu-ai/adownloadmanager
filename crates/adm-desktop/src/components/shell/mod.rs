@@ -4,20 +4,19 @@ pub mod sidebar;
 pub mod toolbar_customizer;
 pub mod top_bar;
 
-use adm_ipc::MessageBody;
 use dioxus::prelude::*;
 
 use crate::app::IpcHandle;
 use crate::components::grabber::GrabberWorkbench;
 use crate::components::inspector::InspectorDrawer;
 use crate::components::scheduler::SchedulerWorkbench;
+use crate::components::settings::SettingsCenter;
 use crate::components::shell::sidebar::Sidebar;
 use crate::components::shell::top_bar::TopBar;
 use crate::components::tasks::TaskTable;
 use crate::format::format_speed;
 use crate::i18n::tr;
 use crate::icons::{IconAlertTriangle, IconX};
-use crate::prefs::{save_prefs, DensityMode, VisualPreset};
 use crate::state::{ActiveView, DesktopState};
 
 #[component]
@@ -64,7 +63,7 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     },
                     ActiveView::Scheduler => rsx! { SchedulerWorkbench { state, ipc: ipc.clone() } },
                     ActiveView::Grabber => rsx! { GrabberWorkbench { state, ipc: ipc.clone() } },
-                    ActiveView::Settings => rsx! { SettingsOverview { state, ipc: ipc.clone() } },
+                    ActiveView::Settings => rsx! { SettingsCenter { state, ipc: ipc.clone() } },
                 }
                 footer { class: "adm-footer-strip",
                     span { class: "num",
@@ -79,194 +78,6 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         }
                         "{format_speed(total_speed)}"
                     }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn SettingsOverview(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
-    let snap = state.read();
-    let lang = snap.ui.language;
-    let preset = snap.ui.preset;
-    let density = snap.ui.density;
-    let reduced_motion = snap.ui.reduced_motion;
-    let daemon_ver = snap.connection.daemon_version.clone();
-    let download_dir = snap.settings.download_dir.clone();
-    let drop_target_enabled = snap.settings.drop_target_enabled;
-    let clipboard_monitor_enabled = snap.settings.clipboard_monitor_enabled;
-    let auto_open_progress = snap.settings.auto_open_progress_window;
-    let progress_start_min = snap.prefs.progress_start_minimized;
-    let show_complete_win = snap.prefs.show_complete_window;
-    drop(snap);
-    let s = tr(lang);
-    let w = s.windows;
-    let ipc_dt = ipc.clone();
-    let ipc_clip = ipc.clone();
-    let ipc_prog = ipc.clone();
-
-    rsx! {
-        section { class: "adm-overview", "data-testid": "view-settings",
-            div { class: "adm-overview-header",
-                div {
-                    h2 { class: "adm-overview-title", "{s.views.settings_title}" }
-                    p { class: "adm-overview-desc", "{s.views.settings_desc}" }
-                }
-                button {
-                    class: "adm-btn adm-btn-subtle",
-                    onclick: move |_| state.write().ui.active_view = ActiveView::Tasks,
-                    "{s.views.back_to_tasks}"
-                }
-            }
-            div { class: "adm-card-grid",
-                div { class: "adm-card",
-                    div { class: "adm-card-title", span { "{s.views.preset_label}" } }
-                    div { class: "adm-chip-group",
-                        for (mode, label) in [
-                            (VisualPreset::Modern, s.views.preset_modern),
-                            (VisualPreset::Classic, s.views.preset_classic),
-                            (VisualPreset::HighContrast, s.views.preset_high_contrast),
-                        ] {
-                            button {
-                                class: if preset == mode { "adm-chip is-active" } else { "adm-chip" },
-                                onclick: move |_| {
-                                    let prefs = {
-                                        let mut st = state.write();
-                                        st.ui.preset = mode;
-                                        st.sync_prefs_from_ui()
-                                    };
-                                    save_prefs(&prefs);
-                                },
-                                "{label}"
-                            }
-                        }
-                    }
-                }
-                div { class: "adm-card",
-                    div { class: "adm-card-title", span { "{s.views.density_label}" } }
-                    div { class: "adm-chip-group",
-                        for (mode, label) in [
-                            (DensityMode::Compact, s.views.density_compact),
-                            (DensityMode::Comfortable, s.views.density_comfortable),
-                            (DensityMode::Spacious, s.views.density_spacious),
-                        ] {
-                            button {
-                                class: if density == mode { "adm-chip is-active" } else { "adm-chip" },
-                                onclick: move |_| {
-                                    let prefs = {
-                                        let mut st = state.write();
-                                        st.ui.density = mode;
-                                        st.sync_prefs_from_ui()
-                                    };
-                                    save_prefs(&prefs);
-                                },
-                                "{label}"
-                            }
-                        }
-                    }
-                    button {
-                        class: if reduced_motion { "adm-chip is-active" } else { "adm-chip" },
-                        onclick: move |_| {
-                            let prefs = {
-                                let mut st = state.write();
-                                st.ui.reduced_motion = !st.ui.reduced_motion;
-                                st.sync_prefs_from_ui()
-                            };
-                            save_prefs(&prefs);
-                        },
-                        "{s.views.reduced_motion_label}"
-                    }
-                }
-                div { class: "adm-card",
-                    div { class: "adm-card-title", span { "{w.section_windows_title}" } }
-                    label { class: "adm-check-label",
-                        input {
-                            r#type: "checkbox",
-                            "data-testid": "chk-setting-drop-target",
-                            checked: drop_target_enabled,
-                            onchange: move |evt| {
-                                let next = {
-                                    let mut st = state.write();
-                                    st.settings.drop_target_enabled = evt.checked();
-                                    st.settings.clone()
-                                };
-                                ipc_dt.send(MessageBody::UpdateSettings { settings: next });
-                            },
-                        }
-                        span { "{w.setting_drop_target}" }
-                    }
-                    label { class: "adm-check-label",
-                        input {
-                            r#type: "checkbox",
-                            "data-testid": "chk-setting-clipboard-monitor",
-                            checked: clipboard_monitor_enabled,
-                            onchange: move |evt| {
-                                let next = {
-                                    let mut st = state.write();
-                                    st.settings.clipboard_monitor_enabled = evt.checked();
-                                    st.settings.clone()
-                                };
-                                ipc_clip.send(MessageBody::UpdateSettings { settings: next });
-                            },
-                        }
-                        span { "{w.setting_clipboard_monitor}" }
-                    }
-                    label { class: "adm-check-label",
-                        input {
-                            r#type: "checkbox",
-                            "data-testid": "chk-setting-auto-progress",
-                            checked: auto_open_progress,
-                            onchange: move |evt| {
-                                let next = {
-                                    let mut st = state.write();
-                                    st.settings.auto_open_progress_window = evt.checked();
-                                    st.settings.clone()
-                                };
-                                ipc_prog.send(MessageBody::UpdateSettings { settings: next });
-                            },
-                        }
-                        span { "{w.setting_auto_progress}" }
-                    }
-                    label { class: "adm-check-label",
-                        input {
-                            r#type: "checkbox",
-                            "data-testid": "chk-setting-progress-minimized",
-                            checked: progress_start_min,
-                            onchange: move |evt| {
-                                let prefs = {
-                                    let mut st = state.write();
-                                    st.prefs.progress_start_minimized = evt.checked();
-                                    st.prefs.clone()
-                                };
-                                save_prefs(&prefs);
-                            },
-                        }
-                        span { "{w.setting_progress_minimized}" }
-                    }
-                    label { class: "adm-check-label",
-                        input {
-                            r#type: "checkbox",
-                            "data-testid": "chk-setting-show-complete",
-                            checked: show_complete_win,
-                            onchange: move |evt| {
-                                let prefs = {
-                                    let mut st = state.write();
-                                    st.prefs.show_complete_window = evt.checked();
-                                    st.prefs.clone()
-                                };
-                                save_prefs(&prefs);
-                            },
-                        }
-                        span { "{w.setting_show_complete}" }
-                    }
-                }
-                div { class: "adm-card",
-                    div { class: "adm-card-title", span { "{s.views.daemon_info_label}" } }
-                    div { class: "num",
-                        if daemon_ver.is_empty() { "adm-daemon" } else { "v{daemon_ver}" }
-                    }
-                    div { class: "adm-overview-desc", "{s.views.download_dir_label}: {download_dir}" }
                 }
             }
         }

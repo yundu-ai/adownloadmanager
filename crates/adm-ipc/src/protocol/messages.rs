@@ -347,6 +347,16 @@ pub enum MessageBody {
         settings: AppSettings,
         resolved_proxy: String,
     },
+    /// Evaluate the active proxy/PAC/per-protocol/bypass route for a sample URL.
+    TestProxyRoute { url: String },
+    /// Result of evaluating the active proxy routing rules against a sample URL.
+    ProxyRouteTestResult {
+        url: String,
+        resolved_route: String,
+        bypassed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     ListCategories,
     CategoryList { categories: Vec<CategoryRule> },
     UpsertCategory { category: CategoryRule },

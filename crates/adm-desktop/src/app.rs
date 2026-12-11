@@ -19,6 +19,7 @@ use crate::components::scheduler::PowerCountdownModal;
 use crate::components::shell::ShellFrame;
 use crate::ipc_client::{AdmWsClient, WsClientConfig, WsEvent};
 use crate::prefs::ThemeMode;
+use crate::sound_player::dispatch_outcome_sounds;
 use crate::state::{ActiveDialog, ActiveView, DesktopState};
 use crate::tray::{DesktopTray, TrayAction};
 use crate::window_ops::{
@@ -93,6 +94,8 @@ pub fn ShellRoot(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let reduced_motion = snap.ui.reduced_motion;
     let lang = snap.ui.language;
     let accent = snap.ui.accent_color.trim().to_string();
+    let font_family = snap.ui.font_family.trim().to_string();
+    let font_size = snap.ui.font_size.clamp(11, 18);
     drop(snap);
 
     let shell_class = if theme == ThemeMode::Dark {
@@ -100,11 +103,17 @@ pub fn ShellRoot(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     } else {
         "adm-shell"
     };
-    let shell_style = if accent.is_empty() {
-        String::new()
-    } else {
-        format!("--accent-brand: {accent};")
-    };
+    let mut style_parts = vec![format!("--font-ui-size: {font_size}px;")];
+    if !accent.is_empty() {
+        style_parts.push(format!("--primary: {accent}; --accent-brand: {accent};"));
+    }
+    if !font_family.is_empty() {
+        let safe_font = font_family.replace([';', '{', '}', '"'], "");
+        style_parts.push(format!(
+            "--font-ui-sans: \"{safe_font}\", -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif;"
+        ));
+    }
+    let shell_style = style_parts.join(" ");
 
     let ipc_keys = ipc.clone();
 
@@ -254,6 +263,7 @@ pub fn App() -> Element {
                                 ipc_corr.send(MessageBody::ListTasks);
                             }
                             if let Some(ref desktop) = desktop_corr {
+                                dispatch_outcome_sounds(&snap.settings.sound_events, &outcome);
                                 apply_window_outcome(
                                     &mgr_corr,
                                     desktop,

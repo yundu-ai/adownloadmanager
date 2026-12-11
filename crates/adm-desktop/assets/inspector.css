@@ -21,6 +21,12 @@
   transform: translateX(0);
 }
 
+@media (max-width: 980px) {
+  .adm-inspector-drawer.is-open {
+    width: 312px;
+  }
+}
+
 .adm-insp-header {
   flex-shrink: 0;
   padding: 12px 14px;

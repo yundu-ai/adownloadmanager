@@ -9,6 +9,7 @@ pub mod icons;
 pub mod ipc_client;
 pub mod native_ops;
 pub mod prefs;
+pub mod sound_player;
 pub mod state;
 pub mod styles;
 pub mod tray;

@@ -327,3 +327,76 @@ pub fn IconDownload(props: IconProps) -> Element {
         }
     }
 }
+
+#[component]
+pub fn IconVolume(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            polygon { points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" }
+            path { d: "M15.5 8.5a5 5 0 0 1 0 7" }
+            path { d: "M18.8 5.2a9.5 9.5 0 0 1 0 13.6" }
+        }
+    }
+}
+
+#[component]
+pub fn IconNetwork(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "9", y: "3", width: "6", height: "5", rx: "1" }
+            rect { x: "2", y: "16", width: "6", height: "5", rx: "1" }
+            rect { x: "16", y: "16", width: "6", height: "5", rx: "1" }
+            path { d: "M12 8v4m0 0H5v4m7-4h7v4" }
+        }
+    }
+}
+
+#[component]
+pub fn IconKey(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            circle { cx: "7.5", cy: "15.5", r: "4.5" }
+            path { d: "M21 2l-9.6 9.6" }
+            path { d: "M15.5 7.5l3 3L22 7l-3-3" }
+        }
+    }
+}
+
+#[component]
+pub fn IconActivity(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            polyline { points: "22 12 18 12 15 21 9 3 6 12 2 12" }
+        }
+    }
+}
+
+#[component]
+pub fn IconPalette(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0 5-5 9 9 0 0 0-9-4Z" }
+            circle { cx: "7.5", cy: "10.5", r: "1" }
+            circle { cx: "11.5", cy: "7.5", r: "1" }
+            circle { cx: "16", cy: "9.5", r: "1" }
+        }
+    }
+}
+
+#[component]
+pub fn IconFilter(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            polygon { points: "22 3 2 3 10 12.5 10 19 14 21 14 12.5 22 3" }
+        }
+    }
+}
+
+#[component]
+pub fn IconCheck(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
+            polyline { points: "20 6 9 17 4 12" }
+        }
+    }
+}
