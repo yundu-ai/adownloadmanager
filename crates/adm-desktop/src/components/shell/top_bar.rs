@@ -54,6 +54,7 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
 
     let ipc_limiter = ipc.clone();
     let ipc_drop_target = ipc.clone();
+    let ipc_theme = ipc.clone();
     let ipc_lang = ipc.clone();
     let has_selection = !selected_ids.is_empty();
 
@@ -195,12 +196,18 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     title: "{theme_title}",
                     "data-testid": "btn-theme-cycle",
                     onclick: move |_| {
-                        let prefs = {
+                        let (prefs, next_settings) = {
                             let mut st = state.write();
-                            st.ui.theme = st.ui.theme.cycle();
-                            st.sync_prefs_from_ui()
+                            let next_theme = st.ui.theme.cycle();
+                            st.ui.theme = next_theme;
+                            st.settings.ui_preferences.theme = next_theme.as_str().to_string();
+                            let prefs = st.sync_prefs_from_ui();
+                            (prefs, st.settings.clone())
                         };
                         save_prefs(&prefs);
+                        ipc_theme.send(MessageBody::UpdateSettings {
+                            settings: next_settings,
+                        });
                     },
                     match theme {
                         ThemeMode::System => rsx! { IconMonitor { size: 15 } },

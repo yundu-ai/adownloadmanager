@@ -375,13 +375,19 @@ fn ssr_renders_all_task_dialogs_and_duplicate_modal_bilingually() {
         assert!(media_html.contains(r#"data-testid="btn-probe-media""#));
         assert!(media_html.contains(r#"data-testid="select-remux-backend""#));
 
-        // TaskProperties (echoes non-sensitive headers & address refresh button)
+        // TaskProperties (echoes non-sensitive headers, checksum/post-process results & address refresh)
         st.open_dialog(ActiveDialog::TaskProperties {
             task_id: "t-zip".into(),
         });
         let prop_html = render_shell(st.clone());
         assert!(prop_html.contains(r#"data-testid="dialog-task-properties""#));
         assert!(prop_html.contains(prop_title));
+        assert!(prop_html.contains(r#"data-testid="prop-checksum-postprocess""#));
+        assert!(prop_html.contains(r#"data-testid="prop-checksum-status""#));
+        assert!(prop_html.contains(r#"data-testid="prop-actual-checksum""#));
+        assert!(prop_html.contains("sha256:abcdef"));
+        assert!(prop_html.contains(r#"data-testid="prop-post-process-result""#));
+        assert!(prop_html.contains(">OK<"));
         assert!(prop_html.contains(r#"data-testid="prop-headers-editor""#));
         assert!(prop_html.contains("ADM-Test/1.0"));
         assert!(prop_html.contains(r#"data-testid="btn-prop-address-refresh""#));

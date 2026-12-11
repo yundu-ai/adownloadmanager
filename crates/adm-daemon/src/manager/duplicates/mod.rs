@@ -1,53 +1,23 @@
+mod payload;
+
+pub use payload::{DirectDownloadInput, PendingDuplicate, PendingDuplicatePayload};
+
 use adm_ipc::{
     normalize_url_for_dedup, ConflictPolicy, DuplicateUrlAction, DuplicateUrlPolicy, Envelope,
-    MessageBody, OfferAction, TaskCompletionAction,
+    MessageBody, OfferAction,
 };
 use adm_store::unix_now;
-use std::collections::HashMap;
+use payload::ExistingTaskMatch;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::queue::is_active_status;
 use super::spawn::FileDownloadParams;
+use super::spawn_media::MediaDownloadParams;
 use super::temp_paths::has_existing_part_artifact;
-use super::title::is_media_manifest_url;
 use super::{infer_name_from_url, DownloadManager};
 
 const PENDING_DUPLICATE_TTL_SECS: i64 = 10 * 60;
-
-pub struct PendingDuplicate {
-    pub pending_id: String,
-    pub existing_task_id: String,
-    pub suggested_filename: String,
-    pub from_offer: bool,
-    pub browser_download_id: Option<i64>,
-    pub params: FileDownloadParams,
-    pub created_at: i64,
-}
-
-pub struct DirectDownloadInput {
-    pub url: String,
-    pub filename: Option<String>,
-    pub headers: HashMap<String, String>,
-    pub max_connections: Option<usize>,
-    pub speed_limit_bps: Option<u64>,
-    pub conflict_policy: Option<ConflictPolicy>,
-    pub method: Option<String>,
-    pub post_body_b64: Option<String>,
-    pub expected_checksum: Option<String>,
-    pub proxy_override: Option<String>,
-    pub save_dir: Option<String>,
-    pub queue_id: Option<String>,
-    pub start_now: Option<bool>,
-    pub completion_action: Option<TaskCompletionAction>,
-}
-
-struct ExistingTaskMatch {
-    task_id: String,
-    filename: String,
-    status: String,
-    output_path: String,
-}
 
 impl DownloadManager {
     pub async fn handle_download_file(&self, input: DirectDownloadInput) -> MessageBody {
@@ -108,31 +78,75 @@ impl DownloadManager {
     }
 
     /// Check if `params.url` matches an existing task's normalized URL.
-    /// Returns `Ok(MessageBody)` when duplicate handling intercepted the request, or `Err(params)`
-    /// to continue normal creation/offer handling.
     pub(crate) async fn check_duplicate_and_handle(
         &self,
         params: FileDownloadParams,
         from_offer: bool,
         browser_download_id: Option<i64>,
     ) -> Result<MessageBody, FileDownloadParams> {
-        let Some(existing) = self.find_existing_duplicate_task(&params.url).await else {
-            return Err(params);
+        match self
+            .check_duplicate_payload_and_handle(
+                PendingDuplicatePayload::File(params),
+                from_offer,
+                browser_download_id,
+            )
+            .await
+        {
+            Ok(decision) => Ok(decision),
+            Err(PendingDuplicatePayload::File(params)) => Err(params),
+            Err(PendingDuplicatePayload::Media(_)) => unreachable!(),
+        }
+    }
+
+    /// Check if `params.manifest_url` matches an existing task's normalized URL, enforcing the same
+    /// `settings.duplicate_url_policy` handling as direct file downloads.
+    pub(crate) async fn check_duplicate_media_and_handle(
+        &self,
+        params: MediaDownloadParams,
+    ) -> Result<MessageBody, MediaDownloadParams> {
+        match self
+            .check_duplicate_payload_and_handle(PendingDuplicatePayload::Media(params), false, None)
+            .await
+        {
+            Ok(decision) => Ok(decision),
+            Err(PendingDuplicatePayload::Media(params)) => Err(params),
+            Err(PendingDuplicatePayload::File(_)) => unreachable!(),
+        }
+    }
+
+    async fn check_duplicate_payload_and_handle(
+        &self,
+        payload: PendingDuplicatePayload,
+        from_offer: bool,
+        browser_download_id: Option<i64>,
+    ) -> Result<MessageBody, PendingDuplicatePayload> {
+        let Some(existing) = self.find_existing_duplicate_task(payload.url()).await else {
+            return Err(payload);
         };
 
         let settings = self.settings().await;
-        let base_name = if params.has_explicit_filename {
-            super::offers::sanitize_task_filename(&params.filename)
-        } else {
-            existing.filename.clone()
+        let base_name = match &payload {
+            PendingDuplicatePayload::File(p) if p.has_explicit_filename => {
+                super::offers::sanitize_task_filename(&p.filename)
+            }
+            PendingDuplicatePayload::Media(p) if !p.filename.trim().is_empty() => {
+                super::offers::sanitize_task_filename(
+                    &self
+                        .resolve_media_filename(&p.manifest_url, &p.filename, &p.headers)
+                        .await,
+                )
+            }
+            _ => existing.filename.clone(),
         };
-        let task_kind = if is_media_manifest_url(&params.url) {
-            "media"
-        } else {
-            "file"
-        };
+        let (cat_ov, dir_ov) = payload.dir_overrides();
         let (_, target_dir) = self
-            .resolve_category_and_dir(&params.url, &base_name, task_kind)
+            .resolve_category_and_dir_with_overrides(
+                payload.url(),
+                &base_name,
+                payload.task_kind(),
+                cat_ov,
+                dir_ov,
+            )
             .await;
 
         if settings.silent_download_mode || settings.duplicate_url_policy != DuplicateUrlPolicy::Ask
@@ -141,10 +155,9 @@ impl DownloadManager {
                 DuplicateUrlPolicy::Ask => DuplicateUrlPolicy::AutoRename,
                 other => other,
             };
-            let decision = self
-                .apply_auto_duplicate_policy(policy, existing, params, &target_dir, &base_name)
-                .await;
-            return Ok(decision);
+            return Ok(self
+                .apply_auto_duplicate_policy(policy, existing, payload, &target_dir, &base_name)
+                .await);
         }
 
         let suggested_filename = self
@@ -152,7 +165,7 @@ impl DownloadManager {
             .await;
         let pending_id = Uuid::new_v4().to_string();
         let now = unix_now();
-        let url_for_event = params.url.clone();
+        let url_for_event = payload.url().to_string();
 
         {
             let mut guard = self.pending_duplicates.write().await;
@@ -165,7 +178,7 @@ impl DownloadManager {
                     suggested_filename: suggested_filename.clone(),
                     from_offer,
                     browser_download_id,
-                    params,
+                    payload,
                     created_at: now,
                 },
             );
@@ -209,7 +222,7 @@ impl DownloadManager {
             guard.retain(|_, p| now.saturating_sub(p.created_at) <= PENDING_DUPLICATE_TTL_SECS);
             guard.remove(pending_id)
         };
-        let Some(mut pending) = pending else {
+        let Some(pending) = pending else {
             return MessageBody::Error {
                 code: "duplicate_not_found".into(),
                 message: format!("pending duplicate '{pending_id}' not found or expired"),
@@ -224,30 +237,14 @@ impl DownloadManager {
             }
             DuplicateUrlAction::OverwriteExisting => {
                 let tid = self
-                    .overwrite_existing_duplicate(&pending.existing_task_id, pending.params)
+                    .overwrite_existing_duplicate(&pending.existing_task_id, pending.payload)
                     .await;
                 (Some(tid), true)
             }
             DuplicateUrlAction::DownloadAsNew => {
-                let task_kind = if is_media_manifest_url(&pending.params.url) {
-                    "media"
-                } else {
-                    "file"
-                };
-                let (_, dir) = self
-                    .resolve_category_and_dir(
-                        &pending.params.url,
-                        &pending.suggested_filename,
-                        task_kind,
-                    )
+                let new_tid = self
+                    .spawn_duplicate_as_new(pending.payload, &pending.suggested_filename)
                     .await;
-                let unique = self
-                    .suggest_unique_duplicate_filename(&dir, &pending.suggested_filename)
-                    .await;
-                pending.params.filename = unique;
-                pending.params.has_explicit_filename = true;
-                pending.params.conflict_policy = Some(ConflictPolicy::AutoRename);
-                let new_tid = self.spawn_file_download_params(pending.params).await;
                 (Some(new_tid), true)
             }
             DuplicateUrlAction::Cancel => (None, false),
@@ -283,11 +280,51 @@ impl DownloadManager {
         resolved_msg
     }
 
+    async fn spawn_duplicate_as_new(
+        &self,
+        payload: PendingDuplicatePayload,
+        base_name: &str,
+    ) -> String {
+        let (cat_ov, dir_ov) = payload.dir_overrides();
+        let (_, dir) = self
+            .resolve_category_and_dir_with_overrides(
+                payload.url(),
+                base_name,
+                payload.task_kind(),
+                cat_ov,
+                dir_ov,
+            )
+            .await;
+        let unique = self
+            .suggest_unique_duplicate_filename(&dir, base_name)
+            .await;
+        self.spawn_renamed_payload(payload, unique).await
+    }
+
+    async fn spawn_renamed_payload(
+        &self,
+        payload: PendingDuplicatePayload,
+        unique: String,
+    ) -> String {
+        match payload {
+            PendingDuplicatePayload::File(mut params) => {
+                params.filename = unique;
+                params.has_explicit_filename = true;
+                params.conflict_policy = Some(ConflictPolicy::AutoRename);
+                self.spawn_file_download_params(params).await
+            }
+            PendingDuplicatePayload::Media(mut params) => {
+                params.filename = unique;
+                self.spawn_media_download_params(params).await
+            }
+        }
+    }
+
     async fn apply_auto_duplicate_policy(
         &self,
         policy: DuplicateUrlPolicy,
         existing: ExistingTaskMatch,
-        mut params: FileDownloadParams,
+        payload: PendingDuplicatePayload,
         target_dir: &Path,
         base_name: &str,
     ) -> MessageBody {
@@ -304,7 +341,7 @@ impl DownloadManager {
             }
             DuplicateUrlPolicy::Overwrite => {
                 let tid = self
-                    .overwrite_existing_duplicate(&existing.task_id, params)
+                    .overwrite_existing_duplicate(&existing.task_id, payload)
                     .await;
                 MessageBody::DownloadDecision {
                     accepted: true,
@@ -318,10 +355,7 @@ impl DownloadManager {
                 let unique = self
                     .suggest_unique_duplicate_filename(target_dir, base_name)
                     .await;
-                params.filename = unique;
-                params.has_explicit_filename = true;
-                params.conflict_policy = Some(ConflictPolicy::AutoRename);
-                let tid = self.spawn_file_download_params(params).await;
+                let tid = self.spawn_renamed_payload(payload, unique).await;
                 MessageBody::DownloadDecision {
                     accepted: true,
                     task_id: Some(tid),
@@ -360,24 +394,40 @@ impl DownloadManager {
     async fn overwrite_existing_duplicate(
         &self,
         existing_task_id: &str,
-        mut fallback_params: FileDownloadParams,
+        fallback_payload: PendingDuplicatePayload,
     ) -> String {
-        if !fallback_params.headers.is_empty() || fallback_params.proxy_override.is_some() {
+        if !fallback_payload.headers().is_empty()
+            || fallback_payload.proxy_override().is_some()
+            || matches!(fallback_payload, PendingDuplicatePayload::Media(_))
+        {
             if let Some(entry) = self.tasks.write().await.get_mut(existing_task_id) {
-                for (k, v) in &fallback_params.headers {
+                for (k, v) in fallback_payload.headers() {
                     entry.headers.insert(k.clone(), v.clone());
                 }
                 entry.status.headers = adm_ipc::filter_non_sensitive_headers(&entry.headers);
-                if fallback_params.proxy_override.is_some() {
-                    entry.proxy_override = fallback_params.proxy_override.clone();
+                if let Some(proxy) = fallback_payload.proxy_override() {
+                    entry.proxy_override = Some(proxy.clone());
+                }
+                if let PendingDuplicatePayload::Media(ref m) = fallback_payload {
+                    entry.remux_backend = m.backend;
+                    if m.selection.is_some() {
+                        entry.media_selection = m.selection.clone();
+                    }
                 }
             }
         }
         if self.redownload_task(existing_task_id).await {
             existing_task_id.to_string()
         } else {
-            fallback_params.conflict_policy = Some(ConflictPolicy::Overwrite);
-            self.spawn_file_download_params(fallback_params).await
+            match fallback_payload {
+                PendingDuplicatePayload::File(mut params) => {
+                    params.conflict_policy = Some(ConflictPolicy::Overwrite);
+                    self.spawn_file_download_params(params).await
+                }
+                PendingDuplicatePayload::Media(params) => {
+                    self.spawn_media_download_params(params).await
+                }
+            }
         }
     }
 

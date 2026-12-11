@@ -78,11 +78,12 @@ class AdmBridge {
       { urls: ["<all_urls>"] },
       ["requestBody"]
     );
-    chrome.webRequest.onBeforeSendHeaders.addListener(
-      (details) => this.postCache.attachRequestHeaders(details),
-      { urls: ["<all_urls>"] },
-      ["requestHeaders"]
-    );
+    const onBeforeSendHeaders = (details) => this.postCache.attachRequestHeaders(details);
+    try {
+      chrome.webRequest.onBeforeSendHeaders.addListener(onBeforeSendHeaders, { urls: ["<all_urls>"] }, ["requestHeaders", "extraHeaders"]);
+    } catch {
+      chrome.webRequest.onBeforeSendHeaders.addListener(onBeforeSendHeaders, { urls: ["<all_urls>"] }, ["requestHeaders"]);
+    }
     chrome.webRequest.onHeadersReceived.addListener(
       (details) => this.onHeadersReceived(details),
       { urls: ["<all_urls>"] },

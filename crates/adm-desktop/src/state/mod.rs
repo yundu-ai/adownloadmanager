@@ -278,6 +278,7 @@ pub struct ApplyOutcome {
 #[derive(Debug, Clone)]
 pub struct DesktopState {
     pub connection: ConnectionState,
+    pub tasks_hydrated: bool,
     pub tasks: HashMap<String, TaskStatusDto>,
     pub task_order: Vec<String>,
     pub selected_ids: Vec<String>,
@@ -342,12 +343,20 @@ impl DesktopState {
         };
         let mut settings = AppSettings::default();
         settings.language = ui.language.code().to_string();
+        settings.ui_preferences.theme = ui.theme.as_str().to_string();
+        settings.ui_preferences.preset = ui.preset.as_str().to_string();
+        settings.ui_preferences.accent_color = ui.accent_color.clone();
+        settings.ui_preferences.density = ui.density.as_str().to_string();
+        settings.ui_preferences.font_family = ui.font_family.clone();
+        settings.ui_preferences.font_size = ui.font_size;
+        settings.ui_preferences.reduced_motion = ui.reduced_motion;
 
         Self {
             connection: ConnectionState {
                 portable_mode,
                 ..ConnectionState::default()
             },
+            tasks_hydrated: false,
             tasks: HashMap::new(),
             task_order: Vec::new(),
             selected_ids: Vec::new(),

@@ -135,6 +135,12 @@ fn parses_pattern_lists_sizes_and_schedule_activity() {
         vec!["jpg", "png", "webp", "*.svg"]
     );
     assert_eq!(format_pattern_list(&["a".into(), "b".into()]), "a, b");
+    // Trailing comma / space / newline must NOT trigger buffer overwrite while typing
+    assert!(!should_sync_pattern_buffer("jpg, ", &["jpg".into()]));
+    assert!(!should_sync_pattern_buffer("jpg, png, ", &["jpg".into(), "png".into()]));
+    assert!(!should_sync_pattern_buffer("*.example.org\n", &["*.example.org".into()]));
+    // External change (e.g. applying template) DOES trigger sync
+    assert!(should_sync_pattern_buffer("jpg, ", &["mp4".into(), "mkv".into()]));
     assert_eq!(parse_size_input_to_bytes("512", "KB"), Some(512 * 1024));
     assert_eq!(parse_size_input_to_bytes("2", "MB"), Some(2 * 1024 * 1024));
     assert_eq!(parse_size_input_to_bytes("", "KB"), None);

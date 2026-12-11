@@ -3,8 +3,7 @@
 mod tests;
 
 use adm_ipc::{
-    is_active_task_status, AppSettings, MessageBody, QueueCompletionAction, TaskStatusDto,
-    MAIN_QUEUE_ID,
+    AppSettings, MessageBody, QueueCompletionAction, TaskStatusDto, MAIN_QUEUE_ID,
 };
 use std::collections::HashMap;
 
@@ -13,10 +12,15 @@ use super::{
     DuplicateUrlPending, PowerCountdownState, QuotaStatusState,
 };
 use crate::i18n::Language;
+use crate::prefs::{DensityMode, ThemeMode, VisualPreset};
 
 fn is_progress_window_trigger_status(status: &str) -> bool {
     let lower = status.to_ascii_lowercase();
     lower.starts_with("downloading") || lower.starts_with("recording")
+}
+
+fn is_task_completed_transition(status: &str) -> bool {
+    status.to_ascii_lowercase().starts_with("completed")
 }
 
 impl DesktopState {
@@ -60,21 +64,25 @@ impl DesktopState {
             }
             MessageBody::TaskList { tasks } => {
                 let mut completed_queues = Vec::new();
-                for task in &tasks {
-                    if let Some(prev) = self.tasks.get(&task.task_id) {
-                        if is_completed_status(&task.status) && is_active_task_status(&prev.status)
+                if self.tasks_hydrated {
+                    for task in &tasks {
+                        let prev_status = self.tasks.get(&task.task_id).map(|p| p.status.as_str());
+                        if is_task_completed_transition(&task.status)
+                            && !prev_status.is_some_and(is_task_completed_transition)
                         {
                             outcome.completed_task_ids.push(task.task_id.clone());
                             if !completed_queues.contains(&task.queue_id) {
                                 completed_queues.push(task.queue_id.clone());
                             }
-                        } else if is_failed_status(&task.status) && !is_failed_status(&prev.status)
+                        } else if is_failed_status(&task.status)
+                            && !prev_status.is_some_and(is_failed_status)
                         {
                             outcome.failed_task_ids.push(task.task_id.clone());
                         }
                     }
                 }
                 self.replace_tasks(tasks);
+                self.tasks_hydrated = true;
                 for qid in completed_queues {
                     if self.is_queue_cleanly_completed(&qid) {
                         outcome.completed_queue_ids.push(qid);
@@ -105,15 +113,17 @@ impl DesktopState {
                 if entered_progress {
                     outcome.started_progress_task_ids.push(task_id.clone());
                 }
-                let became_completed = is_completed_status(&status)
-                    && prev_status.as_deref().is_some_and(is_active_task_status);
+                let became_completed = self.tasks_hydrated
+                    && is_task_completed_transition(&status)
+                    && !prev_status
+                        .as_deref()
+                        .is_some_and(is_task_completed_transition);
                 if became_completed {
                     outcome.completed_task_ids.push(task_id.clone());
                 }
-                let became_failed = is_failed_status(&status)
-                    && prev_status
-                        .as_deref()
-                        .is_some_and(|p| !is_failed_status(p));
+                let became_failed = self.tasks_hydrated
+                    && is_failed_status(&status)
+                    && !prev_status.as_deref().is_some_and(is_failed_status);
                 if became_failed {
                     outcome.failed_task_ids.push(task_id.clone());
                 }
@@ -440,6 +450,14 @@ impl DesktopState {
 
     fn apply_settings_update(&mut self, settings: AppSettings, resolved_proxy: String) {
         self.ui.language = Language::from_code(&settings.language);
+        self.ui.theme = ThemeMode::from_str_lossy(&settings.ui_preferences.theme);
+        self.ui.preset = VisualPreset::from_str_lossy(&settings.ui_preferences.preset);
+        self.ui.accent_color = settings.ui_preferences.accent_color.clone();
+        self.ui.density = DensityMode::from_str_lossy(&settings.ui_preferences.density);
+        self.ui.font_family = settings.ui_preferences.font_family.clone();
+        self.ui.font_size = settings.ui_preferences.font_size.clamp(11, 18);
+        self.ui.reduced_motion = settings.ui_preferences.reduced_motion;
+        self.sync_prefs_from_ui();
         self.settings = settings;
         self.resolved_proxy = resolved_proxy;
     }

@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 
 use crate::components::grabber::helpers::{
     format_pattern_list, is_dedup_disabled, parse_pattern_list, parse_size_input_to_bytes,
-    size_bytes_to_input_and_unit,
+    should_sync_pattern_buffer, size_bytes_to_input_and_unit,
 };
 use crate::components::scheduler::helpers::{is_weekday_enabled, toggle_weekday_bit};
 use crate::i18n::tr;
@@ -23,6 +23,10 @@ pub fn StepFilters(
     let mut min_unit = use_signal(move || init_min_unit.to_string());
     let mut max_input = use_signal(move || init_max_val);
     let mut max_unit = use_signal(move || init_max_unit.to_string());
+    let mut inc_ext_buf = use_signal(move || format_pattern_list(&initial.include_extensions));
+    let mut exc_ext_buf = use_signal(move || format_pattern_list(&initial.exclude_extensions));
+    let mut inc_mime_buf = use_signal(move || format_pattern_list(&initial.include_mime_prefixes));
+    let mut fname_pats_buf = use_signal(move || format_pattern_list(&initial.filename_patterns));
 
     let lang = state.read().ui.language;
     let s = tr(lang);
@@ -30,10 +34,18 @@ pub fn StepFilters(
     let sc = s.scheduler;
 
     let cfg = draft.read().clone();
-    let inc_ext = format_pattern_list(&cfg.include_extensions);
-    let exc_ext = format_pattern_list(&cfg.exclude_extensions);
-    let inc_mime = format_pattern_list(&cfg.include_mime_prefixes);
-    let fname_pats = format_pattern_list(&cfg.filename_patterns);
+    if should_sync_pattern_buffer(&inc_ext_buf.peek(), &cfg.include_extensions) {
+        inc_ext_buf.set(format_pattern_list(&cfg.include_extensions));
+    }
+    if should_sync_pattern_buffer(&exc_ext_buf.peek(), &cfg.exclude_extensions) {
+        exc_ext_buf.set(format_pattern_list(&cfg.exclude_extensions));
+    }
+    if should_sync_pattern_buffer(&inc_mime_buf.peek(), &cfg.include_mime_prefixes) {
+        inc_mime_buf.set(format_pattern_list(&cfg.include_mime_prefixes));
+    }
+    if should_sync_pattern_buffer(&fname_pats_buf.peek(), &cfg.filename_patterns) {
+        fname_pats_buf.set(format_pattern_list(&cfg.filename_patterns));
+    }
     let dedup_disabled = is_dedup_disabled(cfg.layout_mode);
     let sched_opt = cfg.schedule.clone();
     let sched_enabled = sched_opt.is_some();
@@ -56,9 +68,11 @@ pub fn StepFilters(
                             r#type: "text",
                             "data-testid": "input-include-ext",
                             placeholder: "jpg, png, pdf, mp4",
-                            value: "{inc_ext}",
+                            value: "{inc_ext_buf}",
                             oninput: move |evt| {
-                                draft.write().include_extensions = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                inc_ext_buf.set(raw.clone());
+                                draft.write().include_extensions = parse_pattern_list(&raw);
                             },
                         }
                     }
@@ -69,9 +83,11 @@ pub fn StepFilters(
                             r#type: "text",
                             "data-testid": "input-exclude-ext",
                             placeholder: "tmp, bak, map",
-                            value: "{exc_ext}",
+                            value: "{exc_ext_buf}",
                             oninput: move |evt| {
-                                draft.write().exclude_extensions = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                exc_ext_buf.set(raw.clone());
+                                draft.write().exclude_extensions = parse_pattern_list(&raw);
                             },
                         }
                     }
@@ -82,9 +98,11 @@ pub fn StepFilters(
                             r#type: "text",
                             "data-testid": "input-include-mime",
                             placeholder: "image/, application/pdf",
-                            value: "{inc_mime}",
+                            value: "{inc_mime_buf}",
                             oninput: move |evt| {
-                                draft.write().include_mime_prefixes = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                inc_mime_buf.set(raw.clone());
+                                draft.write().include_mime_prefixes = parse_pattern_list(&raw);
                             },
                         }
                     }
@@ -95,9 +113,11 @@ pub fn StepFilters(
                             r#type: "text",
                             "data-testid": "input-filename-patterns",
                             placeholder: "{g.filename_patterns_placeholder}",
-                            value: "{fname_pats}",
+                            value: "{fname_pats_buf}",
                             oninput: move |evt| {
-                                draft.write().filename_patterns = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                fname_pats_buf.set(raw.clone());
+                                draft.write().filename_patterns = parse_pattern_list(&raw);
                             },
                         }
                     }

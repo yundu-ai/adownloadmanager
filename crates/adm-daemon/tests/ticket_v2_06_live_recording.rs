@@ -51,11 +51,12 @@ where
                     .next()
                     .and_then(|l| l.split_whitespace().nth(1))
                     .unwrap_or("/");
-                let body = if path == manifest_path {
+                let path_no_query = path.split('?').next().unwrap_or(path);
+                let body = if path_no_query == manifest_path {
                     let round = polls.fetch_add(1, Ordering::SeqCst);
                     Some(manifest_fn(round).into_bytes())
                 } else {
-                    routes.get(path).cloned()
+                    routes.get(path_no_query).cloned()
                 };
                 if let Some(data) = body {
                     let hdr = format!(
@@ -384,7 +385,7 @@ async fn live_recording_safety_caps_auto_save_and_delete_task_discards_cleanly()
     let cap_tid = start_live_media(
         &mut ws,
         &mut seq,
-        format!("{base}/live.m3u8"),
+        format!("{base}/live.m3u8?case=bytes"),
         "capped_auto_save.mp4",
     )
     .await;
@@ -403,7 +404,7 @@ async fn live_recording_safety_caps_auto_save_and_delete_task_discards_cleanly()
     let dur_tid = start_live_media(
         &mut ws,
         &mut seq,
-        format!("{base}/live.m3u8"),
+        format!("{base}/live.m3u8?case=dur"),
         "capped_dur_save.mp4",
     )
     .await;
@@ -420,7 +421,7 @@ async fn live_recording_safety_caps_auto_save_and_delete_task_discards_cleanly()
     let del_tid = start_live_media(
         &mut ws,
         &mut seq,
-        format!("{base}/live.m3u8"),
+        format!("{base}/live.m3u8?case=del"),
         "discarded_live.mp4",
     )
     .await;

@@ -68,6 +68,8 @@ impl DownloadManager {
                         referer: input.referer,
                         cookies: input.cookies,
                         user_agent: input.user_agent,
+                        method: input.method,
+                        post_body_b64: input.post_body_b64,
                     })
                     .await
                 {

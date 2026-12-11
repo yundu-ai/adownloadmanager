@@ -317,7 +317,7 @@ fn ssr_renders_quick_update_banner_and_release_notes_modal_bilingually() {
         assert_eq!(prefs.last_update_check_unix, Some(1_765_000_000));
         assert_eq!(st.ui.active_dialog, Some(ActiveDialog::UpdateAvailable));
 
-        let html = render_settings(st);
+        let html = render_settings(st.clone());
         assert!(html.contains(r#"data-testid="update-available-banner""#));
         assert!(html.contains(r#"data-testid="btn-settings-open-update""#));
         assert!(html.contains(r#"data-testid="dialog-update-available""#));
@@ -329,5 +329,54 @@ fn ssr_renders_quick_update_banner_and_release_notes_modal_bilingually() {
         assert!(html.contains("ADM-1.5.0-macos-arm64.dmg"));
         assert!(html.contains("Cross-platform installers"));
         assert!(html.contains(preserve_keyword));
+
+        // When installer task is downloading, modal displays live progress bar and View in Tasks action
+        st.apply_message(MessageBody::TaskList {
+            tasks: vec![adm_ipc::TaskStatusDto {
+                task_id: "upd-task-1".into(),
+                url: "https://example.com/ADM-1.5.0-macos-arm64.dmg".into(),
+                filename: "ADM-1.5.0-macos-arm64.dmg".into(),
+                output_path: "/tmp/ADM-1.5.0-macos-arm64.dmg".into(),
+                category: "Programs".into(),
+                queue_id: "main".into(),
+                queue_order: 0,
+                task_kind: "file".into(),
+                downloaded_bytes: 9 * 1024 * 1024,
+                total_bytes: Some(18 * 1024 * 1024),
+                speed_bps: 2 * 1024 * 1024,
+                active_workers: 4,
+                total_splits: 4,
+                status: "downloading".into(),
+                speed_limit_bps: None,
+                completion_action: Default::default(),
+                created_at: 100,
+                last_attempt_at: None,
+                retry_count: 0,
+                ignore_quota: false,
+                force_sync_without_validator: false,
+                is_live_recording: false,
+                recorded_duration_secs: 0,
+                server_last_modified: None,
+                referer: None,
+                description: Some("ADM Quick Update Installer".into()),
+                expected_checksum: None,
+                actual_checksum: None,
+                checksum_status: None,
+                post_process_result: None,
+                awaiting_address_refresh: false,
+                headers: Default::default(),
+                segments: vec![],
+            }],
+        });
+        let dl_html = render_settings(st.clone());
+        assert!(dl_html.contains(r#"data-testid="update-download-progress""#));
+        assert!(dl_html.contains(r#"data-testid="btn-update-view-tasks""#));
+
+        // Once installer completes, modal offers one-click Open Installer & Reveal in Folder buttons
+        st.tasks.get_mut("upd-task-1").unwrap().status = "completed".into();
+        let done_html = render_settings(st);
+        assert!(done_html.contains(r#"data-testid="update-download-progress""#));
+        assert!(done_html.contains(r#"data-testid="btn-update-open-installer""#));
+        assert!(done_html.contains(r#"data-testid="btn-update-reveal-installer""#));
     }
 }

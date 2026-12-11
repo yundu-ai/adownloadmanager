@@ -437,36 +437,43 @@ pub async fn check_for_updates(
         .await
 }
 
-/// Safely open an `http://` or `https://` release page URL in the OS default browser.
-pub fn open_release_url(raw_url: &str) -> Result<(), String> {
-    let parsed = Url::parse(raw_url.trim())
-        .map_err(|e| format!("invalid release URL: {e}"))?;
+/// Validate that `raw_url` is a clean `http://` or `https://` URL without control characters.
+pub fn validate_release_url(raw_url: &str) -> Result<String, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.chars().any(char::is_control) {
+        return Err("release URL must not contain control characters".into());
+    }
+    let parsed = Url::parse(trimmed).map_err(|e| format!("invalid release URL: {e}"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("release URL must use http or https".into());
     }
     let url_str = parsed.as_str();
-    #[cfg(target_os = "windows")]
+    if !(url_str.starts_with("http://") || url_str.starts_with("https://"))
+        || url_str.chars().any(char::is_control)
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", url_str])
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("failed to open release URL: {e}"))
+        return Err("release URL must start with http:// or https:// without control characters".into());
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(url_str)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("failed to open release URL: {e}"))
+    Ok(url_str.to_string())
+}
+
+pub(crate) fn open_release_command_for_os(url_str: &str, target_os: &str) -> (&'static str, Vec<String>) {
+    match target_os {
+        "windows" => (
+            "rundll32.exe",
+            vec!["url.dll,FileProtocolHandler".into(), url_str.to_string()],
+        ),
+        "macos" => ("open", vec![url_str.to_string()]),
+        _ => ("xdg-open", vec![url_str.to_string()]),
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(url_str)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("failed to open release URL: {e}"))
-    }
+}
+
+/// Safely open an `http://` or `https://` release page URL in the OS default browser.
+pub fn open_release_url(raw_url: &str) -> Result<(), String> {
+    let url_str = validate_release_url(raw_url)?;
+    let (program, args) = open_release_command_for_os(&url_str, std::env::consts::OS);
+    std::process::Command::new(program)
+        .args(&args)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to open release URL: {e}"))
 }

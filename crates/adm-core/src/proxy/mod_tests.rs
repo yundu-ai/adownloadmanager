@@ -231,3 +231,46 @@ fn select_proxy_candidates_evaluates_inline_pac_data_override() {
         ]
     );
 }
+
+#[test]
+fn debug_formatting_redacts_proxy_credentials_per_adr_0005() {
+    let custom = ProxyConfig::Custom("http://alice:S3cr3tP@ss!@127.0.0.1:8080".into());
+    let custom_dbg = format!("{custom:?}");
+    assert!(!custom_dbg.contains("S3cr3tP"));
+    assert!(!custom_dbg.contains("alice"));
+    assert!(custom_dbg.contains("***@127.0.0.1:8080"));
+
+    let pp = ProtocolProxies {
+        http: Some("http://u1:HttpPass99@10.0.0.1:3128".into()),
+        https: Some("https://u2:HttpsPass88@10.0.0.2:3129".into()),
+        ftp: Some("http://u3:FtpPass77@10.0.0.3:2121".into()),
+        socks5: Some("socks5h://u4:SocksPass66@127.0.0.1:1080".into()),
+    };
+    let pp_cfg = ProxyConfig::PerProtocol(pp.clone());
+    let pp_dbg = format!("{pp_cfg:?}");
+    for secret in ["HttpPass99", "HttpsPass88", "FtpPass77", "SocksPass66", "u1", "u2", "u3", "u4"] {
+        assert!(!pp_dbg.contains(secret), "leaked secret {secret} in {pp_dbg}");
+    }
+    assert!(pp_dbg.contains("***@10.0.0.1:3128"));
+    assert!(pp_dbg.contains("***@127.0.0.1:1080"));
+
+    let pac = ProxyConfig::Pac {
+        source: "https://pacuser:PacSecret55@pac.corp.local/proxy.pac".into(),
+        script: Some("function FindProxyForURL() { return 'DIRECT'; }".into()),
+    };
+    let pac_dbg = format!("{pac:?}");
+    assert!(!pac_dbg.contains("PacSecret55"));
+    assert!(!pac_dbg.contains("pacuser"));
+    assert!(pac_dbg.contains("***@pac.corp.local/proxy.pac"));
+
+    let resolved = ResolvedProxy {
+        url: Some("http://bob:ResolvedPass44@proxy.local:8888".into()),
+        source: "custom",
+        pac_script: None,
+        per_protocol: Some(pp),
+    };
+    let res_dbg = format!("{resolved:?}");
+    assert!(!res_dbg.contains("ResolvedPass44"));
+    assert!(!res_dbg.contains("HttpPass99"));
+    assert!(res_dbg.contains("***@proxy.local:8888"));
+}

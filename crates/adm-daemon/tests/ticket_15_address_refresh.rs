@@ -261,6 +261,8 @@ async fn file_download_expires_403_and_address_refresh_resumes_remaining_bytes_o
             referer: Some("https://drive.example.com/files/15".into()),
             cookies: Some("session=fresh_token_2026".into()),
             user_agent: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;
@@ -425,6 +427,8 @@ async fn media_hls_expires_403_and_address_refresh_reuses_persisted_fragments() 
             referer: None,
             cookies: None,
             user_agent: None,
+            method: None,
+            post_body_b64: None,
         },
     )
     .await;

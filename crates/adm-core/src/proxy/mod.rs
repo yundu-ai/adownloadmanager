@@ -9,6 +9,7 @@ use crate::pac::{
     parse_pac_directives, sh_exp_match, PacDirective,
 };
 
+mod debug;
 mod system;
 pub(crate) mod session;
 pub mod socks5;
@@ -18,11 +19,12 @@ pub mod tunnel;
 #[path = "mod_tests.rs"]
 mod tests;
 
+pub use debug::redact_proxy_url;
 pub use socks5::open_socks5_tunnel;
 pub use tunnel::{open_http_connect_tunnel, split_proxy_url_auth, ConnectAuthBridge, ProxyTarget};
 
 /// Independent proxy URLs per network protocol (HTTP, HTTPS, FTP, and optional SOCKS5 fallback).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProtocolProxies {
     pub http: Option<String>,
@@ -91,7 +93,7 @@ impl ProtocolProxies {
 }
 
 /// Proxy configuration mode for `DownloadEngine` and `MediaDownloader`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ProxyConfig {
     /// Automatically detect system proxy / PAC / env vars (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`).
     #[default]
@@ -110,7 +112,7 @@ pub enum ProxyConfig {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ResolvedProxy {
     pub url: Option<String>,
     pub source: &'static str,
@@ -373,17 +375,6 @@ pub fn apply_proxy(
     config: &ProxyConfig,
 ) -> (reqwest::ClientBuilder, ResolvedProxy) {
     apply_proxy_with_bypass(builder, config, &[])
-}
-
-/// Redact any embedded password from a proxy URL before logging or broadcasting (ADR-0005).
-pub fn redact_proxy_url(raw: &str) -> String {
-    if let Ok(mut parsed) = Url::parse(raw) {
-        if parsed.password().is_some() {
-            let _ = parsed.set_password(Some("***"));
-            return parsed.to_string();
-        }
-    }
-    raw.to_string()
 }
 
 /// Collect effective bypass entries (combining explicit `bypass_list` with `NO_PROXY` in System mode).

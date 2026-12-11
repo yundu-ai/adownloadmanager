@@ -53,25 +53,25 @@ pub fn build_taskbar_progress_state(
             Some(ratio) => ProgressBarState {
                 state: Some(ProgressState::Normal),
                 progress: Some((ratio.clamp(0.0, 1.0) * 100.0).round() as u64),
-                desktop_filename: Some("adm-desktop.desktop".to_string()),
+                desktop_filename: Some("adm.desktop".to_string()),
             },
             None => ProgressBarState {
                 state: Some(ProgressState::Indeterminate),
                 progress: None,
-                desktop_filename: Some("adm-desktop.desktop".to_string()),
+                desktop_filename: Some("adm.desktop".to_string()),
             },
         }
     } else if has_quota_paused {
         ProgressBarState {
             state: Some(ProgressState::Paused),
             progress: Some(100),
-            desktop_filename: Some("adm-desktop.desktop".to_string()),
+            desktop_filename: Some("adm.desktop".to_string()),
         }
     } else {
         ProgressBarState {
             state: Some(ProgressState::None),
             progress: None,
-            desktop_filename: Some("adm-desktop.desktop".to_string()),
+            desktop_filename: Some("adm.desktop".to_string()),
         }
     }
 }
@@ -214,8 +214,10 @@ mod tests {
 
         let active = build_taskbar_progress_state(2, Some(0.75), false);
         assert_eq!(active.progress, Some(75));
+        assert_eq!(active.desktop_filename.as_deref(), Some("adm.desktop"));
         let idle = build_taskbar_progress_state(0, None, false);
         assert_eq!(idle.progress, None);
+        assert_eq!(idle.desktop_filename.as_deref(), Some("adm.desktop"));
     }
 
     #[test]

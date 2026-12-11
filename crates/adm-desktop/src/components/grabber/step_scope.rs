@@ -1,7 +1,9 @@
 use adm_ipc::{GrabberDomainScope, GrabberProjectConfigDto};
 use dioxus::prelude::*;
 
-use crate::components::grabber::helpers::{format_pattern_list, parse_pattern_list};
+use crate::components::grabber::helpers::{
+    format_pattern_list, parse_pattern_list, should_sync_pattern_buffer,
+};
 use crate::i18n::tr;
 use crate::icons::{IconGlobe, IconSliders};
 use crate::state::DesktopState;
@@ -11,14 +13,28 @@ pub fn StepScope(
     state: Signal<DesktopState>,
     mut draft: Signal<GrabberProjectConfigDto>,
 ) -> Element {
+    let initial = draft.peek().clone();
+    let mut dom_inc_buf = use_signal(move || format_pattern_list(&initial.include_domain_patterns));
+    let mut dom_exc_buf = use_signal(move || format_pattern_list(&initial.exclude_domain_patterns));
+    let mut path_inc_buf = use_signal(move || format_pattern_list(&initial.include_path_patterns));
+    let mut path_exc_buf = use_signal(move || format_pattern_list(&initial.exclude_path_patterns));
+
     let lang = state.read().ui.language;
     let g = tr(lang).grabber;
     let cfg = draft.read().clone();
 
-    let dom_inc = format_pattern_list(&cfg.include_domain_patterns);
-    let dom_exc = format_pattern_list(&cfg.exclude_domain_patterns);
-    let path_inc = format_pattern_list(&cfg.include_path_patterns);
-    let path_exc = format_pattern_list(&cfg.exclude_path_patterns);
+    if should_sync_pattern_buffer(&dom_inc_buf.peek(), &cfg.include_domain_patterns) {
+        dom_inc_buf.set(format_pattern_list(&cfg.include_domain_patterns));
+    }
+    if should_sync_pattern_buffer(&dom_exc_buf.peek(), &cfg.exclude_domain_patterns) {
+        dom_exc_buf.set(format_pattern_list(&cfg.exclude_domain_patterns));
+    }
+    if should_sync_pattern_buffer(&path_inc_buf.peek(), &cfg.include_path_patterns) {
+        path_inc_buf.set(format_pattern_list(&cfg.include_path_patterns));
+    }
+    if should_sync_pattern_buffer(&path_exc_buf.peek(), &cfg.exclude_path_patterns) {
+        path_exc_buf.set(format_pattern_list(&cfg.exclude_path_patterns));
+    }
 
     rsx! {
         div { class: "adm-sched-form", "data-testid": "grabber-step-3",
@@ -109,9 +125,11 @@ pub fn StepScope(
                             r#type: "text",
                             "data-testid": "input-domain-include",
                             placeholder: "*.example.org, cdn.example.org",
-                            value: "{dom_inc}",
+                            value: "{dom_inc_buf}",
                             oninput: move |evt| {
-                                draft.write().include_domain_patterns = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                dom_inc_buf.set(raw.clone());
+                                draft.write().include_domain_patterns = parse_pattern_list(&raw);
                             },
                         }
                     }
@@ -122,9 +140,11 @@ pub fn StepScope(
                             r#type: "text",
                             "data-testid": "input-domain-exclude",
                             placeholder: "ads.*, tracker.*",
-                            value: "{dom_exc}",
+                            value: "{dom_exc_buf}",
                             oninput: move |evt| {
-                                draft.write().exclude_domain_patterns = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                dom_exc_buf.set(raw.clone());
+                                draft.write().exclude_domain_patterns = parse_pattern_list(&raw);
                             },
                         }
                     }
@@ -135,9 +155,11 @@ pub fn StepScope(
                             r#type: "text",
                             "data-testid": "input-path-include",
                             placeholder: "/docs/*, /assets/*",
-                            value: "{path_inc}",
+                            value: "{path_inc_buf}",
                             oninput: move |evt| {
-                                draft.write().include_path_patterns = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                path_inc_buf.set(raw.clone());
+                                draft.write().include_path_patterns = parse_pattern_list(&raw);
                             },
                         }
                     }
@@ -148,9 +170,11 @@ pub fn StepScope(
                             r#type: "text",
                             "data-testid": "input-path-exclude",
                             placeholder: "/admin/*, */logout*",
-                            value: "{path_exc}",
+                            value: "{path_exc_buf}",
                             oninput: move |evt| {
-                                draft.write().exclude_path_patterns = parse_pattern_list(&evt.value());
+                                let raw = evt.value();
+                                path_exc_buf.set(raw.clone());
+                                draft.write().exclude_path_patterns = parse_pattern_list(&raw);
                             },
                         }
                     }

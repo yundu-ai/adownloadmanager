@@ -220,6 +220,12 @@ pub fn format_pattern_list(items: &[String]) -> String {
     items.join(", ")
 }
 
+/// Returns `true` only when the parsed items of `raw_buf` diverge from `items`,
+/// preventing re-renders from swallowing trailing commas/spaces while the user types.
+pub fn should_sync_pattern_buffer(raw_buf: &str, items: &[String]) -> bool {
+    parse_pattern_list(raw_buf) != items
+}
+
 pub fn matches_kind_filter(res: &GrabberResourceDto, filter: GrabberKindFilter) -> bool {
     match filter {
         GrabberKindFilter::All => true,

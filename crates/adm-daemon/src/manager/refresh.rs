@@ -26,6 +26,8 @@ pub struct RefreshCompletionInput {
     pub referer: Option<String>,
     pub cookies: Option<String>,
     pub user_agent: Option<String>,
+    pub method: Option<String>,
+    pub post_body_b64: Option<String>,
 }
 
 impl DownloadManager {
@@ -162,6 +164,26 @@ impl DownloadManager {
         if trimmed_url.is_empty() {
             return Err("refreshed URL cannot be empty".into());
         }
+        let normalized_method = input
+            .method
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_uppercase());
+        let validated_post_body = match input
+            .post_body_b64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(b64) => {
+                if adm_core::auth::crypto::base64_decode(b64).is_none() {
+                    return Err("invalid base64 in post_body_b64".into());
+                }
+                Some(b64.to_string())
+            }
+            None => None,
+        };
 
         let temp_dir = self.temp_download_dir().await;
         let (dto, stored, output_path) = {
@@ -172,6 +194,18 @@ impl DownloadManager {
 
             entry.status.url = trimmed_url.clone();
             entry.status.awaiting_address_refresh = false;
+            if let Some(m) = normalized_method {
+                if m == "GET" && validated_post_body.is_none() {
+                    entry.post_body_b64 = None;
+                }
+                entry.method = m;
+            }
+            if let Some(b64) = validated_post_body {
+                entry.post_body_b64 = Some(b64);
+                if entry.method.eq_ignore_ascii_case("GET") {
+                    entry.method = "POST".into();
+                }
+            }
             for (k, v) in input.headers {
                 entry.headers.insert(k, v);
             }

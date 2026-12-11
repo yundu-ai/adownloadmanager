@@ -279,6 +279,8 @@ pub enum MessageBody {
         #[serde(default)] referer: Option<String>,
         #[serde(default)] cookies: Option<String>,
         #[serde(default)] user_agent: Option<String>,
+        #[serde(default)] method: Option<String>,
+        #[serde(default)] post_body_b64: Option<String>,
     },
     AddressRefreshStarted {
         task_id: String,

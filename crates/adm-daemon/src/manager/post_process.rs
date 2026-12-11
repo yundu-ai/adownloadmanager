@@ -259,10 +259,15 @@ impl DownloadManager {
         if settings.notifications_enabled {
             let title = "ADM — Download Complete";
             let body = format!("{filename} ({category})");
+            // When adm-desktop is connected, it owns per-event `sound_events` playback, so keep
+            // the OS notification silent to prevent double-chime and honor disabling task_complete.
+            let play_os_sound = self.gui_client_count() == 0
+                && settings.notification_sound
+                && settings.sound_events.task_complete.enabled;
             if let Err(e) = self.platform.notify_completion(
                 title,
                 &body,
-                settings.notification_sound,
+                play_os_sound,
                 Some(&output_path),
             ) {
                 warn!(task_id = %task_id, error = %e, "completion notification failed");

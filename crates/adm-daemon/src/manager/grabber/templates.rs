@@ -10,11 +10,30 @@ use uuid::Uuid;
 use crate::manager::clock::{compute_next_wake_unix_secs, schedule_matches_edge, ClockTime};
 use crate::manager::DownloadManager;
 
+fn sanitize_grabber_template(mut template: GrabberTemplateDto) -> GrabberTemplateDto {
+    let raw = template.config_json.trim();
+    if raw.is_empty() {
+        return template;
+    }
+    if let Ok(mut parsed) = serde_json::from_str::<GrabberProjectConfigDto>(raw) {
+        if parsed.cookie_header.is_some() {
+            parsed.cookie_header = None;
+            if let Ok(cleaned) = serde_json::to_string(&parsed) {
+                template.config_json = cleaned;
+            }
+        }
+    }
+    template
+}
+
 impl DownloadManager {
     pub fn list_grabber_templates(&self) -> Vec<GrabberTemplateDto> {
         self.store
             .list_grabber_templates()
             .unwrap_or_else(|_| adm_store::default_grabber_templates())
+            .into_iter()
+            .map(sanitize_grabber_template)
+            .collect()
     }
 
     pub fn save_grabber_template(
@@ -43,11 +62,12 @@ impl DownloadManager {
             ));
         }
 
-        // Validate config_json deserializes into GrabberProjectConfigDto.
+        // Validate config_json deserializes into GrabberProjectConfigDto and strip cookie_header (ADR-0005).
         let cfg_raw = template.config_json.trim();
         let cfg_json = if cfg_raw.is_empty() { "{}" } else { cfg_raw };
-        let parsed: GrabberProjectConfigDto = serde_json::from_str(cfg_json)
+        let mut parsed: GrabberProjectConfigDto = serde_json::from_str(cfg_json)
             .map_err(|e| format!("invalid grabber template config_json: {e}"))?;
+        parsed.cookie_header = None;
         template.config_json = serde_json::to_string(&parsed).map_err(|e| e.to_string())?;
         template.is_builtin = false;
         template.updated_at = adm_store::unix_now();
@@ -92,10 +112,15 @@ impl DownloadManager {
     }
 
     fn broadcast_grabber_templates(&self, templates: &[GrabberTemplateDto]) {
+        let sanitized: Vec<GrabberTemplateDto> = templates
+            .iter()
+            .cloned()
+            .map(sanitize_grabber_template)
+            .collect();
         let _ = self.events_tx.send(Envelope::request(
             self.next_seq(),
             MessageBody::GrabberTemplatesList {
-                templates: templates.to_vec(),
+                templates: sanitized,
             },
         ));
     }
@@ -427,9 +452,9 @@ impl DownloadManager {
                     },
                 }
             }
-            other => MessageBody::Error {
+            _ => MessageBody::Error {
                 code: "unexpected_message".into(),
-                message: format!("unexpected grabber message: {other:?}"),
+                message: "unexpected grabber message type".into(),
             },
         }
     }

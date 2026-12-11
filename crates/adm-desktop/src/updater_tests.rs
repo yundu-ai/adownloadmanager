@@ -227,3 +227,28 @@ async fn quick_updater_detects_newer_release_parses_notes_and_handles_errors() {
         .unwrap_err();
     assert!(!net_err.is_empty());
 }
+
+#[test]
+fn open_release_url_validates_scheme_control_chars_and_avoids_cmd_on_windows() {
+    assert!(validate_release_url("https://github.com/adownloadmanager/adownloadmanager/releases/tag/v1.0.0").is_ok());
+    assert!(validate_release_url("http://127.0.0.1:8080/release").is_ok());
+
+    // Reject non-http(s) schemes and control characters (\r, \n, \0)
+    assert!(validate_release_url("javascript:alert(1)").is_err());
+    assert!(validate_release_url("file:///etc/passwd").is_err());
+    assert!(validate_release_url("https://example.com/a\r\n&calc.exe").is_err());
+    assert!(validate_release_url("https://example.com/a\0b").is_err());
+    assert!(validate_release_url("https://example.com/a\nb").is_err());
+
+    // Windows MUST launch via rundll32.exe url.dll,FileProtocolHandler, never cmd.exe
+    let (prog, args) = open_release_command_for_os("https://example.com/rel?a=1&b=2", "windows");
+    assert_eq!(prog, "rundll32.exe");
+    assert_eq!(
+        args,
+        vec![
+            "url.dll,FileProtocolHandler".to_string(),
+            "https://example.com/rel?a=1&b=2".to_string()
+        ]
+    );
+    assert_ne!(prog, "cmd");
+}

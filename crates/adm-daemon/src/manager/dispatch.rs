@@ -280,6 +280,8 @@ impl DownloadManager {
                 referer,
                 cookies,
                 user_agent,
+                method,
+                post_body_b64,
             } => match self
                 .complete_address_refresh(RefreshCompletionInput {
                     task_id,
@@ -288,6 +290,8 @@ impl DownloadManager {
                     referer,
                     cookies,
                     user_agent,
+                    method,
+                    post_body_b64,
                 })
                 .await
             {

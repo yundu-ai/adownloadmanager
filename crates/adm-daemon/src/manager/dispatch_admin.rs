@@ -46,36 +46,40 @@ impl DownloadManager {
     ) -> MessageBody {
         let raw_name = filename.unwrap_or_default();
         let backend = to_remux_backend(remux_backend);
-        let task_id = self
-            .spawn_media_download_params(super::spawn_media::MediaDownloadParams {
-                manifest_url,
-                filename: raw_name,
-                headers,
-                backend,
-                speed_limit_bps: None,
-                category_override: None,
-                save_dir_override: save_dir
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .map(std::path::PathBuf::from),
-                queue_id: queue_id
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty()),
-                start_paused: !start_now.unwrap_or(true),
-                expected_checksum: None,
-                selection,
-                proxy_override: proxy_override
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty()),
-                completion_action,
-            })
-            .await;
-        MessageBody::DownloadDecision {
-            accepted: true,
-            task_id: Some(task_id),
-            reason: None,
-            offer_id: None,
-            pending_confirmation: false,
+        let params = super::spawn_media::MediaDownloadParams {
+            manifest_url,
+            filename: raw_name,
+            headers,
+            backend,
+            speed_limit_bps: None,
+            category_override: None,
+            save_dir_override: save_dir
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(std::path::PathBuf::from),
+            queue_id: queue_id
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            start_paused: !start_now.unwrap_or(true),
+            expected_checksum: None,
+            selection,
+            proxy_override: proxy_override
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            completion_action,
+        };
+        match self.check_duplicate_media_and_handle(params).await {
+            Ok(decision) => decision,
+            Err(params) => {
+                let task_id = self.spawn_media_download_params(params).await;
+                MessageBody::DownloadDecision {
+                    accepted: true,
+                    task_id: Some(task_id),
+                    reason: None,
+                    offer_id: None,
+                    pending_confirmation: false,
+                }
+            }
         }
     }
 
@@ -441,9 +445,9 @@ impl DownloadManager {
             | MessageBody::DeleteGrabberTemplate { .. }
             | MessageBody::SyncGrabberCookie { .. }
             | MessageBody::FinalizeGrabberMirror { .. }) => self.handle_grabber_message(msg).await,
-            other => MessageBody::Error {
+            _ => MessageBody::Error {
                 code: "unexpected_message".into(),
-                message: format!("daemon cannot handle client message: {other:?}"),
+                message: "daemon cannot handle this client message type".into(),
             },
         }
     }

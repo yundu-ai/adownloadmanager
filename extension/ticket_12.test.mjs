@@ -360,12 +360,16 @@ describe("ADM Extension Ticket 12: Selection Bubble, Bulk Probes, Refresh Sessio
     const ffMf = JSON.parse(fs.readFileSync(path.join(extDir, "manifest.firefox.json"), "utf8"));
     const buildSrc = fs.readFileSync(path.join(extDir, "build.mjs"), "utf8");
     const bgSrc = fs.readFileSync(path.join(extDir, "background.js"), "utf8");
+    const popupSrc = fs.readFileSync(path.join(extDir, "popup.js"), "utf8");
 
     assert.ok(chromeMf.content_scripts[0].js.includes("selection_bubble.js"));
     assert.ok(ffMf.content_scripts[0].js.includes("selection_bubble.js"));
     assert.deepEqual(chromeMf.content_scripts[0].js, ffMf.content_scripts[0].js);
     assert.ok(ffMf.background.scripts.includes("refresh_session.js"));
     assert.ok(bgSrc.includes('"refresh_session.js"'));
+    assert.ok(bgSrc.includes('["requestHeaders", "extraHeaders"]'));
+    assert.ok(bgSrc.includes('["requestHeaders"]'));
+    assert.equal(popupSrc.includes("innerHTML"), false, "popup.js must use safe DOM nodes instead of innerHTML");
     assert.ok(buildSrc.includes('"selection_bubble.js"'));
     assert.ok(buildSrc.includes('"refresh_session.js"'));
   });

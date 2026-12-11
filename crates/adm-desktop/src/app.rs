@@ -19,7 +19,7 @@ use crate::components::dialogs::DialogHost;
 use crate::components::scheduler::PowerCountdownModal;
 use crate::components::shell::ShellFrame;
 use crate::ipc_client::{AdmWsClient, WsClientConfig, WsEvent};
-use crate::prefs::ThemeMode;
+use crate::prefs::{save_prefs, ThemeMode};
 use crate::sound_player::dispatch_outcome_sounds;
 use crate::state::{ActiveDialog, ActiveView, DesktopState};
 use crate::tray::{DesktopTray, TrayAction};
@@ -256,11 +256,16 @@ pub fn App() -> Element {
                         }
                         WsEvent::Message(msg) => {
                             let is_settings_snap = matches!(msg, MessageBody::SettingsSnapshot { .. });
+                            let is_settings_msg = is_settings_snap
+                                || matches!(msg, MessageBody::SettingsUpdated { .. });
                             let (outcome, snap) = {
                                 let mut guard = st_sig.write();
                                 let out = guard.apply_message(msg);
                                 (out, guard.clone())
                             };
+                            if is_settings_msg {
+                                save_prefs(&snap.prefs);
+                            }
                             bridge_corr.publish(snap.clone());
                             if is_settings_snap && !auto_update_checked {
                                 auto_update_checked = true;

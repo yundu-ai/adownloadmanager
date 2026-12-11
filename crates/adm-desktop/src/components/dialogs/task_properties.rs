@@ -73,10 +73,35 @@ pub fn TaskPropertiesDialog(
 
     let s = tr(lang);
     let d = s.dialogs;
+    let insp = s.inspector;
     let is_unfinished = !is_completed_status(&task.status);
     let is_refreshing = task.awaiting_address_refresh;
     let orig_filename = task.filename.clone();
     let orig_dir = initial_dir;
+    let actual_checksum = task
+        .actual_checksum
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    let checksum_badge = task
+        .checksum_status
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|st| match st {
+            "verified" | "match" => ("adm-status-badge is-completed", insp.checksum_verified),
+            "mismatch" => ("adm-status-badge is-failed", insp.checksum_mismatch),
+            _ => ("adm-status-badge is-queued", insp.checksum_computed),
+        });
+    let post_process_res = task
+        .post_process_result
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    let has_verification_results =
+        actual_checksum.is_some() || checksum_badge.is_some() || post_process_res.is_some();
 
     let tid_refresh = task.task_id.clone();
     let tid_save = task.task_id.clone();
@@ -201,6 +226,44 @@ pub fn TaskPropertiesDialog(
                                 r#type: "text",
                                 value: "{checksum_input}",
                                 oninput: move |evt| checksum_input.set(evt.value()),
+                            }
+                        }
+                    }
+
+                    // Read-only Checksum & Post-Process Verification Results (US36)
+                    if has_verification_results {
+                        div {
+                            class: "adm-headers-editor",
+                            "data-testid": "prop-checksum-postprocess",
+                            div { class: "adm-insp-section-head",
+                                span { class: "adm-label", "{insp.checksum_title}" }
+                                if let Some((cls, txt)) = checksum_badge {
+                                    span {
+                                        class: "{cls}",
+                                        "data-testid": "prop-checksum-status",
+                                        "{txt}"
+                                    }
+                                }
+                            }
+                            if let Some(ref actual) = actual_checksum {
+                                div { class: "adm-insp-kv",
+                                    span { class: "adm-insp-k", "{insp.checksum_actual}" }
+                                    code {
+                                        class: "adm-insp-code num",
+                                        "data-testid": "prop-actual-checksum",
+                                        "{actual}"
+                                    }
+                                }
+                            }
+                            if let Some(ref pp) = post_process_res {
+                                div { class: "adm-insp-kv",
+                                    span { class: "adm-insp-k", "{insp.post_process_label}" }
+                                    span {
+                                        class: "adm-insp-v",
+                                        "data-testid": "prop-post-process-result",
+                                        "{pp}"
+                                    }
+                                }
                             }
                         }
                     }

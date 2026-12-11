@@ -187,6 +187,28 @@
   --primary-foreground: oklch(0 0 0);
 }
 
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"][data-preset="high_contrast"] {
+    --background: oklch(0 0 0);
+    --foreground: oklch(1 0 0);
+    --card: oklch(0.06 0 0);
+    --card-foreground: oklch(1 0 0);
+    --popover: oklch(0.08 0 0);
+    --popover-foreground: oklch(1 0 0);
+    --muted: oklch(0.18 0 0);
+    --muted-foreground: oklch(0.88 0 0);
+    --accent: oklch(0.18 0 0);
+    --accent-foreground: oklch(1 0 0);
+    --border: oklch(0.9 0 0);
+    --input: oklch(1 0 0);
+    --sidebar: oklch(0.04 0 0);
+    --sidebar-foreground: oklch(1 0 0);
+    --sidebar-border: oklch(0.9 0 0);
+    --primary: oklch(0.765 0.177 163.223);
+    --primary-foreground: oklch(0 0 0);
+  }
+}
+
 /* Density overrides */
 [data-density="compact"] {
   --row-height: 34px;

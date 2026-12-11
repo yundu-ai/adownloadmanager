@@ -241,9 +241,12 @@ function buildPickerPanel(entry, ui) {
 
 function renderMediaList(mediaItems, tab) {
   const mediaEl = document.getElementById("media");
-  mediaEl.innerHTML = "";
+  mediaEl.textContent = "";
   if (!mediaItems.length) {
-    mediaEl.innerHTML = `<div class="empty">${msg("empty_media", "No media detected.")}</div>`;
+    const emptyEl = document.createElement("div");
+    emptyEl.className = "empty";
+    emptyEl.textContent = msg("empty_media", "No media detected.");
+    mediaEl.appendChild(emptyEl);
     return;
   }
 
@@ -258,10 +261,30 @@ function renderMediaList(mediaItems, tab) {
     div.className = "item";
     const titleText = m.pageTitle || tab?.title || "";
     const metaSuffix = [m.label, sizeLabel].filter(Boolean).join(" · ");
-    div.innerHTML = `<div class="media-head">${isLive ? `<span class="live-badge">LIVE</span>` : ""}<strong>[${String(m.mediaKind || "MEDIA").toUpperCase()}]</strong> <span class="title"></span></div><div class="url"></div>`;
-    div.querySelector(".title").textContent = metaSuffix ? `${titleText} (${metaSuffix})` : titleText;
-    div.querySelector(".url").textContent = m.mediaUrl;
-    const headEl = div.querySelector(".media-head");
+
+    const headEl = document.createElement("div");
+    headEl.className = "media-head";
+    if (isLive) {
+      const liveBadge = document.createElement("span");
+      liveBadge.className = "live-badge";
+      liveBadge.textContent = "LIVE";
+      headEl.appendChild(liveBadge);
+    }
+    const kindEl = document.createElement("strong");
+    kindEl.textContent = `[${String(m.mediaKind || "MEDIA").toUpperCase()}]`;
+    headEl.appendChild(kindEl);
+    headEl.appendChild(document.createTextNode(" "));
+    const titleEl = document.createElement("span");
+    titleEl.className = "title";
+    titleEl.textContent = metaSuffix ? `${titleText} (${metaSuffix})` : titleText;
+    headEl.appendChild(titleEl);
+    div.appendChild(headEl);
+
+    const urlEl = document.createElement("div");
+    urlEl.className = "url";
+    urlEl.textContent = m.mediaUrl;
+    div.appendChild(urlEl);
+
     if (isManifest) {
       headEl.style.cursor = "pointer";
       headEl.onclick = () => {
@@ -332,9 +355,12 @@ function renderMediaList(mediaItems, tab) {
 
 function renderTasks(tasks) {
   const tasksEl = document.getElementById("tasks");
-  tasksEl.innerHTML = "";
+  tasksEl.textContent = "";
   if (!tasks.length) {
-    tasksEl.innerHTML = `<div class="empty">${msg("empty_tasks", "No downloads yet.")}</div>`;
+    const emptyEl = document.createElement("div");
+    emptyEl.className = "empty";
+    emptyEl.textContent = msg("empty_tasks", "No downloads yet.");
+    tasksEl.appendChild(emptyEl);
     return;
   }
   for (const t of tasks) {
