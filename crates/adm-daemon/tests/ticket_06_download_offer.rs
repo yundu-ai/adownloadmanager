@@ -161,7 +161,7 @@ async fn offer_download_probes_metadata_and_start_now_applies_user_overrides() {
 
     assert!(
         platform.actions().contains(&PlatformAction::LaunchGui),
-        "daemon should wake GUI via OsPlatform::launch_gui when no adm-gui client is connected"
+        "daemon should wake GUI via OsPlatform::launch_gui when no adm-desktop client is connected"
     );
 
     let pending_offer = wait_for_event(&mut gui_ws, |b| match b {

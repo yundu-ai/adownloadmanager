@@ -36,8 +36,8 @@ pub fn spawn_sibling_daemon(port: Option<u16>) -> bool {
     cmd.spawn().is_ok()
 }
 
-/// Spawn a sibling `adm-desktop` (falling back to legacy `adm-gui`) binary in detached mode
-/// (used when a Download Offer arrives while no GUI is connected).
+/// Spawn a sibling `adm-desktop` binary in detached mode
+/// (used when a Download Offer arrives while no desktop GUI is connected).
 /// Returns `true` if a sibling binary existed and was spawned.
 pub fn spawn_sibling_gui() -> bool {
     let Ok(exe) = std::env::current_exe() else {
@@ -46,13 +46,10 @@ pub fn spawn_sibling_gui() -> bool {
     let Some(dir) = exe.parent() else {
         return false;
     };
-    let Some(gui) = [exe_name("adm-desktop"), exe_name("adm-gui")]
-        .into_iter()
-        .map(|bin| dir.join(bin))
-        .find(|path| path.exists())
-    else {
+    let gui = dir.join(exe_name("adm-desktop"));
+    if !gui.exists() {
         return false;
-    };
+    }
     let mut cmd = Command::new(gui);
     propagate_portable_env(&mut cmd);
     #[cfg(windows)]

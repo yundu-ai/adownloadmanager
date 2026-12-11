@@ -1,54 +1,138 @@
-# ADM — Clean-Room Multi-Segment Download Manager (Rust Workspace)
+# ADM — Clean-Room Multi-Segment Download Manager
 
-An educational, production-structured download manager inspired by IDM's core engineering architecture, built as a 7-crate Rust workspace + Chrome/Edge Manifest V3 browser extension.
+A cross-platform, IDM-inspired download manager built as an **8-crate pure-Rust workspace** (Dioxus 0.7 Desktop GUI + single-instance daemon/CLI + Native Messaging Host) paired with a **5-browser Manifest V3 extension** (Chrome, Edge, Brave, Opera, and Firefox).
 
-## Workspace Layout
+## Architecture Overview
 
-- **`crates/adm-core`** — Dynamic Segmentation Work-Stealing Engine
-  - `GET Range: bytes=0-0` + `Accept-Encoding: identity` probe with RFC 5987 `Content-Disposition` filename decoding & `If-Range` (`ETag`/`Last-Modified`) validation
+```text
+Browser Extension (Chrome / Edge / Brave / Opera / Firefox — MV3)
+   │  WebSocket primary (ws://127.0.0.1:17890, Bearer Token + Origin check)
+   │  Native Messaging fallback (adm-native-host ⇄ Named Pipe / Unix Socket)
+   ▼
+adm-daemon (Single-instance Engine, Scheduler, Site Grabber, SQLite WAL Store)
+   ▲
+   │  WebSocket + Local Socket IPC (adm-ipc shared envelopes)
+   ▼
+adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
+```
+
+## Workspace Layout (8 Crates + Extension + Packaging)
+
+- **`crates/adm-desktop`** — Pure-Rust Desktop GUI (`dioxus 0.7` desktop)
+  - Main task workbench (IDM-style category/queue/grabber sidebar, customizable toolbar, virtualized/filterable task table, drag-and-drop & clipboard monitor, right-hand inspector drawer with live multi-segment visualizer, connection table, checksum verification, and remote ZIP preview)
+  - Dedicated secondary windows & modals: Download Offer confirmation, Duplicate URL modal, Live Progress window, Download Complete dialog, floating Drop Target, Batch Import/Export (`.ef2`, `.txt`, `.csv`, URL range patterns), Media Probe picker, Site Grabber 4-step wizard + results workbench, Multi-Queue Scheduler & Traffic Quota panel, Full Settings Center (General, Categories, Connection/Limits, Proxy/PAC, Site Logins, Site Rules, Sound/Antivirus presets, Browser Integration, Diagnostics)
+  - System tray integration, built-in `en` / `zh-CN` i18n, Portable Mode isolation (including WebView data directory), and GitHub Releases Quick Update checks
+- **`crates/adm-daemon`** — Single-Instance Background Daemon & Thin IPC CLI
+  - Serves local WebSocket (`ws://127.0.0.1:17890`) and cross-platform Local Socket (Windows Named Pipe `\\.\pipe\adm-ipc-v1` / macOS & Linux Unix Domain Socket `adm-ipc-v1.sock`)
+  - Manages download lifecycles, Download Offer probing, Address Refresh, Duplicate detection, Multi-Queue Scheduler & Synchronization Queues, Traffic Quota enforcement, Site Grabber crawler & mirror generator, Antivirus post-processing, and OS power/wake actions
+  - CLI subcommands: `serve`, `download`, `media`, `queue`, `list`, `install-native-host`, `uninstall-native-host`, `autostart`, `diagnose`
+- **`crates/adm-core`** — Dynamic Multi-Segment Work-Stealing Engine
+  - `GET Range: bytes=0-0` + `Accept-Encoding: identity` probe with RFC 5987 `Content-Disposition` filename decoding, `If-Range` (`ETag`/`Last-Modified`) validation, and remote HTTP ZIP Central Directory preview
   - `DynamicSegmentScheduler`: dynamically bisects the active segment with the largest remaining byte count (4 KiB page-aligned) so fast workers steal work from slow connections without reconnecting victims
-  - Preallocated random-access positional disk writes (`seek_write` on Windows / `write_at` on Unix) — zero lock contention and no final file-concat copy
-  - Crash-safe atomic `.adm.json` checkpoints + smooth async Token-Bucket rate limiter
-- **`crates/adm-media`** — HLS / DASH Parser & Pure-Rust Lossless Remux Pipeline
-  - RFC 8216 HLS Master/Media M3U8 parser + `#EXT-X-KEY` AES-128-CBC decryptor + `#EXT-X-MAP` init segment support
-  - MPEG-DASH `.mpd` XML parser (`SegmentTemplate` with `$RepresentationID$`/`$Number$`/`$Time$`, `SegmentTimeline`, `SegmentList`, `BaseURL`)
-  - **Pure-Rust MPEG-TS → MP4 Lossless Remuxer** (`ts_to_mp4.rs`, zero FFmpeg required): PAT/PMT/PES demux → H.264 Annex-B to AVCC + SPS Exp-Golomb dimension parsing + ADTS AAC to `mp4a`/`esds` → faststart `ftyp` + `moov` + `mdat`
-  - **Pure-Rust ISO-BMFF (fMP4) Video+Audio Muxer** (`mp4_mux.rs`, zero FFmpeg required): merges DASH video+audio fMP4 tracks with rewritten `tkhd`/`trex`/`tfhd` IDs
-  - Optional FFmpeg `-c copy -movflags +faststart` fallback for exotic containers
-- **`crates/adm-store`** — SQLite3 Task Persistence (`rusqlite` bundled, WAL mode)
-  - Persists download tasks, categories, headers, progress, and dynamic split counts at `%LOCALAPPDATA%\ADM\adm.db`, with automatic crash recovery (`downloading` → `paused`)
-- **`crates/adm-ipc`** — Shared Dual-Channel Wire Protocol & Framing
-  - Unified JSON `Envelope` with `seq` / `reply_to` async correlation, live segment snapshots, Pause/Resume/Delete commands
-  - Chrome Native Messaging 4-byte LE length-prefixed framing (`framing.rs`) + local bearer token & Extension Origin check (`auth.rs`)
-- **`crates/adm-daemon`** — Headless Desktop Daemon & CLI (`serve`, `download`, `media`, `install-native-host`)
-  - Serves both local WebSocket (`ws://127.0.0.1:17890`) and Windows Named Pipe (`\\.\pipe\adm-ipc-v1`)
-- **`crates/adm-native-host`** — Chrome/Edge Native Messaging Host (`com.adm.downloader`)
-  - Bridges browser `stdin/stdout` to `adm-daemon`'s Named Pipe and auto-launches `adm-daemon.exe serve` if not running
-- **`crates/adm-gui`** — Native Lightweight Desktop GUI (`eframe` / `egui`)
-  - IDM-style category sidebar, task table, Add URL / Add HLS-DASH modals, Pause/Resume/Delete, global speed limiter, **live multi-segment work-stealing visualizer bar**, and embedded WebSocket + Named Pipe + SQLite backend
-- **`extension/`** — Chrome/Edge Manifest V3 Extension
-  - Dual-channel transport (WebSocket primary → Native Messaging fallback)
-  - MV3 download interception (`downloads.onCreated` pause → `onDeterminingFilename` offer + cookies → `cancel` or `resume`, plus Hold-Alt bypass)
-  - Page MAIN-world `fetch` (`Response.clone()` / `ReadableStream.tee()`) + `XMLHttpRequest` non-destructive HLS/DASH manifest sniffer
+  - Preallocated positional random-access writes (`seek_write` / `write_at`), crash-safe atomic `.adm.json` checkpoints, smooth async Token-Bucket global & per-task rate limiter, HTTP Digest / NTLM / Negotiate auth, HTTP/SOCKS5 proxy + PAC evaluation (`boa_engine`), and FTP/FTPS segmented support
+- **`crates/adm-media`** — HLS / DASH Parser, Live Recording & Pure-Rust Lossless Remuxer
+  - RFC 8216 HLS Master/Media M3U8 parser, `#EXT-X-KEY` AES-128-CBC decryption, `#EXT-X-MAP` init segments, live stream recording, and MPEG-DASH `.mpd` parser (`SegmentTemplate`, `SegmentTimeline`, `SegmentList`, `SegmentBase`/`sidx`)
+  - **Pure-Rust MPEG-TS → MP4 Lossless Remuxer** (`ts_to_mp4/`, zero FFmpeg required) and **Pure-Rust fMP4 Video+Audio Muxer** (`mp4_mux.rs`), plus optional FFmpeg `-c copy -movflags +faststart` fallback
+- **`crates/adm-store`** — SQLite3 Persistence (`rusqlite` bundled, WAL mode)
+  - Schema migrations and persistence for tasks, categories, queues, site rules, traffic quotas, settings, and Site Grabber projects/templates, with crash recovery (`downloading` → `paused`)
+- **`crates/adm-ipc`** — Shared Dual-Channel Wire Protocol & Security
+  - Correlated JSON `Envelope` (`seq` / `reply_to`), DTOs, `.ef2`/batch I/O parser, 4-byte LE Native Messaging framing (`framing.rs`), and bearer-token + Origin handshake verification (`auth.rs`)
+- **`crates/adm-native-host`** — Browser Native Messaging Host (`com.adm.downloader`)
+  - Bridges browser `stdin/stdout` to `adm-daemon`'s Local Socket, bootstraps the local bearer token, and auto-launches sibling `adm-daemon serve` when needed
+- **`crates/adm-platform`** — Cross-Platform OS Abstraction (Windows / macOS / Linux)
+  - Data paths & Portable Mode resolver, single-instance locks, sibling daemon/desktop spawning, Native Messaging manifest registration for 5 browsers, OS login autostart, notifications, wake timers, system power actions, and antivirus presets
+- **`extension/`** — 5-Browser Manifest V3 Extension (`dist/chromium/` & `dist/firefox/`)
+  - Dual-channel transport (WebSocket primary → Native Messaging fallback), MV3 download interception with `Hold-Alt` bypass / `Alt+Shift` force-capture, POST body cache & Address Refresh capture, non-destructive HLS/DASH manifest sniffer with floating Shadow DOM Media Panel, selection-bubble bulk link capture & picker, and one-click cookie sync
+- **`packaging/`** — Cross-Platform Installers & Portable Bundles
+  - Windows NSIS silent installer + Portable ZIP, macOS `ADM.app` + `.dmg`, Linux `.deb` + `.AppImage` + Portable tarball, and `.github/workflows/release.yml`
 
 ## Quick Start
 
-```powershell
-# Build and run all unit + integration tests (including FFmpeg-verified pure-Rust TS->MP4!)
-cargo test --workspace
+### 1. Launch the Desktop App (Dioxus 0.7)
 
-# 1) Launch native desktop GUI (embeds SQLite + WebSocket :17890 + Named Pipe for Chrome extension)
-cargo run -p adm-gui
+```bash
+# Auto-launches sibling `adm-daemon` if built alongside, or connects to an existing daemon
+cargo run -p adm-desktop
 
-# 2) Or run headless daemon
+# Optional flags:
+cargo run -p adm-desktop -- --port 17890
+cargo run -p adm-desktop -- --data-dir /path/to/portable-data
+```
+
+### 2. Run the Headless Daemon & CLI
+
+```bash
+# Start single-instance background daemon (WebSocket :17890 + Local Socket)
 cargo run -p adm-daemon -- serve
 
-# 3) Direct multi-connection dynamic work-stealing CLI download
-cargo run -p adm-daemon -- download "https://example.com/file.zip" -o ".\file.zip" -c 8
+# Direct multi-connection dynamic work-stealing download
+cargo run -p adm-daemon -- download "https://example.com/file.zip" -f "file.zip" -c 8 --dir ./downloads
 
-# 4) Download & losslessly remux HLS (.m3u8) or DASH (.mpd) (pure-Rust native backend!)
-cargo run -p adm-daemon -- media "https://example.com/master.m3u8" -o ".\video.mp4" --backend native
+# Download & losslessly remux HLS (.m3u8) or DASH (.mpd) using pure-Rust remuxer
+cargo run -p adm-daemon -- media "https://example.com/master.m3u8" -f "video.mp4" --backend native
 
-# 5) Load `extension/` as an unpacked extension in Chrome/Edge, then register Native Host:
-cargo run -p adm-daemon -- install-native-host --extension-id "<YOUR_EXTENSION_ID>"
+# Inspect tasks, queues, and health diagnostics
+cargo run -p adm-daemon -- list
+cargo run -p adm-daemon -- queue list
+cargo run -p adm-daemon -- diagnose
 ```
+
+### 3. Build & Load the 5-Browser Extension
+
+```bash
+# Build dual Chromium (Chrome/Edge/Brave/Opera) and Firefox MV3 packages
+node extension/build.mjs
+# Outputs:
+#   extension/dist/chromium/   -> Load unpacked in Chrome / Edge / Brave / Opera
+#   extension/dist/firefox/    -> Load temporary add-on in Firefox (about:debugging)
+```
+
+Register the Native Messaging Host manifest for one or all supported browsers:
+
+```bash
+cargo run -p adm-daemon -- install-native-host --browser all --extension-id "<YOUR_EXTENSION_ID>"
+# Supported --browser values: chrome | edge | brave | opera | firefox | all
+```
+
+## Portable Mode
+
+ADM supports zero-config Portable Mode with no writes to OS user data directories (`%LOCALAPPDATA%\ADM`, `~/Library/Application Support/ADM`, or `~/.local/share/adm`). Resolution precedence (highest to lowest):
+
+1. **CLI flag**: `--data-dir /path/to/data` on both `adm-desktop` and `adm-daemon`
+2. **Environment variable**: `ADM_DATA_DIR=/path/to/data`
+3. **Flag file**: place an empty `portable.flag` beside `adm-desktop` and `adm-daemon` — runtime files (`adm.db`, `ipc_token`, lock files, local socket, UI preferences, downloads, and WebView cache) are isolated under `<exe_dir>/data/`
+
+## Cross-Platform Packaging
+
+Build release binaries and native installers (see [`packaging/README.md`](./packaging/README.md) for prerequisites and flags):
+
+```bash
+# Build all three release binaries
+cargo build --release -p adm-desktop -p adm-daemon -p adm-native-host
+
+# Windows (NSIS silent installer + Portable ZIP)
+.\packaging\windows\build.ps1
+
+# macOS (ADM.app bundle + DMG disk image)
+./packaging/macos/build_dmg.sh
+
+# Linux (.deb + .AppImage + Portable tarball)
+./packaging/linux/build_packages.sh
+```
+
+## Testing & Verification
+
+```bash
+# Run all Rust unit + integration tests across all 8 workspace crates
+cargo test --workspace
+
+# Build all 3 primary binaries with zero warnings
+cargo build -p adm-desktop -p adm-daemon -p adm-native-host
+
+# Build dual-target browser extensions and run all Node.js extension test suites
+node extension/build.mjs && node --test extension/*.test.mjs
+```
+
+## License
+
+MIT — see [`LICENSE`](./LICENSE).

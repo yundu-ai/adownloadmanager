@@ -390,7 +390,7 @@ pub enum MessageBody {
         task_id: String,
         policy: ConflictPolicy,
     },
-    /// Broadcast to bring an already-running `adm-gui` window to the foreground.
+    /// Broadcast to bring an already-running `adm-desktop` window to the foreground.
     FocusGui,
     GetDiagnostics,
     DiagnosticsReport { report: HealthDiagnosticsDto },

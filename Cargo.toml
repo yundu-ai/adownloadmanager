@@ -8,10 +8,8 @@ members = [
     "crates/adm-store",
     "crates/adm-daemon",
     "crates/adm-native-host",
-    "crates/adm-gui",
     "crates/adm-desktop",
 ]
-exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -39,5 +37,4 @@ clap = { version = "4", features = ["derive"] }
 rand = "0.9"
 hex = "0.4"
 rusqlite = { version = "0.32", features = ["bundled"] }
-eframe = "0.31"
 boa_engine = { version = "0.22", default-features = false }
