@@ -4,10 +4,12 @@ use dioxus::prelude::*;
 use crate::app::IpcHandle;
 use crate::i18n::tr;
 use crate::icons::{
-    IconBroom, IconCopy, IconEdit, IconExternalLink, IconFolder, IconFolderOpen, IconQueueDownload,
-    IconQueueSync, IconRefresh, IconRotateCcw, IconTrash,
+    IconBroom, IconCopy, IconEdit, IconExternalLink, IconFilm, IconFolder, IconFolderOpen,
+    IconQueueDownload, IconQueueSync, IconRefresh, IconRotateCcw, IconTrash,
 };
-use crate::state::{can_move_tasks_to_queue, is_completed_status, ActiveDialog, DesktopState};
+use crate::state::{
+    can_move_tasks_to_queue, is_completed_status, ActiveDialog, DesktopState, PublishDraftSeed,
+};
 use crate::window_ops::write_clipboard_text;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +52,7 @@ pub fn TaskContextMenu(
         .map(|q| (q.clone(), can_move_tasks_to_queue(&selected_tasks, q)))
         .collect();
     let primary_is_unfinished = !is_completed_status(&primary.status);
+    let primary_for_publish = primary.clone();
     let primary_refreshing = primary.awaiting_address_refresh;
     let primary_url = primary.url.clone();
     drop(snap);
@@ -124,6 +127,19 @@ pub fn TaskContextMenu(
                     },
                     IconCopy { size: 14 }
                     span { "{cm.copy_url}" }
+                }
+                if !primary_is_unfinished {
+                    button {
+                        class: "adm-menu-item",
+                        "data-testid": "ctx-publish-platform",
+                        onclick: move |_| {
+                            let seed = PublishDraftSeed::from_download_task(&primary_for_publish);
+                            state.write().open_dialog(ActiveDialog::PublishDraft(seed));
+                            menu_state.set(None);
+                        },
+                        IconFilm { size: 14 }
+                        span { "{s.creator.action_publish_to_platform}" }
+                    }
                 }
 
                 div { class: "adm-menu-sep" }

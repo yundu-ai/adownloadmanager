@@ -1,9 +1,91 @@
 use adm_ipc::{
     DownSubSessionDto, DownloadSubtitlesResult, ExternalToolKindDto, ExternalToolProgressEvent,
     ExternalToolStatusDto, MessageBody, PublishAccountAuthEvent, PublishAccountDto,
-    PublishDraftPromptEvent, PublishPlatform, PublishTaskDto, PublishTaskStatus,
+    PublishDraftPromptEvent, PublishPlatform, PublishTaskDto, PublishTaskStatus, TaskStatusDto,
 };
 use std::collections::HashMap;
+use std::path::Path;
+
+/// Prefill seed passed into `ActiveDialog::PublishDraft` from either a completed Download Task,
+/// a `PublishDraftPrompt` completion event, or a fresh local-file draft.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PublishDraftSeed {
+    pub source_task_id: Option<String>,
+    pub media_files: Vec<String>,
+    pub title: String,
+    pub source_url: Option<String>,
+    pub has_companion_subtitles: bool,
+    pub subtitle_lossless_notice: Option<String>,
+}
+
+impl PublishDraftSeed {
+    pub fn from_prompt(prompt: &PublishDraftPromptEvent) -> Self {
+        Self {
+            source_task_id: Some(prompt.source_task_id.clone()),
+            media_files: vec![prompt.video_path.clone()],
+            title: prompt.suggested_title.clone(),
+            source_url: prompt.source_url.clone(),
+            has_companion_subtitles: prompt.has_companion_subtitles,
+            subtitle_lossless_notice: prompt.subtitle_lossless_notice.clone(),
+        }
+    }
+
+    pub fn from_download_task(task: &TaskStatusDto) -> Self {
+        let out_path = Path::new(&task.output_path);
+        let title = out_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&task.filename)
+            .to_string();
+        let has_subs = detect_sidecar_subtitles(out_path);
+        let source_url = task
+            .referer
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| Some(task.url.clone()));
+        Self {
+            source_task_id: Some(task.task_id.clone()),
+            media_files: if task.output_path.trim().is_empty() {
+                Vec::new()
+            } else {
+                vec![task.output_path.clone()]
+            },
+            title,
+            source_url,
+            has_companion_subtitles: has_subs,
+            subtitle_lossless_notice: None,
+        }
+    }
+}
+
+pub fn detect_sidecar_subtitles(video_path: &Path) -> bool {
+    let Some(parent) = video_path.parent() else {
+        return false;
+    };
+    let Some(stem) = video_path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let prefix = format!("{stem}.");
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".srt")
+            || lower.ends_with(".vtt")
+            || lower.ends_with(".ass")
+            || lower.ends_with(".ssa")
+        {
+            return true;
+        }
+    }
+    false
+}
 
 /// Dedicated state slice for external CLI tools, multi-account Publish Accounts,
 /// Publish Tasks, and desktop quick subtitle fallbacks.

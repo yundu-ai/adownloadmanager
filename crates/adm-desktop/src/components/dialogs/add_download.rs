@@ -36,6 +36,7 @@ pub fn AddDownloadDialog(
     let mut category_id = use_signal(String::new);
     let mut queue_id = use_signal(move || defaults.2);
     let mut start_now = use_signal(|| true);
+    let mut open_publish_on_complete = use_signal(|| false);
     let mut max_conns_input = use_signal(move || defaults.1);
     let mut speed_limit_input = use_signal(String::new);
     let mut checksum_input = use_signal(String::new);
@@ -231,6 +232,15 @@ pub fn AddDownloadDialog(
                                 onclick: move |_| start_now.set(false),
                                 "{d.download_later}"
                             }
+                        }
+                        label { class: "adm-check-row", style: "margin-top: 6px;",
+                            input {
+                                r#type: "checkbox",
+                                "data-testid": "chk-open-publish-draft",
+                                checked: *open_publish_on_complete.read(),
+                                onchange: move |evt| open_publish_on_complete.set(evt.checked()),
+                            }
+                            span { "{s.creator.chk_open_publish_on_complete}" }
                         }
                     }
 
@@ -441,12 +451,18 @@ pub fn AddDownloadDialog(
                                     .ok()
                                     .filter(|&k| k > 0)
                                     .map(|k| k.saturating_mul(1024));
-                                let headers = build_request_headers(
+                                let mut headers = build_request_headers(
                                     &custom_headers_input.read(),
                                     &referer_input.read(),
                                     &username_input.read(),
                                     &password_input.read(),
                                 );
+                                if *open_publish_on_complete.read() {
+                                    headers.insert(
+                                        "X-ADM-Publish-Draft-On-Complete".into(),
+                                        "1".into(),
+                                    );
+                                }
 
                                 let prefs = {
                                     let mut st = state.write();

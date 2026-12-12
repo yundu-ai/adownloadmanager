@@ -195,6 +195,13 @@ impl DownloadManager {
             None => MAIN_QUEUE_ID.to_string(),
         };
         let completion_action = completion_action.unwrap_or_default();
+        let mut headers = headers;
+        let open_publish_draft_on_complete = headers
+            .keys()
+            .find(|k| k.eq_ignore_ascii_case("x-adm-publish-draft-on-complete"))
+            .cloned()
+            .and_then(|k| headers.remove(&k))
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
         let now = unix_now();
         let quota_exhausted = self.is_quota_exhausted_sync();
 
@@ -285,7 +292,7 @@ impl DownloadManager {
                     .as_ref()
                     .and_then(|s| s.subtitle_attachments.as_ref())
                     .and_then(|a| serde_json::to_string(a).ok()),
-                open_publish_draft_on_complete: false,
+                open_publish_draft_on_complete,
                 created_at: now,
                 updated_at: now,
             };
@@ -344,7 +351,7 @@ impl DownloadManager {
                     subtitle_attachments: selection
                         .as_ref()
                         .and_then(|s| s.subtitle_attachments.clone()),
-                    open_publish_draft_on_complete: false,
+                    open_publish_draft_on_complete,
                     server_last_modified: None,
                     server_etag: None,
                     next_retry_at: None,

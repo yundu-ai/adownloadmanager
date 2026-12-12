@@ -18,7 +18,7 @@ use crate::i18n::Language;
 use crate::prefs::{DensityMode, DesktopUiPrefs, ThemeMode, VisualPreset};
 use crate::updater::{UpdateCheckOutcome, UpdateCheckStatus};
 
-pub use creator::CreatorState;
+pub use creator::{CreatorState, PublishDraftSeed};
 pub use tasks::{
     can_move_task_to_queue, can_move_tasks_to_queue, is_completed_status, is_failed_status,
     is_live_recording_task, is_paused_status, is_queued_status, is_quota_paused_status,
@@ -208,6 +208,7 @@ pub enum ActiveDialog {
     BatchIo { initial_tab: BatchIoTab },
     BatchSaveDir { task_ids: Vec<String> },
     DeleteTasks { task_ids: Vec<String> },
+    PublishDraft(PublishDraftSeed),
     UpdateAvailable,
 }
 

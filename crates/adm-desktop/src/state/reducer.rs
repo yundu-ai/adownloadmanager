@@ -426,6 +426,13 @@ impl DesktopState {
                 };
                 self.ui.transient_notice = Some(format!("[{qname}] {detail}"));
             }
+            MessageBody::PublishDraftPrompt(prompt) => {
+                let seed = crate::state::PublishDraftSeed::from_prompt(&prompt);
+                self.creator.pending_publish_prompt = Some(prompt);
+                self.ui.active_dialog = Some(crate::state::ActiveDialog::PublishDraft(seed));
+                self.ui.focus_requested_seq = self.ui.focus_requested_seq.saturating_add(1);
+                outcome.focus_window = true;
+            }
             MessageBody::Error { message, .. } => {
                 self.ui.transient_notice = Some(message);
             }

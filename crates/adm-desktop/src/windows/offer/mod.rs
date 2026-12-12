@@ -46,6 +46,7 @@ struct OfferFormDraft {
     conflict_policy: ConflictPolicy,
     description: String,
     expected_checksum: String,
+    open_publish_on_complete: bool,
 }
 
 #[component]
@@ -114,6 +115,7 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                 conflict_policy: offer.conflict_policy,
                 description: String::new(),
                 expected_checksum: String::new(),
+                open_publish_on_complete: false,
             });
         }
     } else if *had_offer.read() {
@@ -375,6 +377,15 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                         oninput: move |evt| draft.write().description = evt.value(),
                     }
                 }
+                label { class: "adm-check-row",
+                    input {
+                        r#type: "checkbox",
+                        "data-testid": "chk-open-publish-draft",
+                        checked: form.open_publish_on_complete,
+                        onchange: move |evt| draft.write().open_publish_on_complete = evt.checked(),
+                    }
+                    span { "{s.creator.chk_open_publish_on_complete}" }
+                }
             }
 
             footer { class: "adm-win-footer",
@@ -418,7 +429,7 @@ fn submit_offer(
     form: &OfferFormDraft,
 ) {
     let opt = |raw: &str| (!raw.trim().is_empty()).then(|| raw.trim().to_string());
-    ipc.send_and_refresh_tasks(MessageBody::RespondDownloadOffer {
+    let body = MessageBody::RespondDownloadOffer {
         offer_id: offer_id.to_string(),
         action,
         filename: opt(&form.filename),
@@ -428,7 +439,24 @@ fn submit_offer(
         conflict_policy: Some(form.conflict_policy),
         description: opt(&form.description),
         expected_checksum: opt(&form.expected_checksum),
-    });
+    };
+    if form.open_publish_on_complete && action != OfferAction::Reject {
+        let ipc_req = ipc.clone();
+        spawn(async move {
+            if let Ok(MessageBody::DownloadDecision {
+                task_id: Some(tid), ..
+            }) = ipc_req.request(body).await
+            {
+                ipc_req.send(MessageBody::SetTaskPublishDraftOnComplete {
+                    task_id: tid,
+                    enabled: true,
+                });
+                ipc_req.send(MessageBody::ListTasks);
+            }
+        });
+    } else {
+        ipc.send_and_refresh_tasks(body);
+    }
     if let Some(desktop) = desktop_opt.as_ref() {
         desktop.close();
     }

@@ -35,6 +35,7 @@ pub fn AddMediaDialog(
     let mut save_dir_input = use_signal(move || defaults.0);
     let mut queue_id = use_signal(move || defaults.1);
     let mut start_now = use_signal(|| true);
+    let mut open_publish_on_complete = use_signal(|| false);
     let mut remux_backend = use_signal(|| RemuxBackendPreference::Auto);
 
     let mut probing = use_signal(|| false);
@@ -299,6 +300,15 @@ pub fn AddMediaDialog(
                             }
                         }
                     }
+                    label { class: "adm-check-row",
+                        input {
+                            r#type: "checkbox",
+                            "data-testid": "chk-open-publish-draft",
+                            checked: *open_publish_on_complete.read(),
+                            onchange: move |evt| open_publish_on_complete.set(evt.checked()),
+                        }
+                        span { "{tr(lang).creator.chk_open_publish_on_complete}" }
+                    }
                 }
 
                 div { class: "adm-modal-footer",
@@ -318,12 +328,18 @@ pub fn AddMediaDialog(
                                 if url.is_empty() || is_drm {
                                     return;
                                 }
-                                let headers = build_request_headers(
+                                let mut headers = build_request_headers(
                                     &custom_headers_input.read(),
                                     &referer_input.read(),
                                     "",
                                     "",
                                 );
+                                if *open_publish_on_complete.read() {
+                                    headers.insert(
+                                        "X-ADM-Publish-Draft-On-Complete".into(),
+                                        "1".into(),
+                                    );
+                                }
                                 let vid = trim_opt(&selected_video.read());
                                 let aud = trim_opt(&selected_audio.read());
                                 let sub = trim_opt(&selected_subtitle.read());

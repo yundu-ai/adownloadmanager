@@ -123,6 +123,13 @@ impl DownloadManager {
             prefetch_handoff,
             subtitle_attachments,
         } = params;
+        let mut headers = headers;
+        let open_publish_draft_on_complete = headers
+            .keys()
+            .find(|k| k.eq_ignore_ascii_case("x-adm-publish-draft-on-complete"))
+            .cloned()
+            .and_then(|k| headers.remove(&k))
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
 
         let normalized_method = method
             .as_deref()
@@ -290,7 +297,7 @@ impl DownloadManager {
                 subtitle_attachments_json: subtitle_attachments
                     .as_ref()
                     .and_then(|a| serde_json::to_string(a).ok()),
-                open_publish_draft_on_complete: false,
+                open_publish_draft_on_complete,
                 created_at: now,
                 updated_at: now,
             };
@@ -349,7 +356,7 @@ impl DownloadManager {
                     remux_backend: RemuxBackend::Auto,
                     media_selection: None,
                     subtitle_attachments,
-                    open_publish_draft_on_complete: false,
+                    open_publish_draft_on_complete,
                     server_last_modified: None,
                     server_etag: None,
                     next_retry_at: None,

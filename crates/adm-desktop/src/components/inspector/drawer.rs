@@ -10,8 +10,10 @@ use crate::format::{
     display_host, format_bytes, format_duration, format_local_timestamp, format_speed,
 };
 use crate::i18n::{localize_status, tr};
-use crate::icons::{IconAlertTriangle, IconCopy, IconEdit, IconRadio, IconStop, IconX};
-use crate::state::{is_live_recording_task, ActiveDialog, DesktopState};
+use crate::icons::{IconAlertTriangle, IconCopy, IconEdit, IconFilm, IconRadio, IconStop, IconX};
+use crate::state::{
+    is_completed_status, is_live_recording_task, ActiveDialog, DesktopState, PublishDraftSeed,
+};
 use crate::window_ops::write_clipboard_text;
 
 #[component]
@@ -72,6 +74,8 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
     };
 
     let tid = task.task_id.clone();
+    let is_completed = is_completed_status(&task.status);
+    let task_for_publish = task.clone();
     let is_live = is_live_recording_task(&task);
     let is_conflict = task.status.eq_ignore_ascii_case("conflict");
     let host = display_host(&task.url);
@@ -336,15 +340,29 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                 section { class: "adm-insp-section", "data-testid": "inspector-metadata",
                     div { class: "adm-insp-section-head",
                         span { class: "adm-insp-section-title", "{insp.metadata_title}" }
-                        button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
-                            onclick: move |_| {
-                                state.write().open_dialog(ActiveDialog::TaskProperties {
-                                    task_id: tid_props.clone(),
-                                });
-                            },
-                            IconEdit { size: 12 }
-                            span { "{insp.edit_properties_btn}" }
+                        div { class: "adm-creator-row",
+                            if is_completed {
+                                button {
+                                    class: "adm-btn adm-btn-primary adm-btn-xs",
+                                    "data-testid": "btn-inspector-publish",
+                                    onclick: move |_| {
+                                        let seed = PublishDraftSeed::from_download_task(&task_for_publish);
+                                        state.write().open_dialog(ActiveDialog::PublishDraft(seed));
+                                    },
+                                    IconFilm { size: 12 }
+                                    span { "{s.creator.action_publish_to_platform}" }
+                                }
+                            }
+                            button {
+                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                onclick: move |_| {
+                                    state.write().open_dialog(ActiveDialog::TaskProperties {
+                                        task_id: tid_props.clone(),
+                                    });
+                                },
+                                IconEdit { size: 12 }
+                                span { "{insp.edit_properties_btn}" }
+                            }
                         }
                     }
                     div { class: "adm-insp-kv",
