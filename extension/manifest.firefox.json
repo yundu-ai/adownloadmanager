@@ -12,40 +12,40 @@
   },
   "background": {
     "scripts": [
-      "post_cache.js",
-      "offer_manager.js",
-      "refresh_session.js",
-      "rules_engine.js",
-      "subtitle_sniffer.js",
-      "downsub_session.js",
-      "subtitle_bridge.js",
-      "stream_pairing.js",
-      "media_filter.js",
-      "bulk_capture.js",
-      "proxy_helper.js",
-      "ipc_transport.js",
-      "background.js"
+      "background/post_cache.js",
+      "background/offer_manager.js",
+      "background/refresh_session.js",
+      "media/rules_engine.js",
+      "subtitles/sniffer.js",
+      "subtitles/downsub_session.js",
+      "subtitles/bridge.js",
+      "media/stream_pairing.js",
+      "media/filter.js",
+      "content/bulk_capture.js",
+      "background/proxy_helper.js",
+      "background/ipc_transport.js",
+      "background/index.js"
     ]
   },
   "action": {
     "default_title": "ADM Download Manager",
-    "default_popup": "popup.html"
+    "default_popup": "ui/popup.html"
   },
   "content_scripts": [
     {
       "matches": ["*://*/*"],
       "js": [
-        "rules_engine.js",
-        "subtitle_sniffer.js",
-        "subtitle_panel_model.js",
-        "subtitle_panel_renderer.js",
-        "stream_pairing.js",
-        "media_filter.js",
-        "panel_model.js",
-        "bulk_capture.js",
-        "shadow_panel.js",
-        "selection_bubble.js",
-        "content.js"
+        "media/rules_engine.js",
+        "subtitles/sniffer.js",
+        "subtitles/panel_model.js",
+        "subtitles/panel_renderer.js",
+        "media/stream_pairing.js",
+        "media/filter.js",
+        "content/panel_model.js",
+        "content/bulk_capture.js",
+        "content/shadow_panel.js",
+        "content/selection_bubble.js",
+        "content/index.js"
       ],
       "all_frames": true,
       "run_at": "document_start"
@@ -53,7 +53,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["document.js"],
+      "resources": ["content/document.js"],
       "matches": ["*://*/*"]
     }
   ],

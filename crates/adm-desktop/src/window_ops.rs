@@ -95,7 +95,24 @@ pub fn sync_native_window(
     ));
 }
 
+#[cfg(target_os = "macos")]
+fn activate_macos_app() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // SAFETY: `NSApplication.sharedApplication` and `activateIgnoringOtherApps:` are standard
+    // AppKit main-thread calls invoked from the Dioxus Desktop UI thread so Offer/Progress
+    // windows reliably surface above the active browser window.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if !app.is_null() {
+            let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        }
+    }
+}
+
 pub fn show_and_focus_window(desktop: &DesktopContext) {
+    #[cfg(target_os = "macos")]
+    activate_macos_app();
     desktop.set_visible(true);
     desktop.set_minimized(false);
     desktop.set_focus();

@@ -68,6 +68,7 @@ dependencies = [
  "dioxus-ssr",
  "futures-util",
  "muda",
+ "objc2",
  "reqwest",
  "rfd 0.15.4",
  "serde",

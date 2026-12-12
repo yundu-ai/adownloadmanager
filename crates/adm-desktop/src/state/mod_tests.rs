@@ -260,6 +260,8 @@ fn apply_message_hydrates_all_daemon_snapshots_and_live_broadcasts() {
             created_at: 1,
             prefetched_bytes: 0,
             prefetch_status: None,
+            is_media_stream: false,
+            media_mode: None,
         },
     });
     assert_eq!(state.pending_offers.len(), 1);

@@ -9,6 +9,7 @@ pub mod grabber;
 mod lifecycle;
 mod media_worker;
 mod offer_finalize;
+mod offer_media;
 mod offers;
 pub mod post_process;
 mod power;

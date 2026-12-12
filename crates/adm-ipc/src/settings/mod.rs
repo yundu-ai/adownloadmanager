@@ -85,7 +85,7 @@ pub struct AppSettings {
     #[serde(default = "default_close_to_tray")]
     pub close_to_tray: bool,
     /// When true, automatically open an independent task progress window when a download starts.
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub auto_open_progress_window: bool,
     /// When true, monitor the OS clipboard for matching download URLs and show Download Offer.
     #[serde(default)]
@@ -224,7 +224,7 @@ impl Default for AppSettings {
             offer_prefetch_max_mb: default_offer_prefetch_max_mb(),
             silent_download_mode: false,
             close_to_tray: true,
-            auto_open_progress_window: false,
+            auto_open_progress_window: true,
             clipboard_monitor_enabled: false,
             drop_target_enabled: false,
             notifications_enabled: true,

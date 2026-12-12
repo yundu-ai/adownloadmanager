@@ -93,6 +93,10 @@ pub struct DownloadOfferDto {
     pub prefetched_bytes: u64,
     #[serde(default)]
     pub prefetch_status: Option<String>,
+    #[serde(default)]
+    pub is_media_stream: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

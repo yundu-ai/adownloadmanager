@@ -107,8 +107,17 @@
   "panel_download_media": {
     "message": "下载媒体"
   },
+  "panel_download_started": {
+    "message": "已发送至 ADM 开始下载"
+  },
   "panel_drm_protected": {
     "message": "受 DRM 保护"
+  },
+  "panel_err_disconnected": {
+    "message": "ADM 未连接，请先启动 ADM 桌面端"
+  },
+  "panel_err_download_failed": {
+    "message": "发送到 ADM 失败，请重试"
   },
   "panel_hide_once": {
     "message": "本次隐藏"
@@ -121,6 +130,9 @@
   },
   "panel_live_started": {
     "message": "已在 ADM 中开始直播录制"
+  },
+  "panel_offer_opened": {
+    "message": "已在 ADM 中打开下载确认弹窗"
   },
   "panel_probing": {
     "message": "正在探测流媒体清晰度..."

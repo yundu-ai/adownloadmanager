@@ -71,6 +71,8 @@ pub enum MessageBody {
         #[serde(default)] method: Option<String>,
         #[serde(default)] post_body_b64: Option<String>,
         #[serde(default)] proxy_override: Option<String>,
+        #[serde(default)] media_selection: Option<MediaSelectionDto>,
+        #[serde(default)] remux_backend: Option<RemuxBackendPreference>,
     },
     /// Explicit direct file download request initiated from GUI or CLI.
     DownloadFile {

@@ -20,6 +20,8 @@ pub struct WindowStrings {
     pub offer_conflict_ask: &'static str,
     pub offer_missing: &'static str,
     pub offer_duplicate_banner: &'static str,
+    pub offer_media_paired_av: &'static str,
+    pub offer_media_manifest: &'static str,
 
     // Drop Target window
     pub drop_title: &'static str,
@@ -88,6 +90,8 @@ pub static ZH_CN_WINDOWS: WindowStrings = WindowStrings {
     offer_conflict_ask: "下载前询问",
     offer_missing: "该下载确认已处理或超时关闭。",
     offer_duplicate_banner: "检测到与现有任务重复的下载链接",
+    offer_media_paired_av: "音视频分离流 · 自动无损混流",
+    offer_media_manifest: "流媒体 · 无损混流",
 
     drop_title: "ADM 拖放篮",
     drop_idle_hint: "拖入网页链接或 .url / .webloc / .txt",
@@ -152,6 +156,8 @@ pub static EN_WINDOWS: WindowStrings = WindowStrings {
     offer_conflict_ask: "Ask",
     offer_missing: "This download offer has already been resolved.",
     offer_duplicate_banner: "Duplicate URL matches an existing task",
+    offer_media_paired_av: "Split Video+Audio · Auto-Remux",
+    offer_media_manifest: "Media Stream · Lossless Remux",
 
     drop_title: "ADM Drop Target",
     drop_idle_hint: "Drop links or .url / .webloc / .txt",

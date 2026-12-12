@@ -107,8 +107,17 @@
   "panel_download_media": {
     "message": "Download Media"
   },
+  "panel_download_started": {
+    "message": "Download started in ADM"
+  },
   "panel_drm_protected": {
     "message": "DRM Protected"
+  },
+  "panel_err_disconnected": {
+    "message": "ADM is not connected — please launch ADM"
+  },
+  "panel_err_download_failed": {
+    "message": "Failed to send download to ADM"
   },
   "panel_hide_once": {
     "message": "Hide once"
@@ -121,6 +130,9 @@
   },
   "panel_live_started": {
     "message": "Live recording started in ADM"
+  },
+  "panel_offer_opened": {
+    "message": "Opened download confirmation in ADM"
   },
   "panel_probing": {
     "message": "Probing media variants..."

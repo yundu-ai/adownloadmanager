@@ -130,7 +130,7 @@ cargo test --workspace
 cargo build -p adm-desktop -p adm-daemon -p adm-native-host
 
 # Build dual-target browser extensions and run all Node.js extension test suites
-node extension/build.mjs && node --test extension/*.test.mjs
+node extension/build.mjs && node --test 'extension/**/*.test.mjs'
 ```
 
 ## License

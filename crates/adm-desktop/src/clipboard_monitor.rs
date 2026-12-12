@@ -335,6 +335,8 @@ pub async fn run_clipboard_monitor_loop(
                 method: Some("GET".to_string()),
                 post_body_b64: None,
                 proxy_override: None,
+                media_selection: None,
+                remux_backend: None,
             });
         }
 

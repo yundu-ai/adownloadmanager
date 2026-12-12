@@ -1,7 +1,9 @@
 use adm_core::{is_ftp_url, probe_request, ProbeInfo};
 use adm_ipc::{
-    ConflictPolicy, DownloadOfferDto, Envelope, MessageBody, OfferAction, MAIN_QUEUE_ID,
+    ConflictPolicy, DownloadOfferDto, Envelope, MediaSelectionDto, MessageBody, OfferAction,
+    RemuxBackendPreference, MAIN_QUEUE_ID,
 };
+use adm_media::RemuxBackend;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Method;
 use std::collections::HashMap;
@@ -10,8 +12,8 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use super::offer_finalize::{OfferPrefetchResolution, StartNowPrefetchCtx};
+use super::offer_media::{detect_media_offer_mode, remux_backend_from_pref, ConfirmedOfferSpawn};
 use super::prefetch::{PrefetchHandle, PrefetchHandoff};
-use super::spawn::FileDownloadParams;
 use super::{infer_name_from_url, is_media_manifest_url, DownloadManager};
 
 pub struct PendingOffer {
@@ -20,6 +22,9 @@ pub struct PendingOffer {
     pub post_body_b64: Option<String>,
     pub proxy_override: Option<String>,
     pub(crate) prefetch: Option<PrefetchHandle>,
+    pub media_selection: Option<MediaSelectionDto>,
+    pub remux_backend: RemuxBackend,
+    pub is_media_offer: bool,
 }
 
 pub struct OfferInput {
@@ -36,6 +41,8 @@ pub struct OfferInput {
     pub method: Option<String>,
     pub post_body_b64: Option<String>,
     pub proxy_override: Option<String>,
+    pub media_selection: Option<MediaSelectionDto>,
+    pub remux_backend: Option<RemuxBackendPreference>,
 }
 
 pub struct OfferResponseInput {
@@ -123,48 +130,49 @@ impl DownloadManager {
             .clone()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let dup_params = FileDownloadParams {
-            url: target_url.clone(),
-            filename: explicit_offer_name
-                .clone()
-                .unwrap_or_else(|| infer_name_from_url(&target_url)),
-            has_explicit_filename: explicit_offer_name.is_some(),
-            headers: input.headers.clone(),
-            explicit_max_connections: None,
-            speed_limit_bps: None,
-            conflict_policy: None,
-            method: Some(normalized_method.clone()),
-            post_body_b64: input.post_body_b64.clone(),
-            category_override: None,
-            save_dir_override: save_dir_override.clone(),
-            queue_id: None,
-            start_paused: false,
-            known_total_bytes: input.file_size,
-            expected_checksum: None,
-            description: None,
-            proxy_override: proxy_override.clone(),
-            completion_action: None,
-            prefetch_handoff: None,
-            subtitle_attachments: None,
-        };
-        let dup_params = match self
-            .check_duplicate_and_handle(dup_params, true, input.browser_download_id)
-            .await
-        {
-            Ok(decision) => return decision,
-            Err(p) => p,
-        };
+        let media_mode = detect_media_offer_mode(&target_url, input.media_selection.as_ref());
+        let is_media_offer = media_mode.is_some();
+        let remux_backend = remux_backend_from_pref(input.remux_backend);
+        let subtitle_attachments = input
+            .media_selection
+            .as_ref()
+            .and_then(|s| s.subtitle_attachments.clone())
+            .filter(|a| !a.tracks.is_empty());
 
         let settings = self.settings().await;
-        if settings.silent_download_mode {
-            let task_id = self.spawn_file_download_params(dup_params).await;
-            return MessageBody::DownloadDecision {
-                accepted: true,
-                task_id: Some(task_id),
-                reason: None,
-                offer_id: None,
-                pending_confirmation: false,
-            };
+        if is_media_offer {
+            if let Some(decision) = self
+                .try_handle_media_offer_fast_path(
+                    &target_url,
+                    explicit_offer_name.clone(),
+                    &input.headers,
+                    remux_backend,
+                    save_dir_override.clone(),
+                    input.media_selection.clone(),
+                    proxy_override.clone(),
+                    settings.silent_download_mode,
+                )
+                .await
+            {
+                return decision;
+            }
+        } else if let Some(decision) = self
+            .try_handle_file_offer_fast_path(
+                &target_url,
+                explicit_offer_name.clone(),
+                &input.headers,
+                &normalized_method,
+                input.post_body_b64.clone(),
+                save_dir_override.clone(),
+                input.file_size,
+                proxy_override.clone(),
+                input.browser_download_id,
+                subtitle_attachments,
+                settings.silent_download_mode,
+            )
+            .await
+        {
+            return decision;
         }
 
         // Probe remote metadata before showing the Download Offer dialog (GET direct files only;
@@ -232,11 +240,7 @@ impl DownloadManager {
             .unwrap_or_else(|| infer_name_from_url(&target_url));
         let filename = sanitize_task_filename(&raw_filename);
 
-        let task_kind = if is_media_manifest_url(&target_url) {
-            "media"
-        } else {
-            "file"
-        };
+        let task_kind = if is_media_offer { "media" } else { "file" };
         let (category, resolved_save_dir) = self
             .resolve_category_and_dir(&target_url, &filename, task_kind)
             .await;
@@ -245,7 +249,7 @@ impl DownloadManager {
         let offer_id = Uuid::new_v4().to_string();
         let prefetch = self
             .maybe_spawn_offer_prefetch(
-                eligible_http_get && settings.offer_prefetch_enabled,
+                eligible_http_get && !is_media_offer && settings.offer_prefetch_enabled,
                 offer_id.clone(),
                 offer_client,
                 target_url.clone(),
@@ -281,6 +285,8 @@ impl DownloadManager {
             created_at: now_secs,
             prefetched_bytes,
             prefetch_status,
+            is_media_stream: is_media_offer,
+            media_mode: media_mode.map(str::to_string),
         };
 
         self.pending_offers.write().await.insert(
@@ -291,6 +297,9 @@ impl DownloadManager {
                 post_body_b64: input.post_body_b64,
                 proxy_override,
                 prefetch,
+                media_selection: input.media_selection,
+                remux_backend,
+                is_media_offer,
             },
         );
 
@@ -332,14 +341,14 @@ impl DownloadManager {
     }
 
     pub async fn respond_download_offer(&self, req: OfferResponseInput) -> bool {
-        let Some(pending) = self.pending_offers.write().await.remove(&req.offer_id) else {
+        let Some(mut pending) = self.pending_offers.write().await.remove(&req.offer_id) else {
             return false;
         };
 
         let browser_download_id = pending.dto.browser_download_id;
         match req.action {
             OfferAction::Reject => {
-                if let Some(handle) = pending.prefetch {
+                if let Some(handle) = pending.prefetch.take() {
                     handle.abort_and_cleanup().await;
                 }
                 let _ = self.events_tx.send(Envelope::request(
@@ -360,13 +369,13 @@ impl DownloadManager {
                     .filename
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
-                    .unwrap_or(pending.dto.filename);
+                    .unwrap_or_else(|| pending.dto.filename.clone());
                 let filename = sanitize_task_filename(&raw_filename);
                 let category_override = req
                     .category
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
-                    .or(Some(pending.dto.category));
+                    .or_else(|| Some(pending.dto.category.clone()));
                 let save_dir_override = req
                     .save_dir
                     .map(|s| s.trim().to_string())
@@ -382,7 +391,7 @@ impl DownloadManager {
                     .queue_id
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
-                    .or(Some(pending.dto.queue_id));
+                    .or_else(|| Some(pending.dto.queue_id.clone()));
                 let conflict_policy = req.conflict_policy.or(Some(pending.dto.conflict_policy));
                 let trim_opt = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
                 let description = trim_opt(req.description);
@@ -392,10 +401,10 @@ impl DownloadManager {
                 let mut known_total_bytes = pending.dto.file_size;
 
                 if req.action == OfferAction::DownloadLater {
-                    if let Some(handle) = pending.prefetch {
+                    if let Some(handle) = pending.prefetch.take() {
                         handle.abort_and_cleanup().await;
                     }
-                } else if let Some(handle) = pending.prefetch {
+                } else if let Some(handle) = pending.prefetch.take() {
                     match self
                         .resolve_offer_prefetch_on_start(
                             handle,
@@ -441,32 +450,24 @@ impl DownloadManager {
                     }
                 }
 
-                let mut headers = pending.headers;
+                let mut headers = pending.headers.clone();
                 if req.open_publish_draft_on_complete {
                     headers.insert("X-ADM-Publish-Draft-On-Complete".into(), "1".into());
                 }
                 let task_id = self
-                    .spawn_file_download_params(FileDownloadParams {
-                        url: pending.dto.url,
+                    .spawn_confirmed_offer_task(ConfirmedOfferSpawn {
+                        pending,
                         filename,
-                        has_explicit_filename: true,
                         headers,
-                        explicit_max_connections: None,
-                        speed_limit_bps: None,
-                        conflict_policy,
-                        method: Some(pending.dto.method),
-                        post_body_b64: pending.post_body_b64,
                         category_override,
                         save_dir_override,
                         queue_id,
+                        conflict_policy,
                         start_paused: req.action == OfferAction::DownloadLater,
                         known_total_bytes,
                         expected_checksum,
                         description,
-                        proxy_override: pending.proxy_override,
-                        completion_action: None,
                         prefetch_handoff,
-                        subtitle_attachments: None,
                     })
                     .await;
 

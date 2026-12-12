@@ -3,37 +3,37 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileLocaleBundles, writeCompiledLocales } from "./locales_builder.mjs";
+import { compileLocaleBundles, writeCompiledLocales } from "./scripts/locales_builder.mjs";
 
 const extDir = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(extDir, "dist");
 const localesSrcDir = path.join(extDir, "locales");
 
 const SHARED_FILES = [
-  "background.js",
-  "bulk_capture.js",
-  "bulk_picker.html",
-  "bulk_picker.js",
-  "content.js",
-  "document.js",
-  "downsub_session.js",
-  "ipc_transport.js",
-  "media_filter.js",
-  "offer_manager.js",
-  "panel_model.js",
-  "popup.html",
-  "popup.js",
-  "post_cache.js",
-  "proxy_helper.js",
-  "refresh_session.js",
-  "rules_engine.js",
-  "selection_bubble.js",
-  "shadow_panel.js",
-  "stream_pairing.js",
-  "subtitle_bridge.js",
-  "subtitle_panel_model.js",
-  "subtitle_panel_renderer.js",
-  "subtitle_sniffer.js",
+  "background/index.js",
+  "background/ipc_transport.js",
+  "background/offer_manager.js",
+  "background/post_cache.js",
+  "background/proxy_helper.js",
+  "background/refresh_session.js",
+  "content/bulk_capture.js",
+  "content/document.js",
+  "content/index.js",
+  "content/panel_model.js",
+  "content/selection_bubble.js",
+  "content/shadow_panel.js",
+  "media/filter.js",
+  "media/rules_engine.js",
+  "media/stream_pairing.js",
+  "subtitles/bridge.js",
+  "subtitles/downsub_session.js",
+  "subtitles/panel_model.js",
+  "subtitles/panel_renderer.js",
+  "subtitles/sniffer.js",
+  "ui/bulk_picker.html",
+  "ui/bulk_picker.js",
+  "ui/popup.html",
+  "ui/popup.js",
 ];
 
 const localeBundles = compileLocaleBundles(localesSrcDir);
@@ -45,7 +45,9 @@ function buildTarget(name, manifestFile) {
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   for (const file of SHARED_FILES) {
-    fs.copyFileSync(path.join(extDir, file), path.join(outDir, file));
+    const dest = path.join(outDir, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(extDir, file), dest);
   }
   writeCompiledLocales(localeBundles, path.join(outDir, "_locales"));
   fs.copyFileSync(path.join(extDir, manifestFile), path.join(outDir, "manifest.json"));

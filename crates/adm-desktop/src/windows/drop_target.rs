@@ -91,6 +91,8 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                 method: Some("GET".to_string()),
                 post_body_b64: None,
                 proxy_override: None,
+                media_selection: None,
+                remux_backend: None,
             });
             count += 1;
         }

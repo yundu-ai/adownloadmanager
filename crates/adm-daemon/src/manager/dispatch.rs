@@ -52,6 +52,8 @@ impl DownloadManager {
                 method,
                 post_body_b64,
                 proxy_override,
+                media_selection,
+                remux_backend,
             } => {
                 self.handle_offer_download(OfferInput {
                     browser_download_id,
@@ -67,6 +69,8 @@ impl DownloadManager {
                     method,
                     post_body_b64,
                     proxy_override,
+                    media_selection,
+                    remux_backend,
                 })
                 .await
             }

@@ -197,6 +197,11 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     div { class: "adm-win-subrow",
                         span { class: "adm-badge-muted num", "data-testid": "offer-file-size", "{size_label}" }
                         span { class: "{resume_cls}", "data-testid": "offer-resumable-badge", "{resume_label}" }
+                        if offer.is_media_stream {
+                            span { class: "adm-badge-ok", "data-testid": "offer-media-badge",
+                                {if offer.media_mode.as_deref() == Some("paired_av") { w.offer_media_paired_av } else { w.offer_media_manifest }}
+                            }
+                        }
                         if !offer.method.is_empty() {
                             span { class: "adm-badge-muted num", "{offer.method}" }
                         }

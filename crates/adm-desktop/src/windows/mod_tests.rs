@@ -81,6 +81,8 @@ fn rich_state(lang: Language) -> DesktopState {
             created_at: 100,
             prefetched_bytes: 8 * 1024 * 1024,
             prefetch_status: Some("prefetching".into()),
+            is_media_stream: false,
+            media_mode: None,
         },
     });
 

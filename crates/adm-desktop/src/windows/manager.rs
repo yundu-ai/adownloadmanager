@@ -349,7 +349,7 @@ pub fn apply_window_outcome(
     for offer_id in &outcome.resolved_offer_ids {
         mgr.close(&WindowKey::Offer(offer_id.clone()));
     }
-    if state.settings.auto_open_progress_window {
+    if state.settings.auto_open_progress_window && !state.settings.silent_download_mode {
         let start_min = state.prefs.progress_start_minimized;
         for tid in &outcome.started_progress_task_ids {
             mgr.open_progress(host, bridge, tid.clone(), start_min);

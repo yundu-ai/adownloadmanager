@@ -72,6 +72,9 @@ impl DownloadManager {
             Ok(decision) => decision,
             Err(params) => {
                 let task_id = self.spawn_media_download_params(params).await;
+                if !self.settings().await.silent_download_mode && self.gui_client_count() == 0 {
+                    let _ = self.platform.launch_gui();
+                }
                 MessageBody::DownloadDecision {
                     accepted: true,
                     task_id: Some(task_id),

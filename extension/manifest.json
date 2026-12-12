@@ -5,27 +5,27 @@
   "default_locale": "zh_CN",
   "version": "0.2.0",
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background/index.js"
   },
   "action": {
     "default_title": "ADM Download Manager",
-    "default_popup": "popup.html"
+    "default_popup": "ui/popup.html"
   },
   "content_scripts": [
     {
       "matches": ["*://*/*"],
       "js": [
-        "rules_engine.js",
-        "subtitle_sniffer.js",
-        "subtitle_panel_model.js",
-        "subtitle_panel_renderer.js",
-        "stream_pairing.js",
-        "media_filter.js",
-        "panel_model.js",
-        "bulk_capture.js",
-        "shadow_panel.js",
-        "selection_bubble.js",
-        "content.js"
+        "media/rules_engine.js",
+        "subtitles/sniffer.js",
+        "subtitles/panel_model.js",
+        "subtitles/panel_renderer.js",
+        "media/stream_pairing.js",
+        "media/filter.js",
+        "content/panel_model.js",
+        "content/bulk_capture.js",
+        "content/shadow_panel.js",
+        "content/selection_bubble.js",
+        "content/index.js"
       ],
       "all_frames": true,
       "run_at": "document_start"
@@ -33,7 +33,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["document.js"],
+      "resources": ["content/document.js"],
       "matches": ["*://*/*"]
     }
   ],
