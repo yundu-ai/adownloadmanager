@@ -129,7 +129,7 @@ async fn offer_download_probes_metadata_and_start_now_applies_user_overrides() {
     let dec = send_req(
         &mut ext_ws,
         1,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(77),
             url: url.clone(),
             final_url: None,
@@ -145,7 +145,8 @@ async fn offer_download_probes_metadata_and_start_now_applies_user_overrides() {
             proxy_override: None,
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
 
@@ -231,7 +232,7 @@ async fn offer_download_later_persists_paused_task_and_cancels_browser_download(
     let dec = send_req(
         &mut ext_ws,
         1,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(88),
             url,
             final_url: None,
@@ -247,7 +248,8 @@ async fn offer_download_later_persists_paused_task_and_cancels_browser_download(
             proxy_override: None,
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
     let MessageBody::DownloadDecision {
@@ -326,7 +328,7 @@ async fn offer_download_reject_returns_to_browser_without_persisting_task() {
     let dec = send_req(
         &mut ext_ws,
         1,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(99),
             url,
             final_url: None,
@@ -342,7 +344,8 @@ async fn offer_download_reject_returns_to_browser_without_persisting_task() {
             proxy_override: None,
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
     let MessageBody::DownloadDecision {
@@ -428,7 +431,7 @@ async fn silent_download_mode_skips_offer_dialog_and_starts_immediately() {
     let dec = send_req(
         &mut ws,
         3,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(105),
             url,
             final_url: None,
@@ -444,7 +447,8 @@ async fn silent_download_mode_skips_offer_dialog_and_starts_immediately() {
             proxy_override: None,
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
 

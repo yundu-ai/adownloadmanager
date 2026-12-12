@@ -1,6 +1,7 @@
 mod discovery_and_ipc;
 mod js_pipeline_and_douyin;
 mod lifecycle_and_permissions;
+mod review_regressions;
 mod wasm_wit_parity;
 
 use std::net::SocketAddr;

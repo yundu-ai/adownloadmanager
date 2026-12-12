@@ -1,20 +1,22 @@
 use adm_core::{is_ftp_url, probe_request, ProbeInfo};
 use adm_ipc::{
     ConflictPolicy, DownloadOfferDto, Envelope, MediaSelectionDto, MessageBody, OfferAction,
-    RemuxBackendPreference, MAIN_QUEUE_ID,
+    OfferDownloadRequest, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::HeaderMap;
 use reqwest::Method;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use uuid::Uuid;
 
-use super::offer_finalize::{OfferPrefetchResolution, StartNowPrefetchCtx};
+use super::offer_finalize::{to_header_map, OfferPrefetchResolution, StartNowPrefetchCtx};
 use super::offer_media::{detect_media_offer_mode, remux_backend_from_pref, ConfirmedOfferSpawn};
 use super::prefetch::{PrefetchHandle, PrefetchHandoff};
 use super::{infer_name_from_url, is_media_manifest_url, DownloadManager};
+
+pub type OfferInput = OfferDownloadRequest;
 
 pub struct PendingOffer {
     pub dto: DownloadOfferDto,
@@ -25,24 +27,6 @@ pub struct PendingOffer {
     pub media_selection: Option<MediaSelectionDto>,
     pub remux_backend: RemuxBackend,
     pub is_media_offer: bool,
-}
-
-pub struct OfferInput {
-    pub browser_download_id: Option<i64>,
-    pub url: String,
-    pub final_url: Option<String>,
-    pub filename: Option<String>,
-    pub mime: Option<String>,
-    pub file_size: Option<u64>,
-    pub referer: Option<String>,
-    pub cookies: Option<String>,
-    pub user_agent: Option<String>,
-    pub headers: HashMap<String, String>,
-    pub method: Option<String>,
-    pub post_body_b64: Option<String>,
-    pub proxy_override: Option<String>,
-    pub media_selection: Option<MediaSelectionDto>,
-    pub remux_backend: Option<RemuxBackendPreference>,
 }
 
 pub struct OfferResponseInput {
@@ -124,6 +108,11 @@ impl DownloadManager {
 
         let save_dir_override =
             super::offer_finalize::take_internal_save_dir_header(&mut input.headers);
+        let (category_override, subdirectory) = super::plugins::normalize_offer_enrichment(
+            &mut input.headers,
+            input.category.as_deref(),
+            input.subdirectory.as_deref(),
+        );
 
         let explicit_offer_name = input
             .filename
@@ -241,10 +230,16 @@ impl DownloadManager {
         let filename = sanitize_task_filename(&raw_filename);
 
         let task_kind = if is_media_offer { "media" } else { "file" };
-        let (category, resolved_save_dir) = self
-            .resolve_category_and_dir(&target_url, &filename, task_kind)
+        let (category, save_dir) = self
+            .resolve_offer_category_and_dir(
+                &target_url,
+                &filename,
+                task_kind,
+                category_override,
+                save_dir_override,
+                subdirectory,
+            )
             .await;
-        let save_dir = save_dir_override.unwrap_or(resolved_save_dir);
 
         let offer_id = Uuid::new_v4().to_string();
         let prefetch = self
@@ -287,6 +282,7 @@ impl DownloadManager {
             prefetch_status,
             is_media_stream: is_media_offer,
             media_mode: media_mode.map(str::to_string),
+            plugin_metadata: input.plugin_metadata,
         };
 
         self.pending_offers.write().await.insert(
@@ -486,13 +482,6 @@ impl DownloadManager {
             }
         }
     }
-}
-
-fn to_header_map(headers: &HashMap<String, String>) -> HeaderMap {
-    headers
-        .iter()
-        .filter_map(|(k, v)| Some((HeaderName::from_bytes(k.as_bytes()).ok()?, HeaderValue::from_str(v).ok()?)))
-        .collect()
 }
 
 pub(crate) use super::title::sanitize_task_filename;

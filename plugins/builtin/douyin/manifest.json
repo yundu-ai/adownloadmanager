@@ -65,6 +65,7 @@
         {
           "kind": "global",
           "path": "RENDER_DATA",
+          "json_path": "*.aweme.detail.authorInfo.nickname",
           "url_decode": true,
           "parse_json": true
         }
@@ -103,6 +104,13 @@
           "match_key_path": "aweme_detail.aweme_id"
         },
         {
+          "kind": "global",
+          "path": "RENDER_DATA",
+          "json_path": "*.aweme.detail.desc",
+          "url_decode": true,
+          "parse_json": true
+        },
+        {
           "kind": "meta",
           "selectors": ["meta[name='description']", "meta[property='og:description']"],
           "attribute": "content"
@@ -129,6 +137,13 @@
           "url_patterns": ["/aweme/v1/web/aweme/detail", "/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post"],
           "json_path": "aweme_detail.aweme_id",
           "match_key_path": "aweme_detail.aweme_id"
+        },
+        {
+          "kind": "global",
+          "path": "RENDER_DATA",
+          "json_path": "*.aweme.detail.awemeId",
+          "url_decode": true,
+          "parse_json": true
         }
       ]
     }

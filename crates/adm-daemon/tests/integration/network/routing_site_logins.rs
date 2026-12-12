@@ -428,7 +428,7 @@ async fn per_protocol_proxies_task_proxy_override_and_active_ftp_mode_e2e() {
     let dec3 = send_req(
         &mut ws,
         5,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(99),
             url: "http://per-proto.test/c.bin".into(),
             final_url: None,
@@ -444,7 +444,8 @@ async fn per_protocol_proxies_task_proxy_override_and_active_ftp_mode_e2e() {
             proxy_override: Some(format!("http://{override_proxy_addr}")),
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
     let MessageBody::DownloadDecision { task_id: Some(t3), .. } = dec3.body else {

@@ -1,11 +1,20 @@
 // ADM MV3 Background Script (shared across Chromium Service Worker & Firefox MV3 background.scripts).
 if (typeof importScripts === "function") {
   importScripts(
-    "/background/post_cache.js", "/background/offer_manager.js", "/background/refresh_session.js",
-    "/media/rules_engine.js", "/media/capture_engine.js", "/background/capture_bridge.js",
-    "/subtitles/sniffer.js", "/subtitles/downsub_session.js", "/subtitles/bridge.js",
-    "/media/stream_pairing.js", "/media/filter.js", "/content/bulk_capture.js",
-    "/background/proxy_helper.js", "/background/ipc_transport.js"
+    "/background/post_cache.js",
+    "/background/offer_manager.js",
+    "/background/refresh_session.js",
+    "/media/rules_engine.js",
+    "/media/capture_engine.js",
+    "/background/capture_bridge.js",
+    "/subtitles/sniffer.js",
+    "/subtitles/downsub_session.js",
+    "/subtitles/bridge.js",
+    "/media/stream_pairing.js",
+    "/media/filter.js",
+    "/content/bulk_capture.js",
+    "/background/proxy_helper.js",
+    "/background/ipc_transport.js"
   );
 }
 
@@ -136,6 +145,7 @@ class AdmBridge {
   handleRuntimeMessage(msg, sender, sendResponse) {
     const subHandled = this.subtitles.handleMessage(msg, sender, sendResponse);
     if (subHandled.handled) return subHandled.async;
+    if (AdmCaptureBridge.handleMessage(msg, sender, sendResponse, this)) return true;
     if (msg.kind === "modifier_state") {
       this.altSuppressed = !!msg.suppressed;
       this.forceCaptureHeld = !!msg.forced;
@@ -175,10 +185,6 @@ class AdmBridge {
         subtitlePreferences: this.subtitlePreferences,
       });
       return false;
-    }
-    if (msg.kind === "enrich_capture_for_tab") {
-      this.replyAsync(AdmCaptureBridge.enrichCaptureForTab(sender.tab?.id ?? -1, msg, this), sendResponse);
-      return true;
     }
     if (msg.kind === "get_bulk_session") {
       this.replyAsync(getBulkSessionWithQueues(msg.sessionId, this.bulkSessions, (b, t) => this.request(b, t)), sendResponse);
@@ -237,8 +243,7 @@ class AdmBridge {
       return true;
     }
     if (msg.kind === "popup_download_media") {
-      const merged = AdmCaptureBridge.mergeStoredEnrichment(this.tabMedia, sender.tab?.id ?? msg.tabId ?? -1, msg);
-      this.replyAsync(downloadMediaRequest(merged, (b, t) => this.request(b, t)), sendResponse);
+      this.replyAsync(downloadMediaRequest(AdmCaptureBridge.mergeStoredEnrichment(this.tabMedia, sender.tab?.id ?? msg.tabId ?? -1, msg), (b, t) => this.request(b, t)), sendResponse);
       return true;
     }
     if (msg.kind === "popup_reconnect") {

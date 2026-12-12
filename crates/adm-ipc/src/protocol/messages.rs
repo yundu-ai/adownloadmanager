@@ -52,7 +52,10 @@ pub enum MessageBody {
         #[serde(default)] subtitle_preferences: SubtitlePreferences,
     },
     ListSiteRules,
-    SiteRulesList { version: u64, rules: Vec<SiteRule> },
+    SiteRulesList {
+        version: u64,
+        rules: Vec<SiteRule>,
+    },
     ImportSiteRulesJson { json: String },
     ListPlugins,
     PluginsList(PluginsListPayload),
@@ -71,23 +74,7 @@ pub enum MessageBody {
     Ping,
     Pong,
     /// Sent by extension from `downloads.onDeterminingFilename` while the browser download is paused.
-    OfferDownload {
-        browser_download_id: Option<i64>,
-        url: String,
-        #[serde(default)] final_url: Option<String>,
-        #[serde(default)] filename: Option<String>,
-        #[serde(default)] mime: Option<String>,
-        #[serde(default)] file_size: Option<u64>,
-        #[serde(default)] referer: Option<String>,
-        #[serde(default)] cookies: Option<String>,
-        #[serde(default)] user_agent: Option<String>,
-        #[serde(default)] headers: HashMap<String, String>,
-        #[serde(default)] method: Option<String>,
-        #[serde(default)] post_body_b64: Option<String>,
-        #[serde(default)] proxy_override: Option<String>,
-        #[serde(default)] media_selection: Option<MediaSelectionDto>,
-        #[serde(default)] remux_backend: Option<RemuxBackendPreference>,
-    },
+    OfferDownload(OfferDownloadRequest),
     /// Explicit direct file download request initiated from GUI or CLI.
     DownloadFile {
         url: String,
@@ -342,16 +329,29 @@ pub enum MessageBody {
         #[serde(default)] category: Option<String>,
         #[serde(default)] queue_id: Option<String>,
     },
-    DeleteTask { task_id: String, #[serde(default)] delete_file: bool },
-    DeleteAllTasks { #[serde(default)] delete_files: bool },
+    DeleteTask {
+        task_id: String,
+        #[serde(default)] delete_file: bool,
+    },
+    DeleteAllTasks {
+        #[serde(default)] delete_files: bool,
+    },
     /// Remove only completed/skipped tasks from store & memory without touching unfinished tasks.
-    ClearCompletedTasks { #[serde(default)] delete_files: bool },
+    ClearCompletedTasks {
+        #[serde(default)] delete_files: bool,
+    },
     GetSettings,
-    SettingsSnapshot { settings: AppSettings, resolved_proxy: String },
+    SettingsSnapshot {
+        settings: AppSettings,
+        resolved_proxy: String,
+    },
     UpdateSettings { settings: AppSettings },
     /// Persist a domain/URL pattern into `settings.media_panel.excluded_domains` and hot-push `ConfigUpdated`.
     ExcludeMediaPanelDomain { domain: String },
-    SettingsUpdated { settings: AppSettings, resolved_proxy: String },
+    SettingsUpdated {
+        settings: AppSettings,
+        resolved_proxy: String,
+    },
     /// Evaluate the active proxy/PAC/per-protocol/bypass route for a sample URL.
     TestProxyRoute { url: String },
     /// Result of evaluating the active proxy routing rules against a sample URL.
@@ -359,7 +359,8 @@ pub enum MessageBody {
         url: String,
         resolved_route: String,
         bypassed: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")] error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     ListCategories,
     CategoryList { categories: Vec<CategoryRule> },
@@ -380,11 +381,20 @@ pub enum MessageBody {
         #[serde(default)] quota_paused_task_ids: Vec<String>,
     },
     /// Dynamically set or clear a per-task speed limit override (in bytes/sec; `None` = unlimited).
-    SetTaskSpeedLimit { task_id: String, rate_bps: Option<u64> },
+    SetTaskSpeedLimit {
+        task_id: String,
+        rate_bps: Option<u64>,
+    },
     /// Set what action to automatically execute via `OsPlatform` when this task completes.
-    SetTaskCompletionAction { task_id: String, action: TaskCompletionAction },
+    SetTaskCompletionAction {
+        task_id: String,
+        action: TaskCompletionAction,
+    },
     /// Resolve a task paused in `"conflict"` state under `ConflictPolicy::Ask`.
-    ResolveConflict { task_id: String, policy: ConflictPolicy },
+    ResolveConflict {
+        task_id: String,
+        policy: ConflictPolicy,
+    },
     /// Broadcast to bring an already-running `adm-desktop` window to the foreground.
     FocusGui,
     GetDiagnostics,

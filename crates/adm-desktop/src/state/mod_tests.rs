@@ -263,6 +263,7 @@ fn apply_message_hydrates_all_daemon_snapshots_and_live_broadcasts() {
             prefetch_status: None,
             is_media_stream: false,
             media_mode: None,
+            plugin_metadata: Default::default(),
         },
     });
     assert_eq!(state.pending_offers.len(), 1);

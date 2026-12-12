@@ -2,7 +2,7 @@ use adm_ipc::{Envelope, MessageBody, PROTOCOL_VERSION};
 use tracing::info;
 
 use super::duplicates::DirectDownloadInput;
-use super::offers::{OfferInput, OfferResponseInput};
+use super::offers::OfferResponseInput;
 use super::refresh::RefreshCompletionInput;
 use super::task_ops::UpdateTaskPropertiesInput;
 use super::DownloadManager;
@@ -40,42 +40,7 @@ impl DownloadManager {
                 }
             }
             MessageBody::Ping => MessageBody::Pong,
-            MessageBody::OfferDownload {
-                browser_download_id,
-                url,
-                final_url,
-                filename,
-                mime,
-                file_size,
-                referer,
-                cookies,
-                user_agent,
-                headers,
-                method,
-                post_body_b64,
-                proxy_override,
-                media_selection,
-                remux_backend,
-            } => {
-                self.handle_offer_download(OfferInput {
-                    browser_download_id,
-                    url,
-                    final_url,
-                    filename,
-                    mime,
-                    file_size,
-                    referer,
-                    cookies,
-                    user_agent,
-                    headers,
-                    method,
-                    post_body_b64,
-                    proxy_override,
-                    media_selection,
-                    remux_backend,
-                })
-                .await
-            }
+            MessageBody::OfferDownload(req) => self.handle_offer_download(req).await,
             MessageBody::RespondDownloadOffer {
                 offer_id,
                 action,

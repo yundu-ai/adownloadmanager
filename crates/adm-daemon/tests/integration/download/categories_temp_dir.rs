@@ -52,7 +52,7 @@ async fn offer_and_get_pending(
     let dec = send_req(
         ws,
         seq,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(seq as i64),
             url: url.to_string(),
             final_url: None,
@@ -68,7 +68,8 @@ async fn offer_and_get_pending(
             proxy_override: None,
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
     let MessageBody::DownloadDecision {

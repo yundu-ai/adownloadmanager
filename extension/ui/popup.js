@@ -101,14 +101,14 @@ function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
       : baseSel || (attachments ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, subtitle_attachments: attachments } : null);
   chrome.runtime
     .sendMessage({
-      kind: "popup_download_media", tabId: activeTab?.id ?? -1,
+      kind: "popup_download_media",
       mediaUrl: entry.mediaUrl, mediaKind: entry.mediaKind, mime: entry.mime || null,
       sizeBytes: entry.sizeBytes ?? null, isLive: Boolean(isLive),
       pageUrl: entry.pageUrl || activeTab?.url || null, pageTitle: entry.pageTitle || activeTab?.title || null,
       filename: suggestedTitle || entry.enrichedFilename || entry.pageTitle || activeTab?.title || null,
-      enrichedFilename: entry.enrichedFilename || null, enrichedCategory: entry.enrichedCategory || null,
-      enrichedSubdirectory: entry.enrichedSubdirectory || null, enrichedMetadata: entry.enrichedMetadata || null,
-      pairedAudioUrl: pairedUrl ?? entry.pairedAudioUrl ?? null, selection: enrichedSelection, subtitleAttachments: attachments,
+      ...(globalThis.AdmEnrichmentView?.pickMediaDownloadExtras(entry, activeTab?.id) || { tabId: activeTab?.id ?? -1 }),
+      pairedAudioUrl: pairedUrl ?? entry.pairedAudioUrl ?? null,
+      selection: enrichedSelection, subtitleAttachments: attachments,
     })
     .then((resp) => {
       const fb = globalThis.AdmPanelModel?.formatDownloadFeedback(resp, isLive, msg);
@@ -284,11 +284,7 @@ function renderMediaList(mediaItems, tab) {
     titleEl.textContent = metaSuffix ? `${titleText} (${metaSuffix})` : titleText;
     headEl.appendChild(titleEl);
     div.appendChild(headEl);
-    if (Array.isArray(m.enrichedTags) && m.enrichedTags.length > 0) {
-      const row = document.createElement("div"); row.className = "tag-row";
-      for (const tg of m.enrichedTags.slice(0, 4)) { const sp = document.createElement("span"); sp.className = "tag-pill"; sp.textContent = tg; row.appendChild(sp); }
-      div.appendChild(row);
-    }
+    globalThis.AdmEnrichmentView?.appendPopupEnrichedTags(div, m);
 
     const urlEl = document.createElement("div");
     urlEl.className = "url";
@@ -464,16 +460,30 @@ document.getElementById("sync-grabber-cookie").onclick = async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const target = tab || activeTab;
     const resp = await chrome.runtime.sendMessage({
-      kind: "popup_sync_grabber_cookie", tabId: target?.id ?? null, url: target?.url || null, cookieStoreId: target?.cookieStoreId || null,
+      kind: "popup_sync_grabber_cookie",
+      tabId: target?.id ?? null,
+      url: target?.url || null,
+      cookieStoreId: target?.cookieStoreId || null,
     });
     if (resp?.ok) {
-      showSyncFeedback(msg("status_cookie_synced", "Synced cookie for {host} to Site Grabber").replace("{host}", resp.host || ""), false);
+      const text = msg("status_cookie_synced", "Synced cookie for {host} to Site Grabber").replace(
+        "{host}",
+        resp.host || ""
+      );
+      showSyncFeedback(text, false);
     } else if (resp?.errorCode === "disconnected") {
       showSyncFeedback(msg("err_cookie_sync_disconnected", "ADM daemon is not connected"), true);
     } else if (resp?.errorCode === "unsupported") {
-      showSyncFeedback(msg("err_cookie_sync_unsupported", "Current page does not support site cookies"), true);
+      showSyncFeedback(
+        msg("err_cookie_sync_unsupported", "Current page does not support site cookies"),
+        true
+      );
     } else if (resp?.errorCode === "empty") {
-      showSyncFeedback(msg("err_cookie_sync_empty", "No cookies found for {host}").replace("{host}", resp.host || ""), true);
+      const text = msg("err_cookie_sync_empty", "No cookies found for {host}").replace(
+        "{host}",
+        resp.host || ""
+      );
+      showSyncFeedback(text, true);
     } else {
       showSyncFeedback(resp?.error || msg("err_cookie_sync_failed", "Failed to sync site cookie"), true);
     }

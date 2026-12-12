@@ -19,6 +19,7 @@ const SHARED_FILES = [
   "background/refresh_session.js",
   "content/bulk_capture.js",
   "content/document.js",
+  "content/enrichment_view.js",
   "content/index.js",
   "content/panel_model.js",
   "content/selection_bubble.js",

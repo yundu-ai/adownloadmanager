@@ -77,23 +77,12 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
             if key.is_empty() || !seen.insert(key) {
                 continue;
             }
-            client.send(MessageBody::OfferDownload {
-                browser_download_id: None,
+            client.send(MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
                 url,
-                final_url: None,
-                filename: None,
-                mime: None,
-                file_size: None,
-                referer: None,
-                cookies: None,
-                user_agent: None,
                 headers: HashMap::new(),
                 method: Some("GET".to_string()),
-                post_body_b64: None,
-                proxy_override: None,
-                media_selection: None,
-                remux_backend: None,
-            });
+                ..Default::default()
+            }));
             count += 1;
         }
 

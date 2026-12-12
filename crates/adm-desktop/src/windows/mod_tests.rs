@@ -83,6 +83,7 @@ fn rich_state(lang: Language) -> DesktopState {
             prefetch_status: Some("prefetching".into()),
             is_media_stream: false,
             media_mode: None,
+            plugin_metadata: Default::default(),
         },
     });
 

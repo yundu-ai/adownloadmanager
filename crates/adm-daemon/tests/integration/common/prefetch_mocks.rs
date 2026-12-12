@@ -99,7 +99,7 @@ pub async fn offer_get_ws(
     let dec = send_req(
         ws,
         *seq,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(browser_download_id),
             url,
             final_url: None,
@@ -115,7 +115,8 @@ pub async fn offer_get_ws(
             proxy_override: None,
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
     match dec.body {

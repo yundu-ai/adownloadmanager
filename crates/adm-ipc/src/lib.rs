@@ -33,7 +33,7 @@ pub use protocol::{
     GrabberProjectStatusDto, GrabberResourceDto, GrabberTemplateDto, HealthDiagnosticsDto,
     ImportPluginRequest, InstallExternalToolRequest, ListDouyinVideosRequest,
     LogoutPublishAccountRequest, MediaProbeResultDto, MediaSelectionDto, MediaVariantDto,
-    MessageBody, NativeHostStatusDto, OfferAction, OpenDownSubRequest, PluginActionResultDto,
+    MessageBody, NativeHostStatusDto, OfferAction, OfferDownloadRequest, OpenDownSubRequest, PluginActionResultDto,
     PluginAfterDownloadRequestDto, PluginAfterDownloadResponseDto, PluginBeforeDownloadRequestDto,
     PluginBeforeDownloadResponseDto, PluginCapability, PluginFsPermissionDto,
     PluginNetworkPermissionDto, PluginPermissionsDto, PluginProcessPermissionDto,

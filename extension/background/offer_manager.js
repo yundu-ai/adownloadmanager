@@ -415,7 +415,7 @@ async function downloadMediaRequest(msg, requestFn) {
     headers, audioHeaders, pairedAudioUrl: effectiveAudioUrl, pageUrl: msg.pageUrl || null,
     selection: msg.selection || null, subtitleAttachments: msg.subtitleAttachments || null,
     proxyOverride, filename: msg.enrichedFilename || msg.filename || msg.pageTitle || "",
-    category: entry.enrichedCategory, subdirectory: entry.enrichedSubdirectory, metadata: entry.enrichedMetadata,
+    category: entry.enrichedCategory, subdirectory: entry.enrichedSubdirectory, pluginMetadata: entry.enrichedMetadata,
   };
   const useOffer = !msg.isLive && msg.confirmOffer !== false;
   const payload = useOffer

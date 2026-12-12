@@ -188,7 +188,7 @@ async fn paired_media_offer_opens_popup_and_remuxes_on_confirm_and_respects_sile
     let dec = send_req(
         &mut ws,
         1,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: None,
             url: format!("{base}/v1/media-video-avc1/"),
             final_url: None,
@@ -207,7 +207,8 @@ async fn paired_media_offer_opens_popup_and_remuxes_on_confirm_and_respects_sile
                 ..Default::default()
             }),
             remux_backend: Some(RemuxBackendPreference::Native),
-        },
+            ..Default::default()
+        }),
     )
     .await;
 
@@ -287,7 +288,7 @@ async fn paired_media_offer_opens_popup_and_remuxes_on_confirm_and_respects_sile
     let silent_dec = send_req(
         &mut ws,
         5,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: None,
             url: format!("{base}/v2/media-video-avc1/"),
             final_url: None,
@@ -306,7 +307,8 @@ async fn paired_media_offer_opens_popup_and_remuxes_on_confirm_and_respects_sile
                 ..Default::default()
             }),
             remux_backend: Some(RemuxBackendPreference::Native),
-        },
+            ..Default::default()
+        }),
     )
     .await;
     let MessageBody::DownloadDecision {

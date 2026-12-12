@@ -97,6 +97,47 @@ pub struct DownloadOfferDto {
     pub is_media_stream: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub plugin_metadata: std::collections::BTreeMap<String, String>,
+}
+
+/// Request payload for `MessageBody::OfferDownload` (flattened at top-level JSON).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct OfferDownloadRequest {
+    pub browser_download_id: Option<i64>,
+    pub url: String,
+    #[serde(default)]
+    pub final_url: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub mime: Option<String>,
+    #[serde(default)]
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub referer: Option<String>,
+    #[serde(default)]
+    pub cookies: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub post_body_b64: Option<String>,
+    #[serde(default)]
+    pub proxy_override: Option<String>,
+    #[serde(default)]
+    pub media_selection: Option<MediaSelectionDto>,
+    #[serde(default)]
+    pub remux_backend: Option<RemuxBackendPreference>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub subdirectory: Option<String>,
+    #[serde(default)]
+    pub plugin_metadata: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

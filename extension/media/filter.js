@@ -457,13 +457,16 @@
       remux_backend: null,
     };
     const cat = String(options.category || entry?.enrichedCategory || "").trim();
-    if (cat) { offer.category = cat; offer.headers["X-ADM-Category"] = cat; }
+    if (cat) offer.category = cat;
     const subdir = String(options.subdirectory || entry?.enrichedSubdirectory || "").trim();
-    if (subdir) { offer.subdirectory = subdir; offer.headers["X-ADM-Subdirectory"] = subdir; }
-    const meta = options.metadata || entry?.enrichedMetadata;
-    if (meta && typeof meta === "object" && Object.keys(meta).length > 0) {
-      offer.metadata = { ...meta };
-      offer.headers["X-ADM-Metadata"] = JSON.stringify(offer.metadata);
+    if (subdir) offer.subdirectory = subdir;
+    const meta = options.pluginMetadata || options.metadata || entry?.enrichedMetadata;
+    if (meta && typeof meta === "object") {
+      const normalized = {};
+      for (const [k, v] of Object.entries(meta)) {
+        if (v != null) normalized[k] = typeof v === "string" ? v : String(v);
+      }
+      if (Object.keys(normalized).length > 0) offer.plugin_metadata = normalized;
     }
     return offer;
   }

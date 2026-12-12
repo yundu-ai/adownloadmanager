@@ -6,36 +6,41 @@
   window.__adm_cs_init__ = true;
 
   let matchedRules = [];
-  let matchedCaptureRules = [];
   let forceCaptureHotkey = "Alt+Shift";
   let bypassCaptureHotkey = "Alt";
-  let mediaPanelSettings = globalThis.AdmMediaFilter ? globalThis.AdmMediaFilter.normalizeMediaPanelSettings(null) : null;
+  let mediaPanelSettings = globalThis.AdmMediaFilter
+    ? globalThis.AdmMediaFilter.normalizeMediaPanelSettings(null)
+    : null;
   let currentModifierMode = "normal";
-  let domScanTimer = null, enrichTimer = null, lastEnrichSig = "", hasCaptureTarget = false;
-  const reportedDomUrls = new Set(), heldKeys = new Set();
-  const captureBuf = globalThis.AdmCapture?.createPageCaptureBuffer?.() || null;
+  let domScanTimer = null;
+  const reportedDomUrls = new Set();
+  const heldKeys = new Set();
   let latestTimedtextContext = null;
   let tabSubtitleState = { tracks: [], translationLanguages: [] };
+  const captureEnricher = globalThis.AdmEnrichmentView?.createCaptureEnrichCoordinator?.(extractPageTitle) || null;
 
   // Inject MAIN-world script at document_start
   try {
     const s = document.createElement("script");
     s.src = chrome.runtime.getURL("content/document.js");
-    s.onload = () => { s.remove(); pushRulesToMainWorld(); };
+    s.onload = () => {
+      s.remove();
+      pushRulesToMainWorld();
+    };
     (document.head || document.documentElement).appendChild(s);
   } catch {}
 
   function pushRulesToMainWorld() {
     try {
       window.postMessage(
-        { channel: "__ADM_SITE_RULES__", rules: matchedRules, captureRules: matchedCaptureRules, mediaPanel: mediaPanelSettings },
+        { channel: "__ADM_SITE_RULES__", rules: matchedRules, captureRules: captureEnricher?.getRules() || [], mediaPanel: mediaPanelSettings },
         "*"
       );
     } catch {}
   }
 
   function extractPageTitle() {
-    for (const rule of [...matchedCaptureRules, ...matchedRules]) {
+    for (const rule of [...(captureEnricher?.getRules() || []), ...matchedRules]) {
       if (rule.title_selector) {
         try {
           const el = document.querySelector(rule.title_selector);
@@ -44,31 +49,9 @@
         } catch {}
       }
     }
-    const ogTitle = document.head?.querySelector('meta[property="og:title"]')?.getAttribute("content") || "";
+    const ogTitle =
+      document.head?.querySelector('meta[property="og:title"]')?.getAttribute("content") || "";
     return (document.title || ogTitle || "").trim();
-  }
-
-  function scheduleCaptureEnrich(force = false) {
-    if (!hasCaptureTarget || !globalThis.AdmCapture) return;
-    if (force) lastEnrichSig = "";
-    if (enrichTimer) clearTimeout(enrichTimer);
-    enrichTimer = setTimeout(() => {
-      enrichTimer = null;
-      const pageTitle = extractPageTitle();
-      const snap = globalThis.AdmCapture.collectFieldsForRules(matchedCaptureRules, {
-        document, pageUrl: location.href, pageTitle,
-        globals: captureBuf?.globals, responses: captureBuf?.responses,
-      });
-      const sig = `${location.href}|${pageTitle}|${JSON.stringify(snap.fields)}|${(captureBuf?.responses || []).length}`;
-      if (!force && sig === lastEnrichSig) return;
-      lastEnrichSig = sig;
-      chrome.runtime.sendMessage({
-        kind: "enrich_capture_for_tab", pageUrl: location.href, host: location.hostname,
-        pageTitle, fields: snap.fields, rawSnapshots: snap.rawSnapshots,
-      }).then((resp) => {
-        if (resp?.ok) window.__adm_floating_bar__?.applyEnrichment?.(resp);
-      }).catch(() => {});
-    }, 220);
   }
 
   function reportSniffedMedia(entryInput, bypassFilter = false) {
@@ -127,28 +110,32 @@
     };
     window.__adm_floating_bar__?.addMedia(entry);
     chrome.runtime.sendMessage({ kind: "media_sniffed", ...entry }).catch(() => {});
-    hasCaptureTarget = true;
-    scheduleCaptureEnrich();
+    captureEnricher?.markTargetAndSchedule();
   }
 
   function reportSniffedSubtitles(tracks, translationLanguages, replaceProtocol, replaceCid) {
     if (!globalThis.AdmSubtitles) return;
     tabSubtitleState.tracks = globalThis.AdmSubtitles.mergeAndDeduplicateSubtitles(
-      tabSubtitleState.tracks, tracks || [], { replaceProtocol, replaceCid }
+      tabSubtitleState.tracks,
+      tracks || [],
+      { replaceProtocol, replaceCid }
     );
     if (Array.isArray(translationLanguages) && translationLanguages.length > 0) {
       tabSubtitleState.translationLanguages = translationLanguages;
     }
     const payload = {
-      kind: "subtitles_sniffed", tracks: tabSubtitleState.tracks,
-      translationLanguages: tabSubtitleState.translationLanguages, timedtextContext: latestTimedtextContext,
-      replaceProtocol: replaceProtocol || null, replaceCid: replaceCid || null,
-      pageUrl: location.href, pageTitle: extractPageTitle(),
+      kind: "subtitles_sniffed",
+      tracks: tabSubtitleState.tracks,
+      translationLanguages: tabSubtitleState.translationLanguages,
+      timedtextContext: latestTimedtextContext,
+      replaceProtocol: replaceProtocol || null,
+      replaceCid: replaceCid || null,
+      pageUrl: location.href,
+      pageTitle: extractPageTitle(),
     };
     window.__adm_floating_bar__?.setSubtitles?.(payload);
     chrome.runtime.sendMessage(payload).catch(() => {});
-    hasCaptureTarget = true;
-    scheduleCaptureEnrich();
+    captureEnricher?.markTargetAndSchedule();
   }
 
   function scanDomMedia() {
@@ -191,14 +178,21 @@
   }
 
   function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey, mediaPanel, subtitlePreferences, captureRules) {
-    if (globalThis.AdmRules) matchedRules = globalThis.AdmRules.matchSiteRulesForHost(location.hostname, allRules || []);
-    matchedCaptureRules = globalThis.AdmCapture
-      ? globalThis.AdmCapture.matchCaptureRulesForHost(location.hostname, captureRules || [], allRules || [])
-      : matchedRules;
-    if (typeof autoBest === "boolean") window.__adm_floating_bar__?.setAutoBestQuality(autoBest);
-    if (subtitlePreferences) window.__adm_floating_bar__?.setSubtitlePreferences?.(subtitlePreferences);
-    if (typeof forceHotkey === "string" && forceHotkey.trim()) forceCaptureHotkey = forceHotkey.trim();
-    if (typeof bypassHotkey === "string" && bypassHotkey.trim()) bypassCaptureHotkey = bypassHotkey.trim();
+    if (globalThis.AdmRules) {
+      matchedRules = globalThis.AdmRules.matchSiteRulesForHost(location.hostname, allRules || []);
+    }
+    if (typeof autoBest === "boolean") {
+      window.__adm_floating_bar__?.setAutoBestQuality(autoBest);
+    }
+    if (subtitlePreferences) {
+      window.__adm_floating_bar__?.setSubtitlePreferences?.(subtitlePreferences);
+    }
+    if (typeof forceHotkey === "string" && forceHotkey.trim()) {
+      forceCaptureHotkey = forceHotkey.trim();
+    }
+    if (typeof bypassHotkey === "string" && bypassHotkey.trim()) {
+      bypassCaptureHotkey = bypassHotkey.trim();
+    }
     if (mediaPanel !== undefined && globalThis.AdmMediaFilter) {
       mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(mediaPanel);
       window.__adm_floating_bar__?.setMediaPanelSettings(mediaPanelSettings);
@@ -206,8 +200,8 @@
       reportedDomUrls.clear();
       scheduleDomMediaScan();
     }
+    captureEnricher?.syncRules(captureRules, allRules, matchedRules);
     pushRulesToMainWorld();
-    if (hasCaptureTarget) scheduleCaptureEnrich(true);
   }
 
   function collectDomLinks(scope) {
@@ -257,8 +251,13 @@
     .then((resp) => {
       if (resp) {
         syncSiteRules(
-          resp.siteRules, resp.mediaAutoBestQuality, resp.forceCaptureHotkey,
-          resp.bypassCaptureHotkey, resp.mediaPanel, resp.subtitlePreferences, resp.captureRules
+          resp.siteRules,
+          resp.mediaAutoBestQuality,
+          resp.forceCaptureHotkey,
+          resp.bypassCaptureHotkey,
+          resp.mediaPanel,
+          resp.subtitlePreferences,
+          resp.captureRules
         );
       }
     })
@@ -271,7 +270,7 @@
       mo.observe(document.body, { childList: true, subtree: true });
     }
   };
-  document.addEventListener("play", () => scheduleCaptureEnrich(true), true);
+  document.addEventListener("play", () => captureEnricher?.schedule(true), true);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", startDomWatcher, { once: true });
   } else {
@@ -340,33 +339,55 @@
         }
       }
     } else if (ev.data.channel === "__ADM_CAPTURE_SNAPSHOT__" && ev.data.globals) {
-      captureBuf?.mergeGlobals(ev.data.globals);
-      scheduleCaptureEnrich();
+      captureEnricher?.onGlobalsSnapshot(ev.data.globals);
     } else if (ev.data.channel === "__ADM_RULE_INSPECT__" && globalThis.AdmRules) {
-      captureBuf?.recordResponse(ev.data.url, ev.data.text);
-      const inspectRules = matchedCaptureRules.length > 0 ? matchedCaptureRules : matchedRules;
-      for (const rule of inspectRules) {
-        const extracted = globalThis.AdmRules.extractMediaFromSiteRule(rule, ev.data.url, ev.data.text);
+      captureEnricher?.onRuleResponse(ev.data.url, ev.data.text);
+      for (const rule of captureEnricher?.getInspectRules(matchedRules) || matchedRules) {
+        const extracted = globalThis.AdmRules.extractMediaFromSiteRule(
+          rule,
+          ev.data.url,
+          ev.data.text
+        );
         for (const item of extracted) {
-          reportSniffedMedia({ mediaUrl: item.mediaUrl, mediaKind: item.mediaKind, isDrmHint: false }, true);
+          reportSniffedMedia(
+            { mediaUrl: item.mediaUrl, mediaKind: item.mediaKind, isDrmHint: false },
+            true
+          );
         }
         if (globalThis.AdmSubtitles) {
-          const subRes = globalThis.AdmSubtitles.extractSubtitlesFromSiteRule(rule, ev.data.url, ev.data.text, { timedtextContext: latestTimedtextContext });
+          const subRes = globalThis.AdmSubtitles.extractSubtitlesFromSiteRule(
+            rule,
+            ev.data.url,
+            ev.data.text,
+            { timedtextContext: latestTimedtextContext }
+          );
           if (subRes.tracks.length > 0) {
-            const replaceProto = subRes.protocol === "bilibili_bcc" || subRes.protocol === "youtube_timedtext" ? subRes.protocol : null;
-            reportSniffedSubtitles(subRes.tracks, subRes.translationLanguages, replaceProto, subRes.cid);
+            const replaceProto =
+              subRes.protocol === "bilibili_bcc" || subRes.protocol === "youtube_timedtext"
+                ? subRes.protocol
+                : null;
+            reportSniffedSubtitles(
+              subRes.tracks,
+              subRes.translationLanguages,
+              replaceProto,
+              subRes.cid
+            );
           }
         }
       }
-      scheduleCaptureEnrich();
     }
   });
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.kind === "site_rules_updated") {
       syncSiteRules(
-        msg.siteRules, msg.mediaAutoBestQuality, msg.forceCaptureHotkey,
-        msg.bypassCaptureHotkey, msg.mediaPanel, msg.subtitlePreferences, msg.captureRules
+        msg.siteRules,
+        msg.mediaAutoBestQuality,
+        msg.forceCaptureHotkey,
+        msg.bypassCaptureHotkey,
+        msg.mediaPanel,
+        msg.subtitlePreferences,
+        msg.captureRules
       );
     } else if (msg?.kind === "tab_media_detected" && msg.entry) {
       window.__adm_floating_bar__?.addMedia(msg.entry);

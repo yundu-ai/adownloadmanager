@@ -44,6 +44,7 @@
         "subtitles/panel_renderer.js",
         "media/stream_pairing.js",
         "media/filter.js",
+        "content/enrichment_view.js",
         "content/panel_model.js",
         "content/bulk_capture.js",
         "content/shadow_panel.js",

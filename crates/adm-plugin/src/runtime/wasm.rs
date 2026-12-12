@@ -1,7 +1,7 @@
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Config, Engine, Store};
@@ -10,6 +10,8 @@ use wasmtime_wasi::{ResourceTable, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiVie
 use crate::host::{PluginHostBridge, PluginHttpRequest};
 use crate::runtime::HookKind;
 use crate::{PluginError, Result};
+
+const EPOCH_TICK_MS: u64 = 50;
 
 wasmtime::component::bindgen!({
     path: "../../wit/adm-plugin/world.wit",
@@ -106,30 +108,60 @@ fn shared_wasm_engine() -> Result<&'static Engine> {
         config.wasm_component_model(true);
         config.consume_fuel(true);
         config.epoch_interruption(true);
-        Engine::new(&config).map_err(|e| e.to_string())
+        let engine = Engine::new(&config).map_err(|e| e.to_string())?;
+        // Single monotonic background ticker advances epoch every EPOCH_TICK_MS so each Store's
+        // independent deadline cannot prematurely interrupt concurrent healthy Wasm invocations.
+        let ticker_engine = engine.clone();
+        let _ = std::thread::Builder::new()
+            .name("adm-wasm-epoch-ticker".to_string())
+            .spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(EPOCH_TICK_MS));
+                ticker_engine.increment_epoch();
+            });
+        Ok(engine)
     });
     res.as_ref()
         .map_err(|e| PluginError::Runtime(format!("wasmtime engine init failed: {e}")))
 }
 
-/// Validate that raw bytes compile as a valid WebAssembly Component implementing `adm:plugin@0.1.0/plugin`.
+fn compile_or_cached_component(engine: &Engine, bytes: &[u8]) -> Result<Component> {
+    static CACHE: OnceLock<Mutex<HashMap<[u8; 32], Component>>> = OnceLock::new();
+    let key: [u8; 32] = Sha256::digest(bytes).into();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(existing) = guard.get(&key) {
+            return Ok(existing.clone());
+        }
+    }
+    let compiled = Component::new(engine, bytes)
+        .map_err(|e| PluginError::InvalidPackage(format!("Invalid Wasm Component: {e}")))?;
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 64 {
+            guard.clear();
+        }
+        guard.insert(key, compiled.clone());
+    }
+    Ok(compiled)
+}
+
+/// Validate and warm-cache raw bytes as a valid WebAssembly Component implementing `adm:plugin@0.1.0/plugin`.
 pub fn validate_wasm_component(bytes: &[u8]) -> Result<()> {
     let engine = shared_wasm_engine()?;
-    let _component = Component::new(engine, bytes)
-        .map_err(|e| PluginError::InvalidPackage(format!("Invalid Wasm Component: {e}")))?;
+    let _ = compile_or_cached_component(engine, bytes)?;
     Ok(())
 }
 
 /// Execute a WebAssembly Component Model (WIT) plugin hook with strict `fuel` budget
-/// and wall-clock epoch interruption timeout.
+/// and independent per-store epoch deadline timeout.
 pub fn invoke_wasm_hook(
     bytes: &[u8],
     hook: HookKind,
     request: &Value,
     bridge: PluginHostBridge,
+    timeout_ms: u64,
 ) -> Result<Option<Value>> {
     let engine = shared_wasm_engine()?;
-    let component = Component::new(engine, bytes)
+    let component = compile_or_cached_component(engine, bytes)
         .map_err(|e| PluginError::Runtime(format!("Wasm Component compile failed: {e}")))?;
 
     let mut linker: Linker<WasmPluginState> = Linker::new(engine);
@@ -151,54 +183,38 @@ pub fn invoke_wasm_hook(
     store
         .set_fuel(hook.wasm_fuel_limit())
         .map_err(|e| PluginError::Runtime(format!("Wasm fuel config failed: {e}")))?;
-    store.set_epoch_deadline(1);
+    let ticks = timeout_ms.div_ceil(EPOCH_TICK_MS).max(2);
+    store.set_epoch_deadline(ticks);
 
-    let timeout_ms = hook.timeout_ms();
-    let done = Arc::new(AtomicBool::new(false));
-    let done_watchdog = Arc::clone(&done);
-    let engine_watchdog = engine.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(timeout_ms));
-        if !done_watchdog.load(Ordering::Relaxed) {
-            engine_watchdog.increment_epoch();
+    let bindings = Plugin::instantiate(&mut store, &component, &linker)
+        .map_err(|e| PluginError::Runtime(format!("Wasm Component instantiation failed: {e}")))?;
+    let req_json = serde_json::to_string(request)?;
+    let hooks = bindings.adm_plugin_hooks();
+    let raw = match hook {
+        HookKind::CaptureEnrich => hooks.call_on_capture_enrich(&mut store, &req_json),
+        HookKind::ResolveUrl => hooks.call_on_resolve_url(&mut store, &req_json),
+        HookKind::BeforeDownload => hooks.call_before_download(&mut store, &req_json),
+        HookKind::AfterDownload => hooks.call_after_download(&mut store, &req_json),
+    }
+    .map_err(|e| classify_wasm_trap(e, timeout_ms))?;
+
+    let opt_json = raw.map_err(|msg| {
+        if msg.contains("Permission denied") || msg.contains("not permitted") {
+            PluginError::PermissionDenied(msg)
+        } else {
+            PluginError::Runtime(format!("Wasm hook returned error: {msg}"))
         }
-    });
+    })?;
 
-    let call_result = (|| -> Result<Option<Value>> {
-        let bindings = Plugin::instantiate(&mut store, &component, &linker)
-            .map_err(|e| PluginError::Runtime(format!("Wasm Component instantiation failed: {e}")))?;
-        let req_json = serde_json::to_string(request)?;
-        let hooks = bindings.adm_plugin_hooks();
-        let raw = match hook {
-            HookKind::CaptureEnrich => hooks.call_on_capture_enrich(&mut store, &req_json),
-            HookKind::ResolveUrl => hooks.call_on_resolve_url(&mut store, &req_json),
-            HookKind::BeforeDownload => hooks.call_before_download(&mut store, &req_json),
-            HookKind::AfterDownload => hooks.call_after_download(&mut store, &req_json),
-        }
-        .map_err(|e| classify_wasm_trap(e, timeout_ms))?;
-
-        let opt_json = raw.map_err(|msg| {
-            if msg.contains("Permission denied") || msg.contains("not permitted") {
-                PluginError::PermissionDenied(msg)
-            } else {
-                PluginError::Runtime(format!("Wasm hook returned error: {msg}"))
-            }
-        })?;
-
-        let Some(json_str) = opt_json else {
-            return Ok(None);
-        };
-        let parsed: Value = serde_json::from_str(&json_str).map_err(|e| {
-            PluginError::Runtime(format!("Wasm hook returned invalid JSON: {e}"))
-        })?;
-        if parsed.is_null() {
-            return Ok(None);
-        }
-        Ok(Some(parsed))
-    })();
-
-    done.store(true, Ordering::Relaxed);
-    call_result
+    let Some(json_str) = opt_json else {
+        return Ok(None);
+    };
+    let parsed: Value = serde_json::from_str(&json_str)
+        .map_err(|e| PluginError::Runtime(format!("Wasm hook returned invalid JSON: {e}")))?;
+    if parsed.is_null() {
+        return Ok(None);
+    }
+    Ok(Some(parsed))
 }
 
 fn classify_wasm_trap(err: wasmtime::Error, timeout_ms: u64) -> PluginError {

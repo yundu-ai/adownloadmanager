@@ -151,7 +151,13 @@
     };
   }
 
-  const api = { enrichCaptureForTab, mergeStoredEnrichment };
+  function handleMessage(msg, sender, sendResponse, bridge) {
+    if (msg?.kind !== "enrich_capture_for_tab") return false;
+    bridge.replyAsync(enrichCaptureForTab(sender?.tab?.id ?? -1, msg, bridge), sendResponse);
+    return true;
+  }
+
+  const api = { enrichCaptureForTab, mergeStoredEnrichment, handleMessage };
   root.AdmCaptureBridge = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

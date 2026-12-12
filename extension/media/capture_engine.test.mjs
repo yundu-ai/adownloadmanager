@@ -14,17 +14,10 @@ const captureBridge = require("../background/capture_bridge.js");
 
 const extDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(extDir, "..");
-const douyinManifest = JSON.parse(
-  fs.readFileSync(path.join(repoRoot, "plugins", "builtin", "douyin", "manifest.json"), "utf8")
-);
+const douyinManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugins", "builtin", "douyin", "manifest.json"), "utf8"));
 const douyinRule = {
-  id: "plugin.builtin.douyin",
-  plugin_id: douyinManifest.id,
-  name: douyinManifest.name,
-  enabled: true,
-  priority: douyinManifest.priority,
-  ...douyinManifest.capture,
-  supports_enrich_hook: true,
+  id: "plugin.builtin.douyin", plugin_id: douyinManifest.id, name: douyinManifest.name,
+  enabled: true, priority: douyinManifest.priority, ...douyinManifest.capture, supports_enrich_hook: true,
 };
 
 // Lightweight CSS-selector-capable mock DOM for Node tests (no jsdom needed).
@@ -40,27 +33,18 @@ function matchesSimple(el, sel) {
   let m;
   while ((m = attrRe.exec(rest)) !== null) {
     const val = el.getAttribute(m[1]);
-    if (val == null) return false;
-    if (m[2] === "=" && val !== m[3]) return false;
-    if (m[2] === "*=" && !val.includes(m[3])) return false;
+    if (val == null || (m[2] === "=" && val !== m[3]) || (m[2] === "*=" && !val.includes(m[3]))) return false;
   }
   rest = rest.replace(attrRe, "");
-  for (const cls of (rest.match(/\.[a-zA-Z0-9_-]+/g) || []).map((c) => c.slice(1))) {
-    if (!el._classes.has(cls)) return false;
-  }
-  return true;
+  return (rest.match(/\.[a-zA-Z0-9_-]+/g) || []).every((c) => el._classes.has(c.slice(1)));
 }
 
 function matchesSelector(el, selector) {
   for (const branch of String(selector || "").split(",").map((s) => s.trim()).filter(Boolean)) {
     const parts = branch.split(/\s+/).filter(Boolean);
     if (!matchesSimple(el, parts[parts.length - 1])) continue;
-    let cur = el.parentElement;
-    let idx = parts.length - 2;
-    while (idx >= 0 && cur) {
-      if (matchesSimple(cur, parts[idx])) idx--;
-      cur = cur.parentElement;
-    }
+    let cur = el.parentElement, idx = parts.length - 2;
+    while (idx >= 0 && cur) { if (matchesSimple(cur, parts[idx])) idx--; cur = cur.parentElement; }
     if (idx < 0) return true;
   }
   return false;
@@ -69,34 +53,17 @@ function matchesSelector(el, selector) {
 function mkEl(tag, opts = {}, children = []) {
   const attrs = { ...(opts.attrs || {}) };
   if (opts.id) attrs.id = opts.id;
-  const classes = new Set(String(opts.className || "").split(/\s+/).filter(Boolean));
   const node = {
-    tagName: tag.toUpperCase(),
-    _classes: classes,
-    _attrs: attrs,
-    textContent: opts.text || "",
-    paused: opts.paused ?? true,
-    ended: opts.ended ?? false,
-    readyState: opts.readyState ?? 4,
-    src: opts.src || attrs.src || "",
-    currentSrc: opts.src || attrs.src || "",
-    hidden: !!opts.hidden,
-    style: opts.style || {},
-    parentElement: null,
-    children: [],
+    tagName: tag.toUpperCase(), _classes: new Set(String(opts.className || "").split(/\s+/).filter(Boolean)),
+    _attrs: attrs, textContent: opts.text || "", paused: opts.paused ?? true, ended: opts.ended ?? false,
+    readyState: opts.readyState ?? 4, src: opts.src || attrs.src || "", currentSrc: opts.src || attrs.src || "",
+    hidden: !!opts.hidden, style: opts.style || {}, parentElement: null, children: [],
     getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? String(attrs[k]) : null; },
     getBoundingClientRect() { return opts.rect || { left: 0, top: 0, right: 400, bottom: 720, width: 400, height: 720 }; },
     matches(sel) { return matchesSelector(node, sel); },
     closest(sel) { for (let c = node; c; c = c.parentElement) if (c.matches(sel)) return c; return null; },
     contains(target) { for (let c = target; c; c = c.parentElement) if (c === node) return true; return false; },
-    querySelectorAll(sel) {
-      const out = [];
-      const walk = (n) => {
-        for (const ch of n.children) { if (ch.matches(sel)) out.push(ch); walk(ch); }
-      };
-      walk(node);
-      return out;
-    },
+    querySelectorAll(sel) { const out = []; const walk = (n) => { for (const ch of n.children) { if (ch.matches(sel)) out.push(ch); walk(ch); } }; walk(node); return out; },
     querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
   };
   for (const ch of children) { ch.parentElement = node; node.children.push(ch); }
@@ -106,8 +73,7 @@ function mkEl(tag, opts = {}, children = []) {
 function mkDoc(children, url = "https://www.douyin.com/", viewport = { innerWidth: 1280, innerHeight: 720 }) {
   const root = mkEl("html", {}, children);
   return {
-    location: { href: url },
-    defaultView: viewport,
+    location: { href: url }, defaultView: viewport,
     querySelector: (sel) => root.querySelector(sel),
     querySelectorAll: (sel) => root.querySelectorAll(sel),
     getElementById: (id) => root.querySelector(`[id='${id}']`),
@@ -217,13 +183,13 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     assert.equal(fields.description, "弹窗里的清晰简介");
   });
 
-  it("follows multi-source fallback chain: DOM missing -> response_json (match_key_path) -> global RENDER_DATA -> meta", () => {
+  it("follows multi-source fallback chain with generic response_json wildcards and declarative global.json_path", () => {
     const pageUrl = "https://www.douyin.com/video/749999";
     const emptyDom = mkDoc([
       mkEl("meta", { attrs: { name: "description", content: "来自Meta的兜底简介" } }),
     ], pageUrl);
 
-    // 1. DOM missing -> response_json correlates exact item by match_key_path across multi-item feed array!
+    // 1. DOM missing -> response_json correlates exact item via already-extracted video_id
     const feedJson = JSON.stringify({
       aweme_list: [
         { aweme_id: "741111", desc: "错误视频简介", author: { nickname: "错误作者" } },
@@ -239,45 +205,69 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     assert.equal(viaResponse.fields.author, "JSON作者");
     assert.equal(viaResponse.fields.description, "响应JSON关联的准确简介");
 
-    // 2. DOM + response_json missing -> global RENDER_DATA (url_decode + parse_json) for author, and meta for description!
-    const encodedRenderData = encodeURIComponent(
-      JSON.stringify({ app: { videoDetail: { awemeId: "749999", authorInfo: { nickname: "SSR渲染作者" } } } })
-    );
-    const viaGlobalAndMeta = capture.collectFieldsForRule(douyinRule, {
-      document: emptyDom,
-      pageUrl,
-      responses: [{ url: "https://www.douyin.com/aweme/v1/web/aweme/detail", text: JSON.stringify({ aweme_detail: { aweme_id: "999999", desc: "别的视频", author: { nickname: "别的作者" } } }) }],
-      globals: { RENDER_DATA: encodedRenderData },
+    // 1b. Douyin manifest global RENDER_DATA uses declarative wildcard json_path (*.aweme.detail.*)
+    const douyinRenderData = encodeURIComponent(JSON.stringify({ "41": { aweme: { detail: { awemeId: "749999", authorInfo: { nickname: "SSR渲染作者" }, desc: "SSR简介" } } } }));
+    const viaDouyinGlobal = capture.collectFieldsForRule(douyinRule, {
+      document: emptyDom, pageUrl, globals: { RENDER_DATA: douyinRenderData },
     });
-    assert.equal(viaGlobalAndMeta.fields.author, "SSR渲染作者");
-    assert.equal(viaGlobalAndMeta.fields.description, "来自Meta的兜底简介");
-    assert.equal(viaGlobalAndMeta.rawSnapshots.RENDER_DATA.app.videoDetail.authorInfo.nickname, "SSR渲染作者");
+    assert.equal(viaDouyinGlobal.fields.author, "SSR渲染作者");
+    assert.equal(viaDouyinGlobal.fields.description, "SSR简介");
 
-    // 3. Also reads <script id="RENDER_DATA"> directly from document when globals snapshot not yet arrived.
-    const docWithScript = mkDoc([
-      mkEl("script", { id: "RENDER_DATA", text: encodedRenderData }),
-    ], pageUrl);
-    const viaScript = capture.collectFieldsForRule(douyinRule, { document: docWithScript, pageUrl });
-    assert.equal(viaScript.fields.author, "SSR渲染作者");
+    // 2. Pure generic wildcard response_json + declarative global.json_path (dot-path, wildcard, and scalar global)
+    const encodedState = encodeURIComponent(
+      JSON.stringify({ app: { detail: { id: "item-42", creator: { name: "SSR通用作者" } } } })
+    );
+    const genericRule = {
+      id: "generic.test",
+      host_patterns: ["example.test"],
+      fields: {
+        item_id: [{ kind: "url_regex", regex: "/watch/([a-z0-9-]+)", group: 1 }],
+        author: [
+          { kind: "response_json", url_patterns: ["/api/feed"], match_key_path: "data.items.*.id", json_path: "data.items.*.creator.name" },
+          { kind: "global", path: "PAGE_STATE", url_decode: true, parse_json: true, json_path: "*.detail.creator.name" },
+        ],
+        direct_scalar: [{ kind: "global", path: "DIRECT_LABEL" }],
+        object_without_json_path: [{ kind: "global", path: "PAGE_STATE", url_decode: true, parse_json: true }],
+        description: [{ kind: "meta", selectors: ["meta[name='description']"], attribute: "content" }],
+      },
+    };
+    const genericFeed = JSON.stringify({
+      data: { items: [{ id: "item-1", creator: { name: "Wrong" } }, { id: "item-42", creator: { name: "WildcardAuthor" } }] },
+    });
+    const viaWildcardResp = capture.collectFieldsForRule(genericRule, {
+      document: emptyDom, pageUrl: "https://example.test/watch/item-42",
+      responses: [{ url: "https://example.test/api/feed", text: genericFeed }],
+      globals: { PAGE_STATE: encodedState, DIRECT_LABEL: 1080 },
+    });
+    assert.equal(viaWildcardResp.fields.item_id, "item-42");
+    assert.equal(viaWildcardResp.fields.author, "WildcardAuthor");
+    assert.equal(viaWildcardResp.fields.direct_scalar, "1080");
+    assert.equal(viaWildcardResp.fields.object_without_json_path, null);
+    assert.equal(viaWildcardResp.rawSnapshots.PAGE_STATE.app.detail.creator.name, "SSR通用作者");
+    // Also correlates via explicit ctx.matchKeys when no URL/DOM ID field exists
+    const viaCtxKey = capture.collectFieldsForRule(
+      { id: "ctx.key", host_patterns: ["example.test"], fields: { author: genericRule.fields.author } },
+      { document: emptyDom, pageUrl: "https://example.test/feed", matchKeys: ["item-42"], responses: [{ url: "https://example.test/api/feed", text: genericFeed }] }
+    );
+    assert.equal(viaCtxKey.fields.author, "WildcardAuthor");
+
+    // 3. Mismatched response_json falls back cleanly to global.json_path and <script id="..."> + meta
+    const viaGlobal = capture.collectFieldsForRule(genericRule, {
+      document: emptyDom, pageUrl: "https://example.test/watch/item-42",
+      responses: [{ url: "https://example.test/api/feed", text: JSON.stringify({ data: { items: [{ id: "other", creator: { name: "Other" } }] } }) }],
+      globals: { PAGE_STATE: encodedState },
+    });
+    assert.equal(viaGlobal.fields.author, "SSR通用作者");
+    assert.equal(viaGlobal.fields.description, "来自Meta的兜底简介");
+
+    const docWithScript = mkDoc([mkEl("script", { id: "PAGE_STATE", text: encodedState })], "https://example.test/watch/item-42");
+    assert.equal(capture.collectFieldsForRule(genericRule, { document: docWithScript, pageUrl: "https://example.test/watch/item-42" }).fields.author, "SSR通用作者");
   });
 
   it("maintains full legacy SiteRule compatibility and deterministic priority + domain specificity ranking", () => {
     const legacyRules = [
-      {
-        id: "legacy_bili",
-        name: "Legacy Bilibili",
-        host_patterns: ["*.bilibili.com"],
-        title_selector: "h1.video-title",
-        response_url_patterns: ["/x/player/wbi/v2"],
-        subtitle_protocol: "bilibili_bcc",
-        enabled: true,
-      },
-      {
-        id: "shared_id",
-        name: "Legacy Shared",
-        host_patterns: ["*.douyin.com"],
-        enabled: true,
-      },
+      { id: "legacy_bili", name: "Legacy Bilibili", host_patterns: ["*.bilibili.com"], title_selector: "h1.video-title", response_url_patterns: ["/x/player/wbi/v2"], subtitle_protocol: "bilibili_bcc", enabled: true },
+      { id: "shared_id", name: "Legacy Shared", host_patterns: ["*.douyin.com"], enabled: true },
     ];
 
     // Pure legacy mode when capture_rules is empty
@@ -369,7 +359,8 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     assert.equal(menu.suggestedTitle, "极客小明 - 海边日落.mp4");
     assert.deepEqual(menu.enrichedTags, ["douyin", "极客小明"]);
 
-    // offer_download payload carries enriched filename + category/subdirectory/metadata + X-ADM-* headers
+    // offer_download carries top-level category/subdirectory/plugin_metadata with ZERO X-ADM-* HTTP headers
+    assert.equal(capture.applyEnrichmentToOfferPayload, undefined);
     const offerPayload = mediaFilter.buildMediaOfferPayload(result.entries[0], {
       headers: { Referer: "https://www.douyin.com/video/7401" },
       pageUrl: "https://www.douyin.com/video/7401",
@@ -378,10 +369,12 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     assert.equal(offerPayload.filename, "极客小明 - 海边日落.mp4");
     assert.equal(offerPayload.category, "Video");
     assert.equal(offerPayload.subdirectory, "Douyin/极客小明");
-    assert.deepEqual(offerPayload.metadata, { platform: "douyin", author: "极客小明", video_id: "7401" });
-    assert.equal(offerPayload.headers["X-ADM-Category"], "Video");
-    assert.equal(offerPayload.headers["X-ADM-Subdirectory"], "Douyin/极客小明");
-    assert.equal(JSON.parse(offerPayload.headers["X-ADM-Metadata"]).author, "极客小明");
+    assert.deepEqual(offerPayload.plugin_metadata, { platform: "douyin", author: "极客小明", video_id: "7401" });
+    assert.equal(offerPayload.metadata, undefined);
+    assert.equal(offerPayload.headers["X-ADM-Category"], undefined);
+    assert.equal(offerPayload.headers["X-ADM-Subdirectory"], undefined);
+    assert.equal(offerPayload.headers["X-ADM-Metadata"], undefined);
+    assert.equal(Object.keys(offerPayload.headers).some((k) => /^x-adm-/i.test(k)), false);
   });
 
   it("handles daemon enrichment roundtrip and graceful fallback when daemon is unreachable or times out", async () => {
@@ -463,11 +456,15 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     assert.deepEqual(mergedMsg.enrichedMetadata, { platform: "douyin", author: "小明" });
   });
 
-  it("enforces MV3 CSP compliance (zero eval/new Function) and consistent Chromium/Firefox wiring", () => {
-    for (const rel of ["media/capture_engine.js", "background/capture_bridge.js", "content/document.js"]) {
+  it("enforces MV3 CSP compliance, zero site hardcoding in capture_engine, and consistent Chromium/Firefox wiring", () => {
+    for (const rel of ["media/capture_engine.js", "background/capture_bridge.js", "content/document.js", "content/enrichment_view.js"]) {
       const src = fs.readFileSync(path.join(extDir, rel), "utf8");
       assert.equal(/\beval\s*\(/.test(src), false, `${rel} must never call eval()`);
       assert.equal(/\bnew\s+Function\b/.test(src), false, `${rel} must never call new Function()`);
+    }
+    const captureSrc = fs.readFileSync(path.join(extDir, "media/capture_engine.js"), "utf8");
+    for (const forbidden of [/aweme_detail/i, /aweme_id/i, /modal_id/i, /SEMANTIC_PATHS/, /douyin/i]) {
+      assert.equal(forbidden.test(captureSrc), false, `capture_engine.js must not hardcode ${forbidden}`);
     }
 
     const chromeMf = JSON.parse(fs.readFileSync(path.join(extDir, "manifest.json"), "utf8"));
@@ -476,15 +473,17 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     const bgSrc = fs.readFileSync(path.join(extDir, "background", "index.js"), "utf8");
     const popupHtml = fs.readFileSync(path.join(extDir, "ui", "popup.html"), "utf8");
 
-    assert.ok(chromeMf.content_scripts[0].js.includes("media/capture_engine.js"));
-    assert.ok(ffMf.content_scripts[0].js.includes("media/capture_engine.js"));
+    for (const mod of ["media/capture_engine.js", "content/enrichment_view.js"]) {
+      assert.ok(chromeMf.content_scripts[0].js.includes(mod));
+      assert.ok(ffMf.content_scripts[0].js.includes(mod));
+      assert.ok(buildSrc.includes(`"${mod}"`));
+      assert.ok(popupHtml.includes(mod));
+    }
     assert.deepEqual(chromeMf.content_scripts[0].js, ffMf.content_scripts[0].js);
     assert.ok(ffMf.background.scripts.includes("media/capture_engine.js"));
     assert.ok(ffMf.background.scripts.includes("background/capture_bridge.js"));
-    assert.ok(buildSrc.includes('"media/capture_engine.js"'));
     assert.ok(buildSrc.includes('"background/capture_bridge.js"'));
     assert.ok(bgSrc.includes('"/media/capture_engine.js"'));
     assert.ok(bgSrc.includes('"/background/capture_bridge.js"'));
-    assert.ok(popupHtml.includes("media/capture_engine.js"));
   });
 });

@@ -78,10 +78,24 @@ pub fn invoke_hook(
     request: &Value,
     bridge: PluginHostBridge,
 ) -> Result<Option<Value>> {
+    invoke_hook_with_timeout(payload, hook, request, bridge, hook.timeout_ms())
+}
+
+/// Dispatch a lifecycle hook with an explicit bounded timeout override (e.g. pipeline total budget).
+pub fn invoke_hook_with_timeout(
+    payload: &EntryPayload,
+    hook: HookKind,
+    request: &Value,
+    bridge: PluginHostBridge,
+    timeout_ms: u64,
+) -> Result<Option<Value>> {
+    let clamped = timeout_ms.clamp(25, hook.timeout_ms());
     match payload {
         EntryPayload::None => Ok(None),
-        EntryPayload::JsSource(source) => js::invoke_js_hook(source, hook, request, bridge),
-        EntryPayload::WasmBytes(bytes) => wasm::invoke_wasm_hook(bytes, hook, request, bridge),
+        EntryPayload::JsSource(source) => js::invoke_js_hook(source, hook, request, bridge, clamped),
+        EntryPayload::WasmBytes(bytes) => {
+            wasm::invoke_wasm_hook(bytes, hook, request, bridge, clamped)
+        }
     }
 }
 

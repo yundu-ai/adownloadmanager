@@ -27,7 +27,7 @@ fn skill_scaffold_generates_validated_plugins_that_load_and_run_in_real_host() {
     let plugins_dir = tmp.path().join("plugins");
     std::fs::create_dir_all(&plugins_dir).expect("mkdir plugins");
 
-    // 1. Scaffold a JS plugin and a declarative plugin using the skill script.
+    // 1. Scaffold declarative, JS, and Rust-WIT Wasm plugins using the skill script.
     for (id, name, runtime, hosts) in [
         (
             "community.skill-js",
@@ -40,6 +40,12 @@ fn skill_scaffold_generates_validated_plugins_that_load_and_run_in_real_host() {
             "Skill Declarative Demo",
             "declarative",
             "decl.example.com",
+        ),
+        (
+            "community.skill-wasm",
+            "Skill Wasm Demo",
+            "wasm",
+            "wasm.example.com",
         ),
     ] {
         let out = Command::new("python3")
@@ -78,6 +84,14 @@ fn skill_scaffold_generates_validated_plugins_that_load_and_run_in_real_host() {
             String::from_utf8_lossy(&val.stderr)
         );
     }
+
+    // Verify scaffolded Wasm Rust template contains valid WIT & Cargo.toml, then remove
+    // the uncompiled wasm package folder before testing JS/declarative runtime execution.
+    let wasm_pkg = plugins_dir.join("community.skill-wasm");
+    assert!(wasm_pkg.join("Cargo.toml").is_file());
+    assert!(wasm_pkg.join("src/lib.rs").is_file());
+    assert!(wasm_pkg.join("wit/world.wit").is_file());
+    let _ = std::fs::remove_dir_all(&wasm_pkg);
 
     // 3. Load into real PluginRegistry host and execute on_capture_enrich.
     let store = TaskStore::open_in_memory().expect("store");

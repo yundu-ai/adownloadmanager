@@ -321,23 +321,12 @@ pub async fn run_clipboard_monitor_loop(
 
         let matched = filter.observe(true, sample.as_deref(), &capture_exts, &excluded);
         for url in matched {
-            ipc.send(MessageBody::OfferDownload {
-                browser_download_id: None,
+            ipc.send(MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
                 url,
-                final_url: None,
-                filename: None,
-                mime: None,
-                file_size: None,
-                referer: None,
-                cookies: None,
-                user_agent: None,
                 headers: HashMap::new(),
                 method: Some("GET".to_string()),
-                post_body_b64: None,
-                proxy_override: None,
-                media_selection: None,
-                remux_backend: None,
-            });
+                ..Default::default()
+            }));
         }
 
         tokio::select! {

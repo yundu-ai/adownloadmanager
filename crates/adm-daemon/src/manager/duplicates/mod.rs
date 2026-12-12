@@ -20,7 +20,9 @@ use super::{infer_name_from_url, DownloadManager};
 const PENDING_DUPLICATE_TTL_SECS: i64 = 10 * 60;
 
 impl DownloadManager {
-    pub async fn handle_download_file(&self, input: DirectDownloadInput) -> MessageBody {
+    pub async fn handle_download_file(&self, mut input: DirectDownloadInput) -> MessageBody {
+        let (category_override, save_dir_override) =
+            self.apply_resolve_url_to_direct_input(&mut input).await;
         let explicit_name = input
             .filename
             .map(|s| s.trim().to_string())
@@ -37,12 +39,8 @@ impl DownloadManager {
             conflict_policy: input.conflict_policy,
             method: input.method,
             post_body_b64: input.post_body_b64,
-            category_override: None,
-            save_dir_override: input
-                .save_dir
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from),
+            category_override,
+            save_dir_override,
             queue_id: input
                 .queue_id
                 .map(|s| s.trim().to_string())

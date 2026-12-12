@@ -12,6 +12,18 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 
+pub(crate) fn to_header_map(headers: &HashMap<String, String>) -> reqwest::header::HeaderMap {
+    headers
+        .iter()
+        .filter_map(|(k, v)| {
+            Some((
+                reqwest::header::HeaderName::from_bytes(k.as_bytes()).ok()?,
+                reqwest::header::HeaderValue::from_str(v).ok()?,
+            ))
+        })
+        .collect()
+}
+
 pub(crate) fn take_internal_save_dir_header(
     headers: &mut HashMap<String, String>,
 ) -> Option<PathBuf> {
@@ -227,13 +239,26 @@ impl DownloadManager {
             Ok(m) if m.is_file() && m.len() == prefetch.state.bytes_written => m.len(),
             _ => return Err(prefetch),
         };
-        let filename = super::offers::sanitize_task_filename(&filename);
+        let mut filename = super::offers::sanitize_task_filename(&filename);
+        let mut headers = headers;
+        let mut category_override = category_override;
+        let task_id = Uuid::new_v4().to_string();
+        let plugin_subdir = self
+            .apply_before_download_plugins(
+                &task_id,
+                &url,
+                &mut filename,
+                &mut headers,
+                &mut category_override,
+            )
+            .await;
+        super::plugins::strip_internal_adm_headers(&mut headers);
         let settings = self.settings().await;
         let effective_policy = conflict_policy.unwrap_or(settings.conflict_policy);
         let core_policy = to_core_conflict_policy(effective_policy);
         let temp_dir = super::temp_paths::configured_temp_dir(&settings.temp_download_dir);
 
-        let (category, dir) = self
+        let (category, base_dir) = self
             .resolve_category_and_dir_with_overrides(
                 &url,
                 &filename,
@@ -242,6 +267,10 @@ impl DownloadManager {
                 save_dir_override,
             )
             .await;
+        let dir = match plugin_subdir {
+            Some(sub) => base_dir.join(sub),
+            None => base_dir,
+        };
         let output_path = dir.join(&filename);
         let precheck = match precheck_disk_conflict_in_temp(
             &output_path,
@@ -290,7 +319,6 @@ impl DownloadManager {
             }
         };
 
-        let task_id = Uuid::new_v4().to_string();
         let final_filename = final_path
             .file_name()
             .and_then(|n| n.to_str())

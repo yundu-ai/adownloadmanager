@@ -168,12 +168,7 @@
   function buildStreamSelectorItems(entries) {
     const filterApi = getMediaFilterApi();
     const list = Array.from(entries || []).filter((e) => e && e.mediaUrl);
-    list.sort((a, b) => {
-      const pa = a.preferredRank == null ? Number.MAX_SAFE_INTEGER : a.preferredRank;
-      const pb = b.preferredRank == null ? Number.MAX_SAFE_INTEGER : b.preferredRank;
-      if (pa !== pb) return pa - pb;
-      return categoryRank(a, filterApi) - categoryRank(b, filterApi);
-    });
+    list.sort((a, b) => (a.preferredRank ?? Number.MAX_SAFE_INTEGER) - (b.preferredRank ?? Number.MAX_SAFE_INTEGER) || categoryRank(a, filterApi) - categoryRank(b, filterApi));
 
     return list.map((entry) => {
       const kindUpper = String(entry.mediaKind || "MEDIA").toUpperCase();
@@ -183,11 +178,21 @@
       const isAudio = filterApi ? filterApi.isAudioKind(entry.mediaKind, entry.mime) : false;
       const category = isManifest ? "stream" : isSubtitle ? "subtitle" : isAudio ? "audio" : "video";
       const badge = entry.isLive ? `LIVE · ${kindUpper}` : kindUpper;
-      const detail = [entry.label || sizeLabel || "", entry.pairedAudioUrl ? "+音轨" : ""].filter(Boolean).join(" ");
+      const pairedSuffix = entry.pairedAudioUrl ? "+音轨" : "";
+      const detail = [entry.label || sizeLabel || "", pairedSuffix].filter(Boolean).join(" ");
+      const shortLabel = detail ? `${badge} · ${detail}` : badge;
+
       return {
-        mediaUrl: entry.mediaUrl, mediaKind: entry.mediaKind, category, badge,
-        shortLabel: detail ? `${badge} · ${detail}` : badge,
-        sizeBytes: entry.sizeBytes ?? null, sizeLabel, isLive: !!entry.isLive, isDrmHint: !!entry.isDrmHint, entry,
+        mediaUrl: entry.mediaUrl,
+        mediaKind: entry.mediaKind,
+        category,
+        badge,
+        shortLabel,
+        sizeBytes: entry.sizeBytes ?? null,
+        sizeLabel,
+        isLive: !!entry.isLive,
+        isDrmHint: !!entry.isDrmHint,
+        entry,
       };
     });
   }
@@ -198,13 +203,11 @@
     const mediaUrl = entry?.mediaUrl || probeResult?.manifest_url || "";
     const kind = String(entry?.mediaKind || "").toLowerCase();
     const isManifest = filterApi ? filterApi.isManifestKind(kind) : kind === "hls" || kind === "dash";
-    const enrichedName = entry?.enrichedFilename || entry?.filename || null;
-    const enrichedTags = Array.isArray(entry?.enrichedTags) ? entry.enrichedTags : [];
 
     if (!isManifest) {
       const filename = filterApi
-        ? filterApi.buildMediaFilename(entry, enrichedName || entry?.pageTitle || "")
-        : enrichedName || entry?.pageTitle || "media";
+        ? filterApi.buildMediaFilename(entry, entry?.enrichedFilename || entry?.filename || entry?.pageTitle || "")
+        : entry?.enrichedFilename || entry?.filename || entry?.pageTitle || "media";
       const sizeLabel = formatBytesShort(entry?.sizeBytes);
       const sizePart = sizeLabel ? ` (${sizeLabel})` : "";
       const tag = String(kind || "FILE").toUpperCase();
@@ -217,30 +220,62 @@
         const audioTracks = candidates.map((c) => ({ id: c.url, label: c.label }));
         audioTracks.push({ id: "", label: "仅视频（无声） / Video only" });
         return {
-          drmProtected: false, drmMessage: null, isLive: false, isStandalone: false, isPairedSplit: true,
-          downloadKind: "media", suggestedTitle: filename, enrichedTags, audioTracks, subtitleTracks: [], liveAction: null,
-          items: [{
-            label: `[${tag}${labelPart} · +音轨] ${filename}${sizePart}`, manifestUrl: mediaUrl, filename,
-            selection: { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, audio_url: pairedUrl },
-            isLive: false, isStandalone: false, isPairedSplit: true,
-          }],
+          drmProtected: false,
+          drmMessage: null,
+          isLive: false,
+          isStandalone: false,
+          isPairedSplit: true,
+          downloadKind: "media",
+          suggestedTitle: filename,
+          audioTracks,
+          subtitleTracks: [],
+          liveAction: null,
+          items: [
+            {
+              label: `[${tag}${labelPart} · +音轨] ${filename}${sizePart}`,
+              manifestUrl: mediaUrl,
+              filename,
+              selection: { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, audio_url: pairedUrl },
+              isLive: false,
+              isStandalone: false,
+              isPairedSplit: true,
+            },
+          ],
         };
       }
       return {
-        drmProtected: false, drmMessage: null, isLive: false, isStandalone: true, downloadKind: "file",
-        suggestedTitle: filename, enrichedTags, audioTracks: [], subtitleTracks: [], liveAction: null,
-        items: [{ label: `[${tag}${labelPart}] ${filename}${sizePart}`, manifestUrl: mediaUrl, filename, selection: null, isLive: false, isStandalone: true }],
+        drmProtected: false,
+        drmMessage: null,
+        isLive: false,
+        isStandalone: true,
+        downloadKind: "file",
+        suggestedTitle: filename,
+        audioTracks: [],
+        subtitleTracks: [],
+        liveAction: null,
+        items: [
+          {
+            label: `[${tag}${labelPart}] ${filename}${sizePart}`,
+            manifestUrl: mediaUrl,
+            filename,
+            selection: null,
+            isLive: false,
+            isStandalone: true,
+          },
+        ],
       };
     }
 
     const base = rulesApi
       ? rulesApi.buildVariantMenuModel(probeResult, entry)
       : {
-          drmProtected: !!entry?.isDrmHint, drmMessage: entry?.isDrmHint ? "DRM protected" : null,
-          suggestedTitle: enrichedName || entry?.pageTitle || "video.mp4", audioTracks: [], subtitleTracks: [], items: [],
+          drmProtected: !!entry?.isDrmHint,
+          drmMessage: entry?.isDrmHint ? "DRM protected" : null,
+          suggestedTitle: entry?.pageTitle || "video.mp4",
+          audioTracks: [],
+          subtitleTracks: [],
+          items: [],
         };
-    if (enrichedName) base.suggestedTitle = enrichedName;
-    base.enrichedTags = enrichedTags;
 
     const isLive = Boolean(probeResult?.is_live || entry?.isLive);
     if (base.drmProtected) {
@@ -331,10 +366,6 @@
     .adm-select { width: 100%; margin-bottom: 5px; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 6px; font-size: 11px; }
     .adm-drm { color: #fca5a5; font-size: 12px; padding: 6px 8px; }
     .adm-status { color: #94a3b8; font-size: 11px; padding: 4px 8px; }
-    .adm-enrich-hdr { padding: 4px 6px 6px; margin-bottom: 5px; border-bottom: 1px solid #1e293b; }
-    .adm-enrich-title { color: #e2e8f0; font-size: 11px; font-weight: 600; word-break: break-word; }
-    .adm-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-    .adm-tag { background: #1e293b; color: #38bdf8; border: 1px solid #334155; border-radius: 999px; padding: 1px 6px; font-size: 10px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .adm-footer { margin-top: 6px; padding-top: 6px; border-top: 1px solid #1e293b; display: flex; justify-content: space-between; gap: 6px; }
     .adm-footer-btn { flex: 1; background: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 5px; padding: 4px 6px; font-size: 11px; cursor: pointer; }
     .adm-footer-btn:hover { background: #334155; color: #f8fafc; }
@@ -360,33 +391,6 @@
       text = subCount > 0 ? `⬇ ADM (${values.length} · ${subCount}字幕)` : `⬇ ADM (${values.length})`;
     }
     return { allDrm, anyLive, text };
-  }
-
-  function appendEnrichedHeaderToMenu(containerEl, entry) {
-    if (!containerEl || !entry) return;
-    const label = entry.enrichedFilename || entry.enrichedTitle || "";
-    const tags = Array.isArray(entry.enrichedTags) ? entry.enrichedTags.filter(Boolean).slice(0, 4) : [];
-    if (!label && tags.length === 0) return;
-    const box = document.createElement("div");
-    box.className = "adm-enrich-hdr";
-    if (label) {
-      const titleEl = document.createElement("div");
-      titleEl.className = "adm-enrich-title";
-      titleEl.textContent = label;
-      box.appendChild(titleEl);
-    }
-    if (tags.length > 0) {
-      const row = document.createElement("div");
-      row.className = "adm-tags";
-      for (const tag of tags) {
-        const pill = document.createElement("span");
-        pill.className = "adm-tag";
-        pill.textContent = tag;
-        row.appendChild(pill);
-      }
-      box.appendChild(row);
-    }
-    containerEl.appendChild(box);
   }
 
   function appendStreamTabsToMenu(menuEl, selectorItems, activeUrl, t, onSelect) {
@@ -472,6 +476,7 @@
     return { isError: true, text: resp.reason || t("panel_err_download_failed", "Failed to send download to ADM") };
   }
 
+  const enrichViewApi = root.AdmEnrichmentView || (typeof require === "function" ? (() => { try { return require("./enrichment_view.js"); } catch { return null; } })() : null);
   const api = {
     SHADOW_PANEL_STYLES,
     formatBytesShort,
@@ -480,9 +485,8 @@
     pickTargetMediaElement,
     collectDomMediaElements,
     buildStreamSelectorItems,
-    buildPanelMenuModel,
+    buildPanelMenuModel: (probeResult, entry) => (enrichViewApi ? enrichViewApi.decorateMenuModel(buildPanelMenuModel(probeResult, entry), entry) : buildPanelMenuModel(probeResult, entry)),
     computeFloatingButtonAppearance,
-    appendEnrichedHeaderToMenu,
     appendStreamTabsToMenu,
     appendPanelMenuFooter,
     appendPopupPairedAudioRow,

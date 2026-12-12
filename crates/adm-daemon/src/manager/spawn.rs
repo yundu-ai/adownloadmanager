@@ -162,22 +162,22 @@ impl DownloadManager {
 
         let mut filename = super::offers::sanitize_task_filename(&filename);
         let mut category_override = category_override;
-        let mut save_dir_override = save_dir_override;
         let task_id = Uuid::new_v4().to_string();
-        self.apply_before_download_plugins(
-            &task_id,
-            &url,
-            &mut filename,
-            &mut headers,
-            &mut category_override,
-            &mut save_dir_override,
-        )
-        .await;
+        let plugin_subdir = self
+            .apply_before_download_plugins(
+                &task_id,
+                &url,
+                &mut filename,
+                &mut headers,
+                &mut category_override,
+            )
+            .await;
+        super::plugins::strip_internal_adm_headers(&mut headers);
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
         let effective_conns = self
             .resolve_effective_connections(&url, explicit_max_connections)
             .await;
-        let (category, dir) = self
+        let (category, base_dir) = self
             .resolve_category_and_dir_with_overrides(
                 &url,
                 &filename,
@@ -186,6 +186,10 @@ impl DownloadManager {
                 save_dir_override,
             )
             .await;
+        let dir = match plugin_subdir {
+            Some(sub) => base_dir.join(sub),
+            None => base_dir,
+        };
         let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
         let temp_dir = self.temp_download_dir().await;
         let output_path = dir.join(&filename);

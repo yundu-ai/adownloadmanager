@@ -171,12 +171,31 @@ impl DownloadManager {
         } = params;
 
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
-        let filename = super::offers::sanitize_task_filename(
+        let mut headers = headers;
+        let open_publish_draft_on_complete = headers
+            .keys()
+            .find(|k| k.eq_ignore_ascii_case("x-adm-publish-draft-on-complete"))
+            .cloned()
+            .and_then(|k| headers.remove(&k))
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+        let mut filename = super::offers::sanitize_task_filename(
             &self
                 .resolve_media_filename(&manifest_url, &filename, &headers)
                 .await,
         );
-        let (category, dir) = self
+        let mut category_override = category_override;
+        let task_id = Uuid::new_v4().to_string();
+        let plugin_subdir = self
+            .apply_before_download_plugins(
+                &task_id,
+                &manifest_url,
+                &mut filename,
+                &mut headers,
+                &mut category_override,
+            )
+            .await;
+        super::plugins::strip_internal_adm_headers(&mut headers);
+        let (category, base_dir) = self
             .resolve_category_and_dir_with_overrides(
                 &manifest_url,
                 &filename,
@@ -185,7 +204,10 @@ impl DownloadManager {
                 save_dir_override,
             )
             .await;
-        let task_id = Uuid::new_v4().to_string();
+        let dir = match plugin_subdir {
+            Some(sub) => base_dir.join(sub),
+            None => base_dir,
+        };
         let output_path = dir.join(&filename);
         let resolved_queue = match queue_id.as_deref() {
             Some(sel) => self
@@ -195,13 +217,6 @@ impl DownloadManager {
             None => MAIN_QUEUE_ID.to_string(),
         };
         let completion_action = completion_action.unwrap_or_default();
-        let mut headers = headers;
-        let open_publish_draft_on_complete = headers
-            .keys()
-            .find(|k| k.eq_ignore_ascii_case("x-adm-publish-draft-on-complete"))
-            .cloned()
-            .and_then(|k| headers.remove(&k))
-            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
         let now = unix_now();
         let quota_exhausted = self.is_quota_exhausted_sync();
 

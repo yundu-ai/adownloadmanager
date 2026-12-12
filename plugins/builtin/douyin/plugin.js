@@ -98,11 +98,15 @@ function on_capture_enrich(req) {
     return null;
   }
 
-  if (appendVideoId && videoId && template.indexOf("{video_id}") === -1 && stem.indexOf(videoId) === -1) {
-    stem = sanitizeFilenameSegment(stem + " [" + videoId + "]");
+  var shouldAppendId = appendVideoId && videoId && template.indexOf("{video_id}") === -1 && stem.indexOf(videoId) === -1;
+  if (shouldAppendId) {
+    var suffix = " [" + videoId + "]";
+    var suffixLen = Array.from(suffix).length;
+    var bodyBudget = Math.max(8, maxLen - suffixLen);
+    stem = sanitizeFilenameSegment(truncateChars(stem, bodyBudget) + suffix);
+  } else {
+    stem = truncateChars(stem, maxLen);
   }
-
-  stem = truncateChars(stem, maxLen);
   if (!stem) {
     return null;
   }

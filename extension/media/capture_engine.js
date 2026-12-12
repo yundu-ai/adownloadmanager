@@ -2,11 +2,6 @@
 // Strictly MV3 CSP compliant: declarative rule interpretation only (no dynamic code execution).
 (function (root) {
   const FORBIDDEN = new Set(["__proto__", "prototype", "constructor"]);
-  const SEMANTIC_PATHS = {
-    author: ["authorInfo.nickname", "author.nickname", "aweme_detail.author.nickname", "videoDetail.authorInfo.nickname", "app.videoDetail.authorInfo.nickname", "nickname", "author"],
-    description: ["aweme_detail.desc", "videoDetail.desc", "app.videoDetail.desc", "desc", "description", "title"],
-    video_id: ["aweme_detail.aweme_id", "videoDetail.awemeId", "app.videoDetail.awemeId", "aweme_id", "awemeId", "video_id", "videoId"],
-  };
   const hasOwn = (o, k) => Boolean(o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k));
   const trimOrNull = (s) => (typeof s === "string" && s.trim() ? s.trim() : null);
 
@@ -148,7 +143,7 @@
   }
 
   function splitPath(p) {
-    return String(p || "").replace(/\[(\d+|\*)\]/g, ".$1").split(".").map((s) => s.trim()).filter(Boolean);
+    return String(p || "").replace(/^\$\.?/, "").replace(/\[(\d+|\*)\]/g, ".$1").split(".").map((s) => s.trim()).filter(Boolean);
   }
 
   function readPathValues(obj, segs, idx, out) {
@@ -178,15 +173,6 @@
     return null;
   }
 
-  function searchSemantic(obj, fieldName, depth = 0) {
-    if (!obj || typeof obj !== "object" || depth > 5) return null;
-    for (const p of SEMANTIC_PATHS[fieldName] || [fieldName]) { const h = readFirstScalar(obj, p); if (h) return h; }
-    for (const v of Array.isArray(obj) ? obj : Object.values(obj)) {
-      if (v && typeof v === "object") { const n = searchSemantic(v, fieldName, depth + 1); if (n) return n; }
-    }
-    return null;
-  }
-
   function matchUrlPat(url, pat) {
     const u = String(url || ""), p = String(pat || "");
     if (!u || !p) return false;
@@ -208,11 +194,44 @@
     return null;
   }
 
-  function matchResponseByKey(json, keyPath, valPath, expectedKey) {
-    const topKey = readFirstScalar(json, keyPath);
-    if (topKey != null) return topKey === expectedKey ? readFirstScalar(json, valPath) : null;
+  function matchPairedPaths(node, keySegs, valSegs, idx, expectedKeys) {
+    if (node == null) return null;
+    if (idx < keySegs.length && idx < valSegs.length && keySegs[idx] === valSegs[idx]) {
+      const seg = keySegs[idx];
+      if (FORBIDDEN.has(seg)) return null;
+      if (seg === "*") {
+        const list = Array.isArray(node) ? node : typeof node === "object" ? Object.values(node) : [];
+        for (const child of list) { const hit = matchPairedPaths(child, keySegs, valSegs, idx + 1, expectedKeys); if (hit) return hit; }
+        return null;
+      }
+      if (Array.isArray(node) && /^\d+$/.test(seg)) {
+        const n = Number(seg);
+        return n >= 0 && n < node.length ? matchPairedPaths(node[n], keySegs, valSegs, idx + 1, expectedKeys) : null;
+      }
+      return hasOwn(node, seg) ? matchPairedPaths(node[seg], keySegs, valSegs, idx + 1, expectedKeys) : null;
+    }
+    const keyVals = [];
+    readPathValues(node, keySegs, idx, keyVals);
+    if (!keyVals.some((v) => expectedKeys.has(cleanScalar(v)))) return null;
+    const valVals = [];
+    readPathValues(node, valSegs, idx, valVals);
+    for (const v of valVals) { const s = cleanScalar(v); if (s) return s; }
+    return null;
+  }
+
+  function matchResponseByKey(json, keyPath, valPath, expectedKeys) {
+    const keySet = expectedKeys instanceof Set ? expectedKeys : new Set([String(expectedKeys || "")].filter(Boolean));
     const keySegs = splitPath(keyPath), valSegs = splitPath(valPath);
-    const keyLeaf = keySegs[keySegs.length - 1], relVal = valSegs.length > 1 ? valSegs.slice(1).join(".") : valPath;
+    if (!keySet.size || !keySegs.length) return null;
+    const pairedHit = matchPairedPaths(json, keySegs, valSegs, 0, keySet);
+    if (pairedHit) return pairedHit;
+    const directKeys = [];
+    readPathValues(json, keySegs, 0, directKeys);
+    if (directKeys.some((v) => cleanScalar(v) !== null)) return null;
+    let common = 0;
+    while (common < keySegs.length - 1 && common < valSegs.length - 1 && keySegs[common] === valSegs[common]) common++;
+    const relKeySegs = common > 0 ? keySegs.slice(common) : keySegs;
+    const relValSegs = common > 0 ? valSegs.slice(common) : valSegs;
     const queue = [json];
     for (let seen = 0; queue.length && seen < 256; seen++) {
       const cur = queue.shift();
@@ -220,10 +239,8 @@
       if (Array.isArray(cur)) {
         for (const item of cur) {
           if (!item || typeof item !== "object") continue;
-          if (readFirstScalar(item, keyLeaf) === expectedKey) {
-            const hit = readFirstScalar(item, relVal) || readFirstScalar(item, valPath);
-            if (hit) return hit;
-          }
+          const hit = matchPairedPaths(item, relKeySegs, relValSegs, 0, keySet) || (common > 0 ? matchPairedPaths(item, relKeySegs, valSegs, 0, keySet) : null);
+          if (hit) return hit;
           queue.push(item);
         }
       } else {
@@ -233,7 +250,32 @@
     return null;
   }
 
-  function extractSource(src, fieldName, ctx, activeCtx, rawSnapshots, keyHint) {
+  const isIdField = (k) => k === "id" || /_id$|Id$/.test(k);
+
+  function resolveMatchKeys(src, collected, urlExtractedKeys, ctx) {
+    const keys = new Set();
+    const add = (v) => { const s = cleanScalar(v); if (s) keys.add(s); };
+    if (src.match_key_field) { add(collected?.[src.match_key_field]); return keys; }
+    const rawKeys = ctx.matchKeys;
+    if (rawKeys instanceof Set || Array.isArray(rawKeys)) for (const v of rawKeys) add(v);
+    else if (rawKeys && typeof rawKeys === "object") for (const v of Object.values(rawKeys)) add(v);
+    else add(rawKeys);
+    add(ctx.videoIdHint);
+    const keyLeaf = splitPath(src.match_key_path).pop() || "";
+    if (keyLeaf && hasOwn(collected, keyLeaf)) add(collected[keyLeaf]);
+    for (const k of urlExtractedKeys || []) add(collected?.[k]);
+    for (const [k, v] of Object.entries(collected || {})) if (isIdField(k)) add(v);
+    return keys;
+  }
+
+  function decodeGlobalValue(raw, src) {
+    let v = raw;
+    if (typeof v === "string" && src.url_decode) { try { v = decodeURIComponent(v); } catch {} }
+    if (typeof v === "string" && src.parse_json) { try { v = JSON.parse(v); } catch {} }
+    return v;
+  }
+
+  function extractSource(src, ctx, activeCtx, rawSnapshots, collected, urlExtractedKeys) {
     if (!src || typeof src !== "object") return null;
     if (src.kind === "dom") {
       const scope = src.scope || "active_media";
@@ -249,12 +291,18 @@
       let cur = hasOwn(ctx.globals, rootKey) ? ctx.globals[rootKey] : undefined;
       if (cur === undefined && ctx.document?.getElementById) { try { cur = ctx.document.getElementById(rootKey)?.textContent; } catch {} }
       if (cur == null) return null;
-      if (typeof cur === "string" && src.url_decode) { try { cur = decodeURIComponent(cur); } catch {} }
-      if (typeof cur === "string" && src.parse_json) { try { cur = JSON.parse(cur); } catch {} }
+      const rootWasString = typeof cur === "string";
+      if (rootWasString) cur = decodeGlobalValue(cur, src);
       if (rawSnapshots && !hasOwn(rawSnapshots, rootKey)) rawSnapshots[rootKey] = typeof cur === "string" ? cur.slice(0, 65536) : cur;
-      if (segs.length > 1) { const out = []; readPathValues(cur, segs.slice(1), 0, out); cur = out[0]; }
-      if (src.json_path && cur && typeof cur === "object") { const hit = readFirstScalar(cur, src.json_path); if (hit) return hit; }
-      return cleanScalar(cur) || (cur && typeof cur === "object" ? searchSemantic(cur, fieldName) : null);
+      const targets = [];
+      if (segs.length > 1) readPathValues(cur, segs.slice(1), 0, targets);
+      else targets.push(cur);
+      for (const rawTarget of targets) {
+        const val = !rootWasString && typeof rawTarget === "string" ? decodeGlobalValue(rawTarget, src) : rawTarget;
+        const hit = src.json_path ? (val && typeof val === "object" ? readFirstScalar(val, src.json_path) : null) : cleanScalar(val);
+        if (hit) return hit;
+      }
+      return null;
     }
     if (src.kind === "response_json") {
       const pats = Array.isArray(src.url_patterns) ? src.url_patterns : [];
@@ -267,9 +315,12 @@
         if (parsed && typeof parsed === "object") parsedList.push(parsed);
       }
       if (!parsedList.length) return null;
-      if (src.match_key_path && keyHint) {
-        for (const p of parsedList) { const hit = matchResponseByKey(p, src.match_key_path, src.json_path || "", String(keyHint)); if (hit) return hit; }
-        return null;
+      if (src.match_key_path) {
+        const matchKeys = resolveMatchKeys(src, collected, urlExtractedKeys, ctx);
+        if (matchKeys.size > 0) {
+          for (const p of parsedList) { const hit = matchResponseByKey(p, src.match_key_path, src.json_path || "", matchKeys); if (hit) return hit; }
+          return null;
+        }
       }
       for (const p of parsedList) { const hit = readFirstScalar(p, src.json_path || ""); if (hit) return hit; }
       return null;
@@ -292,6 +343,14 @@
     return null;
   }
 
+  function fieldOrderRank(key, sources) {
+    const list = Array.isArray(sources) ? sources : [];
+    if (list.some((s) => s?.kind === "url_param" || s?.kind === "url_regex")) return 0;
+    if (isIdField(key)) return 1;
+    if (!list.some((s) => s?.kind === "response_json" && s?.match_key_path)) return 2;
+    return 3;
+  }
+
   function collectFieldsForRule(rule, rawCtx) {
     const ctx = rawCtx && typeof rawCtx === "object" ? rawCtx : {};
     const pageUrl = ctx.pageUrl || ctx.document?.location?.href || "";
@@ -299,19 +358,19 @@
     const activeContext = ctx.activeContext || findActiveMediaContext(ctx.document, rule?.active_media_scope);
     const specs = rule?.fields && typeof rule.fields === "object" ? rule.fields : {};
     const rawSnapshots = {}, fields = {};
-    let keyHint = ctx.videoIdHint || "";
-    const keys = Object.keys(specs);
-    const runField = (k) => {
+    const urlExtractedKeys = new Set();
+    const keys = Object.keys(specs).sort((a, b) => fieldOrderRank(a, specs[a]) - fieldOrderRank(b, specs[b]));
+    for (const k of keys) {
       fields[k] = null;
       for (const s of Array.isArray(specs[k]) ? specs[k] : []) {
-        const v = extractSource(s, k, normCtx, activeContext, rawSnapshots, keyHint);
-        if (v) { fields[k] = v; return v; }
+        const v = extractSource(s, normCtx, activeContext, rawSnapshots, fields, urlExtractedKeys);
+        if (v) {
+          fields[k] = v;
+          if (s?.kind === "url_param" || s?.kind === "url_regex") urlExtractedKeys.add(k);
+          break;
+        }
       }
-      return null;
-    };
-    if (keys.includes("video_id")) { const vid = runField("video_id"); if (vid && !keyHint) keyHint = vid; }
-    if (!keyHint && pageUrl) { const m = pageUrl.match(/[?&]modal_id=(\d+)|\/(?:video|note)\/(\d+)/); if (m) keyHint = m[1] || m[2] || ""; }
-    for (const k of keys) if (k !== "video_id") runField(k);
+    }
     return { fields, rawSnapshots, activeContext };
   }
 
@@ -319,7 +378,12 @@
     const fields = {}, rawSnapshots = {};
     let activeContext = null;
     for (const rule of Array.isArray(rules) ? rules : []) {
-      const res = collectFieldsForRule(rule, ctx);
+      const seededKeys = [];
+      for (const [k, v] of Object.entries(fields)) {
+        if (v != null && isIdField(k)) seededKeys.push(v);
+      }
+      const nextCtx = seededKeys.length > 0 && !ctx?.matchKeys ? { ...(ctx || {}), matchKeys: seededKeys } : ctx;
+      const res = collectFieldsForRule(rule, nextCtx);
       if (!activeContext && res.activeContext) activeContext = res.activeContext;
       for (const [k, v] of Object.entries(res.fields)) if (fields[k] == null && v != null || !hasOwn(fields, k)) fields[k] = v;
       for (const [k, v] of Object.entries(res.rawSnapshots)) if (!hasOwn(rawSnapshots, k)) rawSnapshots[k] = v;
@@ -411,22 +475,6 @@
     return { entries, extraSubtitles, applied: true, enrichment: { filename, title, category, subdirectory, tags, metadata, matchedPluginIds } };
   }
 
-  function applyEnrichmentToOfferPayload(payload, src) {
-    if (!payload || !src || typeof src !== "object") return payload;
-    const next = { ...payload, headers: { ...(payload.headers || {}) } };
-    const filename = trimOrNull(src.enrichedFilename || src.filename);
-    if (filename) next.filename = filename;
-    const category = trimOrNull(src.enrichedCategory || src.category);
-    if (category) { next.category = category; next.headers["X-ADM-Category"] = category; }
-    const subdirectory = trimOrNull(src.enrichedSubdirectory || src.subdirectory);
-    if (subdirectory) { next.subdirectory = subdirectory; next.headers["X-ADM-Subdirectory"] = subdirectory; }
-    const metadata = src.enrichedMetadata || src.metadata;
-    if (metadata && typeof metadata === "object" && Object.keys(metadata).length > 0) {
-      next.metadata = { ...metadata }; next.headers["X-ADM-Metadata"] = JSON.stringify(next.metadata);
-    }
-    return next;
-  }
-
   function createPageCaptureBuffer(maxResponses = 16) {
     const globals = {}, responses = [];
     return {
@@ -440,7 +488,7 @@
   const api = {
     liftLegacySiteRule, hostPatternSpecificity, matchCaptureRulesForHost, findActiveMediaContext,
     collectFieldsForRule, collectFieldsForRules, buildEnrichRequest,
-    applyEnrichmentToTabMedia, applyEnrichmentToOfferPayload, createPageCaptureBuffer,
+    applyEnrichmentToTabMedia, createPageCaptureBuffer,
   };
   root.AdmCapture = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

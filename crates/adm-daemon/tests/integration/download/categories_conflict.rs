@@ -208,7 +208,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
     let dec2 = send_reply(
         &mut ws,
         4,
-        MessageBody::OfferDownload {
+        MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
             browser_download_id: Some(99),
             url: format!("{url}?f=ubuntu"),
             final_url: None,
@@ -224,7 +224,8 @@ async fn category_crud_and_auto_subdirectory_archiving() {
             proxy_override: None,
             media_selection: None,
             remux_backend: None,
-        },
+            ..Default::default()
+        }),
     )
     .await;
     let MessageBody::DownloadDecision {

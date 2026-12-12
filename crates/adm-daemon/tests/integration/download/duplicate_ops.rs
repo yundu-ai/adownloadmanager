@@ -162,12 +162,13 @@ async fn duplicate_url_ask_all_four_actions_and_offer_resolution() {
 
     // 2. Duplicate via OfferDownload -> OpenExisting opens completed file & emits DownloadOfferResolved
     seq += 1;
-    let dec_open = send_req(&mut ws, seq, MessageBody::OfferDownload {
+    let dec_open = send_req(&mut ws, seq, MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
         browser_download_id: Some(501), url: orig_url.clone(), final_url: None, filename: Some("bundle.zip".into()),
         mime: None, file_size: None, referer: None, cookies: None, user_agent: None,
         headers: HashMap::new(), method: None, post_body_b64: None, proxy_override: None,
         media_selection: None, remux_backend: None,
-    }).await;
+            ..Default::default()
+        })).await;
     let MessageBody::DownloadDecision { accepted: false, pending_confirmation: true, offer_id: Some(pid2), .. } = dec_open.body else {
         panic!("expected pending duplicate OfferDownload, got {:?}", dec_open.body);
     };

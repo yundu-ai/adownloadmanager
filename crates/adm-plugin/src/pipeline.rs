@@ -6,17 +6,21 @@ use adm_ipc::{
     PluginStatus,
 };
 use adm_platform::tools::ExternalToolRunner;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::discovery::LoadedPluginPackage;
 use crate::host::PluginHostBridge;
 use crate::manifest::host_pattern_specificity;
 use crate::permissions::PermissionGuard;
-use crate::runtime::{invoke_hook, HookKind};
+use crate::runtime::{invoke_hook_with_timeout, HookKind};
 use crate::schema::SchemaSuite;
+
+const CAPTURE_ENRICH_TOTAL_BUDGET_MS: u64 = 1_200;
 
 #[derive(Debug, Clone)]
 pub struct ResolvedPluginRecord {
@@ -29,18 +33,15 @@ pub struct ResolvedPluginRecord {
     pub last_diagnostic: Option<String>,
 }
 
-/// Deterministic pipeline priority key:
-/// Higher tuple runs earlier:
-/// 1. User override or explicit user plugin tier (UserOverride/User > Builtin when priority ties)
-/// 2. Explicit manifest priority
-/// 3. Domain specificity (exact > wildcard subdomain > global `*`)
-/// 4. Plugin ID lexicographical ascending tie-breaker
+/// Deterministic pipeline priority key matching spec order:
+/// `UserOverride` > explicit `priority` > domain specificity (`exact` > `*.sub` > `*`) >
+/// third-party `User` over `Builtin` (tie-breaker) > plugin ID lexicographical order.
 fn rank_candidates<'a>(
     records: &'a [ResolvedPluginRecord],
     host: &str,
     required_capability: PluginCapability,
 ) -> Vec<&'a ResolvedPluginRecord> {
-    let mut matched: Vec<(i32, u8, u8, &str, &'a ResolvedPluginRecord)> = Vec::new();
+    let mut matched: Vec<(u8, i32, u8, u8, &str, &'a ResolvedPluginRecord)> = Vec::new();
     for rec in records {
         if rec.status != PluginStatus::Active || !rec.enabled {
             continue;
@@ -63,21 +64,26 @@ fn rank_candidates<'a>(
         if specificity == 0 {
             continue;
         }
-        let source_tier = match rec.package.source {
-            PluginSourceKind::UserOverride => 2,
-            PluginSourceKind::User => 1,
-            PluginSourceKind::Builtin => 0,
-        };
-        matched.push((manifest.priority, source_tier, specificity, &rec.package.id, rec));
+        let override_tier = u8::from(rec.package.source == PluginSourceKind::UserOverride);
+        let user_tier = u8::from(rec.package.source != PluginSourceKind::Builtin);
+        matched.push((
+            override_tier,
+            manifest.priority,
+            specificity,
+            user_tier,
+            &rec.package.id,
+            rec,
+        ));
     }
 
     matched.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| b.0.cmp(&a.0))
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
             .then_with(|| b.2.cmp(&a.2))
-            .then_with(|| a.3.cmp(b.3))
+            .then_with(|| b.3.cmp(&a.3))
+            .then_with(|| a.4.cmp(b.4))
     });
-    matched.into_iter().map(|entry| entry.4).collect()
+    matched.into_iter().map(|entry| entry.5).collect()
 }
 
 #[derive(Clone)]
@@ -118,9 +124,71 @@ pub struct PipelineDiagnostic {
     pub message: String,
 }
 
-/// Run `on_capture_enrich` across matching active plugins in deterministic priority order.
-/// Single-value decisions (filename/title/category/subdirectory) use first non-empty winner;
-/// accumulative fields (tags/metadata/preferred & excluded URLs/extra media & subtitles) merge in order.
+fn invoke_and_validate_hook<T: DeserializeOwned>(
+    rec: &ResolvedPluginRecord,
+    hook: HookKind,
+    req_val: &Value,
+    ctx: &PipelineContext,
+    timeout_ms: u64,
+    diagnostics: &mut Vec<PipelineDiagnostic>,
+    public_diagnostics: Option<&mut Vec<String>>,
+) -> Option<T> {
+    let bridge = ctx.build_bridge(rec);
+    let label = hook.js_fn_name();
+    match invoke_hook_with_timeout(&rec.package.entry_payload, hook, req_val, bridge, timeout_ms) {
+        Ok(Some(raw)) => {
+            if let Err(err) = SchemaSuite::global().validate_hook(hook.response_schema(), &raw) {
+                record_hook_diag(
+                    &rec.package.id,
+                    format!("plugin '{}' {label} output schema invalid: {err}", rec.package.id),
+                    diagnostics,
+                    public_diagnostics,
+                );
+                return None;
+            }
+            match serde_json::from_value::<T>(raw) {
+                Ok(parsed) => Some(parsed),
+                Err(e) => {
+                    record_hook_diag(
+                        &rec.package.id,
+                        format!("plugin '{}' {label} output parse failed: {e}", rec.package.id),
+                        diagnostics,
+                        public_diagnostics,
+                    );
+                    None
+                }
+            }
+        }
+        Ok(None) => None,
+        Err(err) => {
+            record_hook_diag(
+                &rec.package.id,
+                format!("plugin '{}' {label} failed: {err}", rec.package.id),
+                diagnostics,
+                public_diagnostics,
+            );
+            None
+        }
+    }
+}
+
+fn record_hook_diag(
+    plugin_id: &str,
+    msg: String,
+    diagnostics: &mut Vec<PipelineDiagnostic>,
+    public_diagnostics: Option<&mut Vec<String>>,
+) {
+    if let Some(pub_diags) = public_diagnostics {
+        pub_diags.push(msg.clone());
+    }
+    diagnostics.push(PipelineDiagnostic {
+        plugin_id: plugin_id.to_string(),
+        message: msg,
+    });
+}
+
+/// Run `on_capture_enrich` across matching active plugins within a strict total latency budget.
+/// Single-value decisions use first non-empty winner; accumulative fields merge in priority order.
 pub fn run_capture_enrich_pipeline(
     records: &[ResolvedPluginRecord],
     req: &CaptureEnrichRequestDto,
@@ -133,89 +201,71 @@ pub fn run_capture_enrich_pipeline(
     let req_val = match serde_json::to_value(req) {
         Ok(v) => v,
         Err(e) => {
-            aggregate.diagnostics.push(format!("request serialize error: {e}"));
+            aggregate
+                .diagnostics
+                .push(format!("request serialize error: {e}"));
             return (aggregate, diagnostics);
         }
     };
 
-    let candidates = rank_candidates(records, &req.host, PluginCapability::Capture);
-    for rec in candidates {
-        let bridge = ctx.build_bridge(rec);
-        match invoke_hook(&rec.package.entry_payload, HookKind::CaptureEnrich, &req_val, bridge) {
-            Ok(Some(raw)) => {
-                if let Err(err) = SchemaSuite::global()
-                    .validate_hook(HookKind::CaptureEnrich.response_schema(), &raw)
-                {
-                    let msg = format!("plugin '{}' output schema invalid: {err}", rec.package.id);
-                    aggregate.diagnostics.push(msg.clone());
-                    diagnostics.push(PipelineDiagnostic {
-                        plugin_id: rec.package.id.clone(),
-                        message: msg,
-                    });
-                    continue;
-                }
-                let parsed: CaptureEnrichResponseDto = match serde_json::from_value(raw) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        let msg = format!("plugin '{}' output parse failed: {e}", rec.package.id);
-                        aggregate.diagnostics.push(msg.clone());
-                        diagnostics.push(PipelineDiagnostic {
-                            plugin_id: rec.package.id.clone(),
-                            message: msg,
-                        });
-                        continue;
-                    }
-                };
-                aggregate.matched_plugin_ids.push(rec.package.id.clone());
-                if aggregate.filename.is_none() {
-                    aggregate.filename = parsed.filename.filter(|s| !s.trim().is_empty());
-                }
-                if aggregate.title.is_none() {
-                    aggregate.title = parsed.title.filter(|s| !s.trim().is_empty());
-                }
-                if aggregate.category.is_none() {
-                    aggregate.category = parsed.category.filter(|s| !s.trim().is_empty());
-                }
-                if aggregate.subdirectory.is_none() {
-                    aggregate.subdirectory = parsed.subdirectory.filter(|s| !s.trim().is_empty());
-                }
-                for tag in parsed.tags {
-                    let clean = tag.trim().to_string();
-                    if !clean.is_empty() && tag_set.insert(clean.clone()) {
-                        aggregate.tags.push(clean);
-                    }
-                }
-                for (k, v) in parsed.metadata {
-                    aggregate.metadata.entry(k).or_insert(v);
-                }
-                for u in parsed.preferred_media_urls {
-                    if !aggregate.preferred_media_urls.contains(&u) {
-                        aggregate.preferred_media_urls.push(u);
-                    }
-                }
-                for u in parsed.exclude_media_urls {
-                    if !aggregate.exclude_media_urls.contains(&u) {
-                        aggregate.exclude_media_urls.push(u);
-                    }
-                }
-                for m in parsed.extra_media {
-                    // Never allow a plugin to mark a DRM stream as non-DRM or bypass DRM rules.
-                    aggregate.extra_media.push(m);
-                }
-                for s in parsed.extra_subtitles {
-                    aggregate.extra_subtitles.push(s);
-                }
-            }
-            Ok(None) => {}
-            Err(err) => {
-                let msg = format!("plugin '{}' failed: {err}", rec.package.id);
-                aggregate.diagnostics.push(msg.clone());
-                diagnostics.push(PipelineDiagnostic {
-                    plugin_id: rec.package.id.clone(),
-                    message: msg,
-                });
+    let started = Instant::now();
+    for rec in rank_candidates(records, &req.host, PluginCapability::Capture) {
+        let elapsed = started.elapsed().as_millis() as u64;
+        if elapsed >= CAPTURE_ENRICH_TOTAL_BUDGET_MS {
+            aggregate.diagnostics.push(format!(
+                "capture enrich total budget ({CAPTURE_ENRICH_TOTAL_BUDGET_MS}ms) exhausted before plugin '{}'",
+                rec.package.id
+            ));
+            break;
+        }
+        let remaining = (CAPTURE_ENRICH_TOTAL_BUDGET_MS - elapsed)
+            .min(HookKind::CaptureEnrich.timeout_ms());
+        let Some(parsed) = invoke_and_validate_hook::<CaptureEnrichResponseDto>(
+            rec,
+            HookKind::CaptureEnrich,
+            &req_val,
+            ctx,
+            remaining,
+            &mut diagnostics,
+            Some(&mut aggregate.diagnostics),
+        ) else {
+            continue;
+        };
+
+        aggregate.matched_plugin_ids.push(rec.package.id.clone());
+        if aggregate.filename.is_none() {
+            aggregate.filename = parsed.filename.filter(|s| !s.trim().is_empty());
+        }
+        if aggregate.title.is_none() {
+            aggregate.title = parsed.title.filter(|s| !s.trim().is_empty());
+        }
+        if aggregate.category.is_none() {
+            aggregate.category = parsed.category.filter(|s| !s.trim().is_empty());
+        }
+        if aggregate.subdirectory.is_none() {
+            aggregate.subdirectory = parsed.subdirectory.filter(|s| !s.trim().is_empty());
+        }
+        for tag in parsed.tags {
+            let clean = tag.trim().to_string();
+            if !clean.is_empty() && tag_set.insert(clean.clone()) {
+                aggregate.tags.push(clean);
             }
         }
+        for (k, v) in parsed.metadata {
+            aggregate.metadata.entry(k).or_insert(v);
+        }
+        for u in parsed.preferred_media_urls {
+            if !aggregate.preferred_media_urls.contains(&u) {
+                aggregate.preferred_media_urls.push(u);
+            }
+        }
+        for u in parsed.exclude_media_urls {
+            if !aggregate.exclude_media_urls.contains(&u) {
+                aggregate.exclude_media_urls.push(u);
+            }
+        }
+        aggregate.extra_media.extend(parsed.extra_media);
+        aggregate.extra_subtitles.extend(parsed.extra_subtitles);
     }
 
     (aggregate, diagnostics)
@@ -234,41 +284,24 @@ pub fn run_resolve_url_pipeline(
     };
 
     for rec in rank_candidates(records, &req.host, PluginCapability::ResolveUrl) {
-        let bridge = ctx.build_bridge(rec);
-        match invoke_hook(&rec.package.entry_payload, HookKind::ResolveUrl, &req_val, bridge) {
-            Ok(Some(raw)) => {
-                if let Err(err) = SchemaSuite::global()
-                    .validate_hook(HookKind::ResolveUrl.response_schema(), &raw)
-                {
-                    let msg = format!("plugin '{}' resolve_url schema invalid: {err}", rec.package.id);
-                    result.diagnostics.push(msg.clone());
-                    diagnostics.push(PipelineDiagnostic {
-                        plugin_id: rec.package.id.clone(),
-                        message: msg,
-                    });
-                    continue;
-                }
-                if let Ok(mut parsed) = serde_json::from_value::<PluginResolveUrlResponseDto>(raw) {
-                    parsed.resolved_by_plugin_id = Some(rec.package.id.clone());
-                    result.resolved = Some(parsed);
-                    return (result, diagnostics);
-                }
-            }
-            Ok(None) => {}
-            Err(err) => {
-                let msg = format!("plugin '{}' resolve_url failed: {err}", rec.package.id);
-                result.diagnostics.push(msg.clone());
-                diagnostics.push(PipelineDiagnostic {
-                    plugin_id: rec.package.id.clone(),
-                    message: msg,
-                });
-            }
+        if let Some(mut parsed) = invoke_and_validate_hook::<PluginResolveUrlResponseDto>(
+            rec,
+            HookKind::ResolveUrl,
+            &req_val,
+            ctx,
+            HookKind::ResolveUrl.timeout_ms(),
+            &mut diagnostics,
+            Some(&mut result.diagnostics),
+        ) {
+            parsed.resolved_by_plugin_id = Some(rec.package.id.clone());
+            result.resolved = Some(parsed);
+            return (result, diagnostics);
         }
     }
     (result, diagnostics)
 }
 
-/// Run `before_download` across matching plugins, chaining header patches and first-wins naming overrides.
+/// Run `before_download` across matching plugins, chaining header patches and first-wins overrides.
 pub fn run_before_download_pipeline(
     records: &[ResolvedPluginRecord],
     req: &PluginBeforeDownloadRequestDto,
@@ -282,50 +315,39 @@ pub fn run_before_download_pipeline(
         let Ok(req_val) = serde_json::to_value(&current_req) else {
             continue;
         };
-        let bridge = ctx.build_bridge(rec);
-        match invoke_hook(&rec.package.entry_payload, HookKind::BeforeDownload, &req_val, bridge) {
-            Ok(Some(raw)) => {
-                if let Err(err) = SchemaSuite::global()
-                    .validate_hook(HookKind::BeforeDownload.response_schema(), &raw)
-                {
-                    diagnostics.push(PipelineDiagnostic {
-                        plugin_id: rec.package.id.clone(),
-                        message: format!("before_download schema invalid: {err}"),
-                    });
-                    continue;
-                }
-                if let Ok(parsed) = serde_json::from_value::<PluginBeforeDownloadResponseDto>(raw) {
-                    if merged.filename.is_none() {
-                        if let Some(name) = parsed.filename.filter(|s| !s.trim().is_empty()) {
-                            current_req.filename = name.clone();
-                            merged.filename = Some(name);
-                        }
-                    }
-                    if merged.category.is_none() {
-                        merged.category = parsed.category.filter(|s| !s.trim().is_empty());
-                    }
-                    if merged.subdirectory.is_none() {
-                        merged.subdirectory = parsed.subdirectory.filter(|s| !s.trim().is_empty());
-                    }
-                    for rm in parsed.remove_headers {
-                        current_req.headers.remove(&rm);
-                        if !merged.remove_headers.contains(&rm) {
-                            merged.remove_headers.push(rm);
-                        }
-                    }
-                    for (k, v) in parsed.headers_patch {
-                        current_req.headers.insert(k.clone(), v.clone());
-                        merged.headers_patch.insert(k, v);
-                    }
-                }
+        let Some(parsed) = invoke_and_validate_hook::<PluginBeforeDownloadResponseDto>(
+            rec,
+            HookKind::BeforeDownload,
+            &req_val,
+            ctx,
+            HookKind::BeforeDownload.timeout_ms(),
+            &mut diagnostics,
+            None,
+        ) else {
+            continue;
+        };
+
+        if merged.filename.is_none() {
+            if let Some(name) = parsed.filename.filter(|s| !s.trim().is_empty()) {
+                current_req.filename = name.clone();
+                merged.filename = Some(name);
             }
-            Ok(None) => {}
-            Err(err) => {
-                diagnostics.push(PipelineDiagnostic {
-                    plugin_id: rec.package.id.clone(),
-                    message: format!("before_download failed: {err}"),
-                });
+        }
+        if merged.category.is_none() {
+            merged.category = parsed.category.filter(|s| !s.trim().is_empty());
+        }
+        if merged.subdirectory.is_none() {
+            merged.subdirectory = parsed.subdirectory.filter(|s| !s.trim().is_empty());
+        }
+        for rm in parsed.remove_headers {
+            current_req.headers.remove(&rm);
+            if !merged.remove_headers.contains(&rm) {
+                merged.remove_headers.push(rm);
             }
+        }
+        for (k, v) in parsed.headers_patch {
+            current_req.headers.insert(k.clone(), v.clone());
+            merged.headers_patch.insert(k, v);
         }
     }
     (merged, diagnostics)
@@ -349,29 +371,16 @@ pub fn run_after_download_pipeline(
     }
 
     for rec in rank_candidates(records, &req.host, PluginCapability::DownloadHooks) {
-        let bridge = artifact_ctx.build_bridge(rec);
-        match invoke_hook(&rec.package.entry_payload, HookKind::AfterDownload, &req_val, bridge) {
-            Ok(Some(raw)) => {
-                if let Err(err) = SchemaSuite::global()
-                    .validate_hook(HookKind::AfterDownload.response_schema(), &raw)
-                {
-                    diagnostics.push(PipelineDiagnostic {
-                        plugin_id: rec.package.id.clone(),
-                        message: format!("after_download schema invalid: {err}"),
-                    });
-                    continue;
-                }
-                if let Ok(parsed) = serde_json::from_value::<PluginAfterDownloadResponseDto>(raw) {
-                    outputs.push(parsed);
-                }
-            }
-            Ok(None) => {}
-            Err(err) => {
-                diagnostics.push(PipelineDiagnostic {
-                    plugin_id: rec.package.id.clone(),
-                    message: format!("after_download failed: {err}"),
-                });
-            }
+        if let Some(parsed) = invoke_and_validate_hook::<PluginAfterDownloadResponseDto>(
+            rec,
+            HookKind::AfterDownload,
+            &req_val,
+            &artifact_ctx,
+            HookKind::AfterDownload.timeout_ms(),
+            &mut diagnostics,
+            None,
+        ) {
+            outputs.push(parsed);
         }
     }
     (outputs, diagnostics)
