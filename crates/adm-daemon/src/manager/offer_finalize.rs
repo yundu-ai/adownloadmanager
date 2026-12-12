@@ -344,6 +344,8 @@ impl DownloadManager {
             explicit_filename: true,
             remux_backend: RemuxBackend::Auto,
             media_selection: None,
+            subtitle_attachments: None,
+            open_publish_draft_on_complete: false,
             server_last_modified: prefetch.state.last_modified,
             server_etag: prefetch.state.etag,
             next_retry_at: None,

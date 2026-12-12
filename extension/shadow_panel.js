@@ -15,6 +15,14 @@
     constructor() {
       this.mediaItems = new Map(); // mediaUrl -> entry
       this.probeCache = new Map(); // mediaUrl -> MediaProbeResultDto
+      this.subtitleState = { tracks: [], translationLanguages: [], timedtextContext: null };
+      this.subtitlePreferences = null;
+      this.subRenderer = globalThis.AdmSubtitlePanelRenderer
+        ? new globalThis.AdmSubtitlePanelRenderer({
+            onStateChange: () => { if (this.menuOpen) this.renderMenu(); },
+            onAfterAction: () => this.closeMenu(),
+          })
+        : null;
       this.mediaPanelSettings = globalThis.AdmMediaFilter
         ? globalThis.AdmMediaFilter.normalizeMediaPanelSettings(null)
         : { excluded_domains: [], capture_audio_players: true };
@@ -104,6 +112,24 @@
       this.autoBestQuality = !!val;
     }
 
+    setSubtitles(state) {
+      if (!state) return;
+      this.subtitleState = {
+        tracks: Array.isArray(state.tracks) ? state.tracks : [],
+        translationLanguages: Array.isArray(state.translationLanguages) ? state.translationLanguages : [],
+        timedtextContext: state.timedtextContext || null,
+        pageUrl: state.pageUrl || location.href,
+        pageTitle: state.pageTitle || document.title,
+      };
+      this.refreshPosition();
+      if (this.menuOpen) this.renderMenu();
+    }
+
+    setSubtitlePreferences(prefs) {
+      this.subtitlePreferences = prefs || null;
+      this.subRenderer?.applyPreferences(prefs);
+    }
+
     setMediaPanelSettings(settings) {
       if (globalThis.AdmMediaFilter) {
         this.mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(settings);
@@ -172,15 +198,16 @@
       if (!this.hostEl) return;
       const target = this.findTargetMediaElement(this.mediaPanelSettings);
       this.activeMediaEl = target;
+      const subCount = (this.subtitleState.tracks || []).length;
       const visible = globalThis.AdmPanelModel
         ? globalThis.AdmPanelModel.shouldShowPanel({
             pageUrl: location.href,
             mediaPanelSettings: this.mediaPanelSettings,
             hiddenForSession: this.hiddenForSession,
             hasTargetElement: Boolean(target),
-            mediaCount: this.mediaItems.size,
+            mediaCount: this.mediaItems.size + subCount,
           })
-        : !this.hiddenForSession && Boolean(target) && this.mediaItems.size > 0;
+        : !this.hiddenForSession && Boolean(target) && (this.mediaItems.size > 0 || subCount > 0);
 
       if (!visible) {
         this.hostEl.style.display = "none";
@@ -194,19 +221,14 @@
       this.hostEl.style.right = `${Math.max(8, window.innerWidth - rect.right + 8)}px`;
 
       const values = Array.from(this.mediaItems.values());
-      const allDrm = values.every((m) => m.isDrmHint);
-      const anyLive = values.some((m) => m.isLive);
-      this.barBtn.classList.toggle("drm", allDrm);
-      this.barBtn.classList.toggle("live", !allDrm && anyLive);
-      if (allDrm) {
-        this.barBtn.textContent = `🔒 ${t("panel_drm_protected", "DRM Protected")}`;
-      } else if (anyLive) {
-        const liveLabel = t("panel_record_live", "Record Live");
-        this.barBtn.textContent =
-          values.length > 1 ? `🔴 ${liveLabel} (${values.length})` : `🔴 ${liveLabel}`;
-      } else {
-        this.barBtn.textContent = `⬇ ADM (${values.length})`;
-      }
+      const ui = globalThis.AdmPanelUiHelpers?.computeFloatingButtonAppearance(
+        values,
+        this.subtitleState,
+        t
+      ) || { allDrm: false, anyLive: false, text: `⬇ ADM (${values.length})` };
+      this.barBtn.classList.toggle("drm", ui.allDrm);
+      this.barBtn.classList.toggle("live", !ui.allDrm && ui.anyLive);
+      this.barBtn.textContent = ui.text;
     }
 
     resolveSelectedEntry() {
@@ -234,8 +256,9 @@
         return;
       }
       const { selected } = this.resolveSelectedEntry();
-      if (!selected) return;
-      if (this.autoBestQuality && !selected.isDrmHint && this.mediaItems.size === 1) {
+      const hasSubs = (this.subtitleState.tracks || []).length > 0;
+      if (!selected && !hasSubs) return;
+      if (selected && this.autoBestQuality && !selected.isDrmHint && this.mediaItems.size === 1 && !hasSubs) {
         this.startDownload(selected, null, selected.pageTitle, !!selected.isLive);
         return;
       }
@@ -244,9 +267,24 @@
       await this.renderMenu();
     }
 
+    appendSubtitleSection(hasVideo) {
+      this.subRenderer?.renderInto(this.menuEl, {
+        subtitleState: this.subtitleState,
+        subtitlePreferences: this.subtitlePreferences,
+        hasVideo,
+        pageUrl: location.href,
+        pageTitle: this.subtitleState.pageTitle || document.title,
+      });
+    }
+
     async renderMenu() {
       const { selectorItems, selected } = this.resolveSelectedEntry();
-      if (!selected) return;
+      if (!selected) {
+        this.menuEl.innerHTML = "";
+        this.appendSubtitleSection(false);
+        this.appendMenuFooter();
+        return;
+      }
       const isManifest = globalThis.AdmMediaFilter
         ? globalThis.AdmMediaFilter.isManifestKind(selected.mediaKind)
         : selected.mediaKind === "hls" || selected.mediaKind === "dash";
@@ -275,6 +313,16 @@
               selected.isLive = true;
               this.refreshPosition();
             }
+            if (globalThis.AdmSubtitles) {
+              const mSubs = globalThis.AdmSubtitles.mapManifestProbeSubtitles(probeResult);
+              if (mSubs.length > 0) {
+                this.subtitleState.tracks = globalThis.AdmSubtitles.mergeAndDeduplicateSubtitles(
+                  this.subtitleState.tracks,
+                  mSubs,
+                  {}
+                );
+              }
+            }
           }
         } catch {}
         if (!this.menuOpen || this.selectedMediaUrl !== selected.mediaUrl) return;
@@ -300,6 +348,7 @@
         drmDiv.className = "adm-drm";
         drmDiv.textContent = model.drmMessage;
         bodyWrap.appendChild(drmDiv);
+        this.appendSubtitleSection(false);
         this.appendMenuFooter();
         return;
       }
@@ -365,68 +414,54 @@
         btn.className = item.isLive && model.items.length === 1 ? "adm-item live-primary" : "adm-item";
         btn.textContent = item.label;
         btn.addEventListener("click", () => {
+          const attachments = this.subRenderer?.getCompanionAttachments(this.subtitlePreferences) || null;
           const sel = item.selection
             ? {
                 ...item.selection,
                 audio_id: item.selection.audio_only ? item.selection.audio_id : chosenAudioId,
                 subtitle_id: item.selection.audio_only ? null : chosenSubId,
+                subtitle_attachments: item.selection.audio_only ? null : attachments,
               }
             : null;
-          this.startDownload(selected, sel, item.filename || model.suggestedTitle, Boolean(item.isLive || model.isLive));
+          this.startDownload(
+            selected,
+            sel,
+            item.filename || model.suggestedTitle,
+            Boolean(item.isLive || model.isLive),
+            attachments
+          );
           this.closeMenu();
         });
         bodyWrap.appendChild(btn);
       }
 
+      this.appendSubtitleSection(true);
       this.appendMenuFooter();
     }
 
     appendStreamTabs(selectorItems, activeUrl) {
-      if (!selectorItems || selectorItems.length <= 1) return;
-      const hdr = document.createElement("div");
-      hdr.className = "adm-tabs-title";
-      hdr.textContent = `${t("panel_streams_header", "Detected streams & files")} (${selectorItems.length})`;
-      this.menuEl.appendChild(hdr);
-
-      const tabs = document.createElement("div");
-      tabs.className = "adm-tabs";
-      for (const s of selectorItems) {
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = `adm-tab${s.mediaUrl === activeUrl ? " active" : ""}${s.isLive ? " live" : ""}`;
-        pill.textContent = s.isLive ? `🔴 ${s.shortLabel}` : s.shortLabel;
-        pill.title = s.mediaUrl;
-        pill.addEventListener("click", () => {
-          this.selectedMediaUrl = s.mediaUrl;
+      globalThis.AdmPanelUiHelpers?.appendStreamTabsToMenu(
+        this.menuEl,
+        selectorItems,
+        activeUrl,
+        t,
+        (url) => {
+          this.selectedMediaUrl = url;
           this.renderMenu();
-        });
-        tabs.appendChild(pill);
-      }
-      this.menuEl.appendChild(tabs);
+        }
+      );
     }
 
     appendMenuFooter() {
-      const footer = document.createElement("div");
-      footer.className = "adm-footer";
-
-      const hideOnceBtn = document.createElement("button");
-      hideOnceBtn.type = "button";
-      hideOnceBtn.className = "adm-footer-btn";
-      hideOnceBtn.textContent = t("panel_hide_once", "Hide once");
-      hideOnceBtn.addEventListener("click", () => this.hideForSession());
-
-      const hideSiteBtn = document.createElement("button");
-      hideSiteBtn.type = "button";
-      hideSiteBtn.className = "adm-footer-btn danger";
-      hideSiteBtn.textContent = t("panel_hide_site", "Never show on this site");
-      hideSiteBtn.addEventListener("click", () => this.excludeCurrentSitePermanently());
-
-      footer.appendChild(hideOnceBtn);
-      footer.appendChild(hideSiteBtn);
-      this.menuEl.appendChild(footer);
+      globalThis.AdmPanelUiHelpers?.appendPanelMenuFooter(
+        this.menuEl,
+        t,
+        () => this.hideForSession(),
+        () => this.excludeCurrentSitePermanently()
+      );
     }
 
-    startDownload(entry, selection, filenameOrTitle, isLive = false) {
+    startDownload(entry, selection, filenameOrTitle, isLive = false, subtitleAttachments = null) {
       chrome.runtime
         .sendMessage({
           kind: "popup_download_media",
@@ -436,6 +471,7 @@
           pageTitle: entry.pageTitle || document.title,
           filename: filenameOrTitle || null,
           selection: selection || null,
+          subtitleAttachments,
         })
         .then((resp) => {
           if (isLive && resp?.ok !== false) {

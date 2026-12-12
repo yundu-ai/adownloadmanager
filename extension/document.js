@@ -69,13 +69,20 @@
     return list.includes("*") || list.includes(ext);
   }
 
+  function hasActiveSubtitleProtocol(protocol) {
+    return activeSiteRules.some(
+      (r) => r && r.enabled !== false && String(r.subtitle_protocol || "") === protocol
+    );
+  }
+
   function looksInspectableText(url, contentType) {
     const ct = (contentType || "").toLowerCase();
-    if (/\.(m3u8|mpd|vtt|srt)(\?|#|$)/i.test(url)) return true;
+    if (/\.(m3u8|mpd|vtt|srt|ass|ssa|ttml|dfxp)(\?|#|$)/i.test(url)) return true;
     if (
       ct.includes("mpegurl") ||
       ct.includes("dash+xml") ||
       ct.includes("text/vtt") ||
+      ct.includes("ttml+xml") ||
       ct.includes("subrip") ||
       ct.includes("text/srt") ||
       ct.includes("application/json") ||
@@ -86,7 +93,8 @@
       return true;
     }
     return activeSiteRules.some((r) =>
-      (r.response_url_patterns || []).some((p) => {
+      r?.enabled !== false &&
+      [...(r.response_url_patterns || []), ...(r.subtitle_url_patterns || [])].some((p) => {
         try {
           return new RegExp(p, "i").test(url);
         } catch {
@@ -129,6 +137,25 @@
   function classifyAndEmit(url, contentType, text, sizeBytes) {
     const ct = (contentType || "").split(";")[0].trim().toLowerCase();
     const head = (text || "").trimStart();
+    if (hasActiveSubtitleProtocol("youtube_timedtext") && /\/api\/timedtext/i.test(url)) {
+      try {
+        window.postMessage({ channel: "__ADM_TIMEDTEXT_CONTEXT__", url }, "*");
+      } catch {}
+    }
+    if (
+      ct.includes("ttml+xml") ||
+      /\.(ass|ssa|ttml|dfxp)(\?|#|$)/i.test(url) ||
+      head.startsWith("[Script Info]") ||
+      /^<\?xml[^>]*>[\s\S]{0,200}<tt\b|^<tt\b/i.test(head)
+    ) {
+      try {
+        window.postMessage(
+          { channel: "__ADM_SUBTITLE_SNIFF__", url, contentType: ct, preview: head.slice(0, 1024) },
+          "*"
+        );
+      } catch {}
+      return;
+    }
     const drmHint =
       /METHOD\s*=\s*SAMPLE-AES/i.test(head) ||
       /<ContentProtection\b/i.test(head) ||
@@ -249,4 +276,30 @@
     });
     return origSend.apply(this, arguments);
   };
+
+  // 3. Emit YouTube initial player caption metadata when an active youtube_timedtext Site Rule is enabled
+  function emitInitialPlayerCaptions() {
+    try {
+      if (!hasActiveSubtitleProtocol("youtube_timedtext")) return;
+      const resp = window.ytInitialPlayerResponse;
+      if (resp?.captions?.playerCaptionsTracklistRenderer) {
+        window.postMessage(
+          {
+            channel: "__ADM_SUBTITLE_PLAYER_DATA__",
+            url: location.href,
+            protocol: "youtube_timedtext",
+            data: { captions: resp.captions },
+          },
+          "*"
+        );
+      }
+    } catch {}
+  }
+  window.addEventListener("message", (ev) => {
+    if (ev.source === window && ev.data?.channel === RULES_CHANNEL) {
+      setTimeout(emitInitialPlayerCaptions, 100);
+    }
+  });
+  setTimeout(emitInitialPlayerCaptions, 600);
+  window.addEventListener("yt-navigate-finish", () => setTimeout(emitInitialPlayerCaptions, 300));
 })();

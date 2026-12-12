@@ -99,6 +99,10 @@ fn reducer_detects_failed_tasks_clean_queue_completion_and_site_rules_updates() 
             response_url_patterns: vec![],
             media_json_paths: vec![],
             media_regexes: vec![],
+            subtitle_url_patterns: vec![],
+            subtitle_json_paths: vec![],
+            subtitle_regexes: vec![],
+            subtitle_protocol: adm_ipc::SubtitleProtocolKind::Generic,
             enabled: true,
         }],
     });

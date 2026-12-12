@@ -57,11 +57,27 @@ impl OsPlatform for FakeOsPlatform {
         Ok(())
     }
 
+    fn open_url(&self, url: &str) -> Result<(), PlatformError> {
+        self.actions
+            .lock()
+            .unwrap()
+            .push(PlatformAction::OpenUrl(url.to_string()));
+        Ok(())
+    }
+
     fn reveal_in_folder(&self, path: &Path) -> Result<(), PlatformError> {
         self.actions
             .lock()
             .unwrap()
             .push(PlatformAction::RevealInFolder(path.to_path_buf()));
+        Ok(())
+    }
+
+    fn copy_to_clipboard(&self, text: &str) -> Result<(), PlatformError> {
+        self.actions
+            .lock()
+            .unwrap()
+            .push(PlatformAction::CopyClipboard(text.to_string()));
         Ok(())
     }
 

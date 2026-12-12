@@ -15,6 +15,8 @@
   let domScanTimer = null;
   const reportedDomUrls = new Set();
   const heldKeys = new Set();
+  let latestTimedtextContext = null;
+  let tabSubtitleState = { tracks: [], translationLanguages: [] };
 
   // Inject MAIN-world script at document_start
   try {
@@ -91,7 +93,47 @@
     chrome.runtime.sendMessage({ kind: "media_sniffed", ...entry }).catch(() => {});
   }
 
+  function reportSniffedSubtitles(tracks, translationLanguages, replaceProtocol, replaceCid) {
+    if (!globalThis.AdmSubtitles) return;
+    tabSubtitleState.tracks = globalThis.AdmSubtitles.mergeAndDeduplicateSubtitles(
+      tabSubtitleState.tracks,
+      tracks || [],
+      { replaceProtocol, replaceCid }
+    );
+    if (Array.isArray(translationLanguages) && translationLanguages.length > 0) {
+      tabSubtitleState.translationLanguages = translationLanguages;
+    }
+    const payload = {
+      kind: "subtitles_sniffed",
+      tracks: tabSubtitleState.tracks,
+      translationLanguages: tabSubtitleState.translationLanguages,
+      timedtextContext: latestTimedtextContext,
+      replaceProtocol: replaceProtocol || null,
+      replaceCid: replaceCid || null,
+      pageUrl: location.href,
+      pageTitle: extractPageTitle(),
+    };
+    window.__adm_floating_bar__?.setSubtitles?.(payload);
+    chrome.runtime.sendMessage(payload).catch(() => {});
+  }
+
   function scanDomMedia() {
+    if (globalThis.AdmSubtitles && document?.querySelectorAll) {
+      const trackEls = Array.from(document.querySelectorAll("video track[src], audio track[src]"));
+      if (trackEls.length > 0) {
+        const subTracks = globalThis.AdmSubtitles.extractDomTrackSubtitles(
+          trackEls.map((el) => ({
+            src: el.getAttribute("src"),
+            srclang: el.getAttribute("srclang") || "",
+            label: el.getAttribute("label") || "",
+            kind: el.getAttribute("kind") || "subtitles",
+            default: el.hasAttribute("default"),
+          })),
+          location.href
+        );
+        if (subTracks.length > 0) reportSniffedSubtitles(subTracks, [], null, null);
+      }
+    }
     if (!globalThis.AdmPanelModel || !document?.querySelectorAll) return;
     const found = globalThis.AdmPanelModel.collectDomMediaElements(
       document,
@@ -114,12 +156,15 @@
     }, 450);
   }
 
-  function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey, mediaPanel) {
+  function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey, mediaPanel, subtitlePreferences) {
     if (globalThis.AdmRules) {
       matchedRules = globalThis.AdmRules.matchSiteRulesForHost(location.hostname, allRules || []);
     }
     if (typeof autoBest === "boolean") {
       window.__adm_floating_bar__?.setAutoBestQuality(autoBest);
+    }
+    if (subtitlePreferences) {
+      window.__adm_floating_bar__?.setSubtitlePreferences?.(subtitlePreferences);
     }
     if (typeof forceHotkey === "string" && forceHotkey.trim()) {
       forceCaptureHotkey = forceHotkey.trim();
@@ -188,7 +233,8 @@
           resp.mediaAutoBestQuality,
           resp.forceCaptureHotkey,
           resp.bypassCaptureHotkey,
-          resp.mediaPanel
+          resp.mediaPanel,
+          resp.subtitlePreferences
         );
       }
     })
@@ -222,6 +268,51 @@
         },
         false
       );
+    } else if (ev.data.channel === "__ADM_TIMEDTEXT_CONTEXT__" && globalThis.AdmSubtitles) {
+      const ctx = globalThis.AdmSubtitles.captureTimedtextContext(ev.data.url);
+      if (ctx) {
+        latestTimedtextContext = ctx;
+        const refreshed = tabSubtitleState.tracks.map((t) =>
+          t.protocol === "youtube_timedtext"
+            ? { ...t, url: globalThis.AdmSubtitles.attachTimedtextContext(t.url, ctx, t.target_language) }
+            : t
+        );
+        if (refreshed.length > 0) reportSniffedSubtitles(refreshed, [], "youtube_timedtext", null);
+      }
+    } else if (ev.data.channel === "__ADM_SUBTITLE_SNIFF__" && globalThis.AdmSubtitles) {
+      const classified = globalThis.AdmSubtitles.classifySubtitleResponse(
+        ev.data.url,
+        ev.data.contentType || "",
+        ev.data.preview || ""
+      );
+      if (classified) {
+        reportSniffedSubtitles(
+          [{
+            id: `sniff_${classified.formatHint}_${String(ev.data.url).slice(-24)}`,
+            url: ev.data.url,
+            language: "und",
+            label: `Subtitle (${classified.formatHint.toUpperCase()})`,
+            source_kind: "generic",
+            format_hint: classified.formatHint,
+            is_default: false,
+            is_translatable: false,
+            base_track_id: null,
+            target_language: null,
+            protocol: "generic",
+            headers: { Referer: location.href },
+          }],
+          [],
+          null,
+          null
+        );
+      }
+    } else if (ev.data.channel === "__ADM_SUBTITLE_PLAYER_DATA__" && globalThis.AdmSubtitles) {
+      if (ev.data.protocol === "youtube_timedtext" && ev.data.data) {
+        const yt = globalThis.AdmSubtitles.extractYouTubeTracks(ev.data.data, latestTimedtextContext);
+        if (yt.tracks.length > 0) {
+          reportSniffedSubtitles(yt.tracks, yt.translationLanguages, "youtube_timedtext", null);
+        }
+      }
     } else if (ev.data.channel === "__ADM_RULE_INSPECT__" && globalThis.AdmRules) {
       for (const rule of matchedRules) {
         const extracted = globalThis.AdmRules.extractMediaFromSiteRule(
@@ -235,6 +326,26 @@
             true
           );
         }
+        if (globalThis.AdmSubtitles) {
+          const subRes = globalThis.AdmSubtitles.extractSubtitlesFromSiteRule(
+            rule,
+            ev.data.url,
+            ev.data.text,
+            { timedtextContext: latestTimedtextContext }
+          );
+          if (subRes.tracks.length > 0) {
+            const replaceProto =
+              subRes.protocol === "bilibili_bcc" || subRes.protocol === "youtube_timedtext"
+                ? subRes.protocol
+                : null;
+            reportSniffedSubtitles(
+              subRes.tracks,
+              subRes.translationLanguages,
+              replaceProto,
+              subRes.cid
+            );
+          }
+        }
       }
     }
   });
@@ -246,10 +357,13 @@
         msg.mediaAutoBestQuality,
         msg.forceCaptureHotkey,
         msg.bypassCaptureHotkey,
-        msg.mediaPanel
+        msg.mediaPanel,
+        msg.subtitlePreferences
       );
     } else if (msg?.kind === "tab_media_detected" && msg.entry) {
       window.__adm_floating_bar__?.addMedia(msg.entry);
+    } else if (msg?.kind === "tab_subtitles_detected" && msg.state) {
+      window.__adm_floating_bar__?.setSubtitles?.(msg.state);
     } else if (msg?.kind === "collect_page_links") {
       sendResponse({
         links: collectDomLinks(msg.scope || "all"),

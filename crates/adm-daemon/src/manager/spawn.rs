@@ -1,6 +1,6 @@
 use adm_ipc::{
-    ConflictPolicy, TaskCompletionAction, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    MAIN_QUEUE_ID,
+    ConflictPolicy, SubtitleAttachmentsConfigDto, TaskCompletionAction, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, MAIN_QUEUE_ID,
 };
 use adm_media::RemuxBackend;
 use adm_store::{unix_now, StoredTask};
@@ -37,6 +37,7 @@ pub struct FileDownloadParams {
     pub proxy_override: Option<String>,
     pub completion_action: Option<TaskCompletionAction>,
     pub(crate) prefetch_handoff: Option<PrefetchHandoff>,
+    pub subtitle_attachments: Option<SubtitleAttachmentsConfigDto>,
 }
 
 impl DownloadManager {
@@ -94,6 +95,7 @@ impl DownloadManager {
             proxy_override: None,
             completion_action: None,
             prefetch_handoff: None,
+            subtitle_attachments: None,
         })
         .await
     }
@@ -119,6 +121,7 @@ impl DownloadManager {
             proxy_override,
             completion_action,
             prefetch_handoff,
+            subtitle_attachments,
         } = params;
 
         let normalized_method = method
@@ -284,6 +287,10 @@ impl DownloadManager {
                 recorded_duration_secs: 0,
                 server_last_modified: None,
                 server_etag: None,
+                subtitle_attachments_json: subtitle_attachments
+                    .as_ref()
+                    .and_then(|a| serde_json::to_string(a).ok()),
+                open_publish_draft_on_complete: false,
                 created_at: now,
                 updated_at: now,
             };
@@ -341,6 +348,8 @@ impl DownloadManager {
                     explicit_filename: has_explicit_filename,
                     remux_backend: RemuxBackend::Auto,
                     media_selection: None,
+                    subtitle_attachments,
+                    open_publish_draft_on_complete: false,
                     server_last_modified: None,
                     server_etag: None,
                     next_retry_at: None,

@@ -433,6 +433,9 @@
         show_selection_bubble: msg.media_panel.show_selection_bubble !== false,
       };
     }
+    if (msg.subtitle_preferences && typeof msg.subtitle_preferences === "object") {
+      state.subtitlePreferences = msg.subtitle_preferences;
+    }
     return state;
   }
 

@@ -4,6 +4,7 @@ pub mod mp4_mux;
 pub mod pipeline;
 pub mod probe;
 pub mod remux;
+pub mod subtitles;
 pub mod ts_demux;
 pub mod ts_to_mp4;
 
@@ -20,8 +21,8 @@ pub use pipeline::{
 pub use probe::{MediaProbeReport, MediaVariantInfo};
 pub use remux::{
     build_ffmpeg_copy_args, infer_ffmpeg_container_format, is_mp4_compatible_output,
-    remux_single_stream, remux_single_stream_with_options, remux_video_audio,
-    remux_video_audio_with_options, RemuxBackend, RemuxResult,
+    remux_attach_subtitles_lossless, remux_single_stream, remux_single_stream_with_options,
+    remux_video_audio, remux_video_audio_with_options, RemuxBackend, RemuxResult,
 };
 pub use ts_demux::{
     inspect_mpeg_ts, inspect_ts_file_stream_types, ElementaryStreamType, TsDemuxReport,

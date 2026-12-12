@@ -281,6 +281,11 @@ impl DownloadManager {
                 recorded_duration_secs: 0,
                 server_last_modified: None,
                 server_etag: None,
+                subtitle_attachments_json: selection
+                    .as_ref()
+                    .and_then(|s| s.subtitle_attachments.as_ref())
+                    .and_then(|a| serde_json::to_string(a).ok()),
+                open_publish_draft_on_complete: false,
                 created_at: now,
                 updated_at: now,
             };
@@ -336,6 +341,10 @@ impl DownloadManager {
                     explicit_filename: true,
                     remux_backend: backend,
                     media_selection: selection.clone(),
+                    subtitle_attachments: selection
+                        .as_ref()
+                        .and_then(|s| s.subtitle_attachments.clone()),
+                    open_publish_draft_on_complete: false,
                     server_last_modified: None,
                     server_etag: None,
                     next_retry_at: None,

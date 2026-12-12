@@ -16,6 +16,7 @@ const SHARED_FILES = [
   "bulk_picker.js",
   "content.js",
   "document.js",
+  "downsub_session.js",
   "ipc_transport.js",
   "media_filter.js",
   "offer_manager.js",
@@ -28,6 +29,10 @@ const SHARED_FILES = [
   "rules_engine.js",
   "selection_bubble.js",
   "shadow_panel.js",
+  "subtitle_bridge.js",
+  "subtitle_panel_model.js",
+  "subtitle_panel_renderer.js",
+  "subtitle_sniffer.js",
 ];
 
 const localeBundles = compileLocaleBundles(localesSrcDir);

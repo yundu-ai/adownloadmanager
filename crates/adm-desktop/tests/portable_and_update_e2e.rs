@@ -425,6 +425,7 @@ async fn quick_update_mock_github_api_e2e_parses_release_and_preserves_sqlite_da
                 retry_count: 0, ignore_quota: false, force_sync_without_validator: false,
                 completion_action: Default::default(), is_live_recording: false,
                 recorded_duration_secs: 0, server_last_modified: None, server_etag: None,
+                subtitle_attachments_json: None, open_publish_draft_on_complete: false,
                 created_at: 1_765_000_000, updated_at: 1_765_000_000,
             })
             .unwrap();

@@ -237,6 +237,10 @@ async fn ws_e2e_roundtrips_settings_redacted_secrets_site_rules_and_pac_route_te
         response_url_patterns: vec!["*.m3u8".into()],
         media_json_paths: vec![],
         media_regexes: vec![],
+        subtitle_url_patterns: vec![],
+        subtitle_json_paths: vec![],
+        subtitle_regexes: vec![],
+        subtitle_protocol: adm_ipc::SubtitleProtocolKind::Generic,
         enabled: true,
     }];
     let json = serde_json::to_string_pretty(&imported_rules).unwrap();

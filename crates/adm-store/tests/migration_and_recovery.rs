@@ -181,6 +181,8 @@ fn recover_interrupted_tasks_preserves_queued_state_and_queue_settings() {
         recorded_duration_secs: 0,
         server_last_modified: None,
         server_etag: None,
+        subtitle_attachments_json: None,
+        open_publish_draft_on_complete: false,
         created_at: now,
         updated_at: now,
     };
@@ -327,6 +329,8 @@ fn migrates_v10_db_to_v11_and_persists_task_queue_template_and_quota_fields() {
                 recorded_duration_secs: 95,
                 server_last_modified: Some("Wed, 21 Oct 2015 07:28:00 GMT".into()),
                 server_etag: Some("\"v12-etag\"".into()),
+                subtitle_attachments_json: None,
+                open_publish_draft_on_complete: false,
                 created_at: now,
                 updated_at: now,
             })

@@ -1,0 +1,241 @@
+// Background-side Subtitle Track state store, DownSub session manager, and IPC bridge.
+class AdmSubtitleBridge {
+  constructor(admBridge) {
+    this.bridge = admBridge;
+    this.tabSubtitles = new Map();
+    const sessionStore =
+      typeof chrome !== "undefined" ? chrome.storage?.session || chrome.storage?.local : null;
+    this.downSub =
+      typeof AdmDownSub !== "undefined"
+        ? new AdmDownSub.DownSubSessionManager(sessionStore)
+        : null;
+  }
+
+  clearTab(tabId) {
+    this.tabSubtitles.delete(tabId);
+  }
+
+  getTabState(tabId) {
+    return (
+      this.tabSubtitles.get(tabId) || {
+        tracks: [],
+        translationLanguages: [],
+        pageUrl: "",
+        pageTitle: "",
+        timedtextContext: null,
+      }
+    );
+  }
+
+  async openDownSubFallback(pageUrl, pageTitle, saveDir, openTab = true) {
+    if (!pageUrl || !this.downSub) return null;
+    const targetUrl = AdmDownSub.buildDownSubUrl(pageUrl);
+    let tabId = null;
+    if (openTab && typeof chrome !== "undefined" && chrome.tabs?.create) {
+      try {
+        const created = await chrome.tabs.create({ url: targetUrl });
+        tabId = created?.id ?? null;
+      } catch {}
+    }
+    await this.downSub.createSession({
+      tabId,
+      pageUrl,
+      pageTitle: pageTitle || "",
+      saveDir: saveDir || null,
+    });
+    return targetUrl;
+  }
+
+  async matchDownSubDownload(item) {
+    if (!this.downSub) return { matched: false };
+    return this.downSub.matchDownload(item);
+  }
+
+  onHeadersReceived(details) {
+    if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return;
+    if (typeof AdmSubtitles === "undefined") return;
+    const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type");
+    const classified = AdmSubtitles.classifySubtitleResponse(details.url, ctHeader?.value || "", "");
+    if (!classified) return;
+    const track = {
+      id: `net_${classified.formatHint}_${details.url.slice(-24)}`,
+      url: details.url,
+      language: "und",
+      label: `Subtitle (${classified.formatHint.toUpperCase()})`,
+      source_kind: "generic",
+      format_hint: classified.formatHint,
+      is_default: false,
+      is_translatable: false,
+      base_track_id: null,
+      target_language: null,
+      protocol: "generic",
+      headers: details.initiator ? { Referer: details.initiator } : {},
+    };
+    this.recordTabSubtitles(details.tabId, {
+      tracks: [track],
+      pageUrl: details.initiator || "",
+      pageTitle: "",
+    });
+  }
+
+  async recordTabSubtitles(tabId, payload) {
+    if (tabId < 0 || typeof AdmSubtitles === "undefined") return;
+    const prev = this.getTabState(tabId);
+    let pageUrl = payload.pageUrl || prev.pageUrl || "";
+    let pageTitle = payload.pageTitle || prev.pageTitle || "";
+    if (!pageTitle || !pageUrl) {
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        if (tab) {
+          if (!pageTitle && tab.title) pageTitle = tab.title;
+          if (!pageUrl && tab.url) pageUrl = tab.url;
+        }
+      } catch {}
+    }
+
+    const timedtextContext = payload.timedtextContext || prev.timedtextContext || null;
+    const mergedTracks = AdmSubtitles.mergeAndDeduplicateSubtitles(
+      prev.tracks,
+      payload.tracks || [],
+      {
+        replaceProtocol: payload.replaceProtocol || null,
+        replaceCid: payload.replaceCid || null,
+      }
+    );
+    const translationLanguages =
+      Array.isArray(payload.translationLanguages) && payload.translationLanguages.length > 0
+        ? payload.translationLanguages
+        : prev.translationLanguages;
+
+    const next = {
+      tracks: mergedTracks,
+      translationLanguages,
+      pageUrl,
+      pageTitle,
+      timedtextContext,
+    };
+    this.tabSubtitles.set(tabId, next);
+
+    try {
+      chrome.tabs
+        .sendMessage(tabId, { kind: "tab_subtitles_detected", state: next })
+        .catch(() => {});
+    } catch {}
+
+    if (mergedTracks.length > 0 && this.bridge.mode !== "disconnected") {
+      this.bridge
+        .request({
+          type: "subtitles_detected",
+          tab_id: tabId,
+          page_url: pageUrl,
+          page_title: pageTitle || null,
+          tracks: mergedTracks,
+        })
+        .catch(() => {});
+    }
+  }
+
+  async downloadSubtitles(msg) {
+    const rawTracks = Array.isArray(msg.tracks) ? msg.tracks : [];
+    const enrichedTracks = await Promise.all(
+      rawTracks.map(async (track) => {
+        const headers = { ...(track.headers || {}) };
+        if (msg.pageUrl && !headers.Referer) headers.Referer = msg.pageUrl;
+        headers["User-Agent"] = navigator.userAgent;
+        const cookies = track?.url ? await collectBrowserCookies(track.url) : null;
+        if (cookies) headers.Cookie = cookies;
+        return { ...track, headers };
+      })
+    );
+    const baseHeaders = { "User-Agent": navigator.userAgent };
+    if (msg.pageUrl) baseHeaders.Referer = msg.pageUrl;
+    const proxyOverride = msg.pageUrl ? await AdmProxy.detectProxyOverrideForUrl(msg.pageUrl) : null;
+    return this.bridge.request(
+      {
+        type: "download_subtitles",
+        tracks: enrichedTracks,
+        title: msg.pageTitle || msg.title || null,
+        page_url: msg.pageUrl || null,
+        output_format: msg.outputFormat || null,
+        bilingual_merge: !!msg.bilingualMerge,
+        headers: baseHeaders,
+        proxy_override: proxyOverride,
+      },
+      15000
+    );
+  }
+
+  async downloadDirectVideoWithSubtitles(msg) {
+    const [headers, proxyOverride] = await Promise.all([
+      buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
+      AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
+    ]);
+    const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "");
+    const res = await this.bridge.request({
+      type: "download_video_with_subtitles",
+      url: msg.mediaUrl,
+      filename: titleName || null,
+      headers,
+      proxy_override: proxyOverride,
+      subtitle_attachments: msg.subtitleAttachments,
+    });
+    return { ok: true, res };
+  }
+
+  handleMessage(msg, sender, sendResponse) {
+    if (msg.kind === "subtitles_sniffed") {
+      this.recordTabSubtitles(sender.tab?.id ?? -1, msg);
+      return { handled: true, async: false };
+    }
+    if (msg.kind === "open_downsub_session") {
+      (async () => {
+        const downsubUrl = await this.openDownSubFallback(
+          msg.pageUrl,
+          msg.pageTitle || "",
+          msg.saveDir || null,
+          true
+        );
+        sendResponse({ ok: !!downsubUrl, downsubUrl });
+      })();
+      return { handled: true, async: true };
+    }
+    if (msg.kind === "download_subtitles_for_panel") {
+      (async () => {
+        try {
+          const res = await this.downloadSubtitles(msg);
+          if (
+            res.type === "subtitles_download_result" &&
+            res.downsub_url &&
+            (!res.output_paths || res.output_paths.length === 0)
+          ) {
+            await this.openDownSubFallback(msg.pageUrl, msg.pageTitle || "", null, true);
+          }
+          sendResponse({
+            ok: res.type === "subtitles_download_result",
+            result: res,
+            error: res.type === "error" ? res.message : null,
+          });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err) });
+        }
+      })();
+      return { handled: true, async: true };
+    }
+    if (
+      msg.kind === "popup_download_media" &&
+      (msg.mediaKind === "mp4" || msg.mediaKind === "webm") &&
+      msg.subtitleAttachments?.tracks?.length > 0
+    ) {
+      this.bridge.replyAsync(this.downloadDirectVideoWithSubtitles(msg), sendResponse);
+      return { handled: true, async: true };
+    }
+    return { handled: false, async: false };
+  }
+}
+
+if (typeof globalThis !== "undefined") {
+  globalThis.AdmSubtitleBridge = AdmSubtitleBridge;
+}
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { AdmSubtitleBridge };
+}

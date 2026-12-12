@@ -165,6 +165,39 @@ impl DownloadManager {
         Some(auth)
     }
 
+    pub async fn set_proxy(
+        &self,
+        config: adm_core::ProxyConfig,
+    ) -> adm_core::Result<adm_core::ResolvedProxy> {
+        let mut s = self.settings().await;
+        match &config {
+            adm_core::ProxyConfig::System => s.proxy_mode = "system".into(),
+            adm_core::ProxyConfig::Direct => s.proxy_mode = "direct".into(),
+            adm_core::ProxyConfig::Custom(_) | adm_core::ProxyConfig::PerProtocol(_) => {
+                s.proxy_mode = "manual".into()
+            }
+            adm_core::ProxyConfig::Pac { source, .. } => {
+                s.proxy_mode = "pac".into();
+                s.proxy_pac_url = source.clone();
+            }
+        }
+        let new_engine = Arc::new(adm_core::DownloadEngine::with_proxy_bypass_and_ua(
+            &config,
+            &s.proxy_bypass_list,
+            &s.default_user_agent,
+        )?);
+        let resolved = new_engine.resolved_proxy().clone();
+        let new_media = Arc::new(MediaDownloader::with_global_limiter(
+            new_engine.client().clone(),
+            self.global_limiter.clone(),
+        ));
+        *self.engine.write().await = new_engine;
+        *self.media.write().await = new_media;
+        *self.settings.write().await = s.clone();
+        let _ = self.store.save_settings(&s);
+        Ok(resolved)
+    }
+
     pub(crate) async fn media_downloader_for_override(
         &self,
         proxy_override: Option<&str>,

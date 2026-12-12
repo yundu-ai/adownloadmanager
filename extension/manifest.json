@@ -16,6 +16,9 @@
       "matches": ["*://*/*"],
       "js": [
         "rules_engine.js",
+        "subtitle_sniffer.js",
+        "subtitle_panel_model.js",
+        "subtitle_panel_renderer.js",
         "media_filter.js",
         "panel_model.js",
         "bulk_capture.js",

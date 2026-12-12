@@ -1,6 +1,8 @@
 pub mod categories;
 pub mod grabber;
 mod migrations;
+pub mod publish;
+pub mod publish_tasks;
 pub mod queues;
 pub mod quota;
 pub mod settings;
@@ -8,7 +10,8 @@ pub mod site_rules;
 pub mod tasks;
 
 use adm_ipc::{
-    CategoryRule, GrabberProjectStatusDto, GrabberTemplateDto, SiteRule, TaskCompletionAction,
+    CategoryRule, GrabberProjectStatusDto, GrabberTemplateDto, PublishAccountDto, PublishTaskDto,
+    SiteRule, TaskCompletionAction,
 };
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
@@ -360,6 +363,51 @@ impl TaskStore {
         let conn = self.conn.lock().unwrap();
         quota::prune_quota_in_range_in_conn(&conn, low_inclusive, high_exclusive)
     }
+
+    pub fn list_publish_accounts(&self) -> Result<Vec<PublishAccountDto>> {
+        let conn = self.conn.lock().unwrap();
+        publish::list_publish_accounts_from_conn(&conn)
+    }
+
+    pub fn get_publish_account(&self, account_id: &str) -> Result<Option<PublishAccountDto>> {
+        let conn = self.conn.lock().unwrap();
+        publish::get_publish_account_from_conn(&conn, account_id)
+    }
+
+    pub fn upsert_publish_account(&self, acc: &PublishAccountDto) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        publish::upsert_publish_account_in_conn(&conn, acc)
+    }
+
+    pub fn delete_publish_account(&self, account_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        publish::delete_publish_account_from_conn(&conn, account_id)
+    }
+
+    pub fn list_publish_tasks(&self) -> Result<Vec<PublishTaskDto>> {
+        let conn = self.conn.lock().unwrap();
+        publish_tasks::list_publish_tasks_from_conn(&conn)
+    }
+
+    pub fn get_publish_task(&self, task_id: &str) -> Result<Option<PublishTaskDto>> {
+        let conn = self.conn.lock().unwrap();
+        publish_tasks::get_publish_task_from_conn(&conn, task_id)
+    }
+
+    pub fn upsert_publish_task(&self, task: &PublishTaskDto) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        publish_tasks::upsert_publish_task_in_conn(&conn, task)
+    }
+
+    pub fn delete_publish_task(&self, task_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        publish_tasks::delete_publish_task_from_conn(&conn, task_id)
+    }
+
+    pub fn recover_interrupted_publish_tasks(&self) -> Result<usize> {
+        let conn = self.conn.lock().unwrap();
+        publish_tasks::recover_interrupted_publish_tasks_in_conn(&conn)
+    }
 }
 
 fn open_and_migrate_file(path: &Path) -> Result<Connection> {
@@ -400,96 +448,5 @@ pub fn classify_category(filename: &str, task_kind: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashMap;
-
-    #[test]
-    fn sqlite_crud_and_crash_recovery_roundtrip() {
-        let store = TaskStore::open_in_memory().unwrap();
-        let now = unix_now();
-        let task = StoredTask {
-            task_id: "t-1".into(),
-            url: "https://example.com/archive.zip".into(),
-            filename: "archive.zip".into(),
-            output_path: r"C:\Downloads\archive.zip".into(),
-            category: classify_category("archive.zip", "file"),
-            queue_id: default_queue_id(),
-            queue_order: 1,
-            task_kind: "file".into(),
-            status: "downloading".into(),
-            downloaded_bytes: 1024,
-            total_bytes: Some(4096),
-            total_splits: 2,
-            max_connections: 8,
-            speed_limit_bps: None,
-            headers: HashMap::from([("Referer".into(), "https://example.com".into())]),
-            method: "POST".into(),
-            post_body_b64: Some("Zm9vPWJhcg==".into()),
-            referer: Some("https://example.com".into()),
-            description: Some("Release archive".into()),
-            expected_checksum: None,
-            actual_checksum: None,
-            checksum_status: None,
-            post_process_result: None,
-            media_selection_json: None,
-            last_attempt_at: None,
-            retry_count: 0,
-            ignore_quota: false,
-            force_sync_without_validator: false,
-            completion_action: TaskCompletionAction::None,
-            is_live_recording: false,
-            recorded_duration_secs: 0,
-            server_last_modified: None,
-            server_etag: None,
-            created_at: now,
-            updated_at: now,
-        };
-        assert_eq!(task.category, "Compressed");
-        store.upsert_task(&task).unwrap();
-        assert!(store.update_task_speed_limit("t-1", Some(65_536)).unwrap());
-        assert_eq!(
-            store.get_task("t-1").unwrap().unwrap().speed_limit_bps,
-            Some(65_536)
-        );
-        store
-            .update_progress("t-1", 2048, Some(4096), 3, "downloading")
-            .unwrap();
-
-        let recovered = store.recover_interrupted_tasks().unwrap();
-        assert_eq!(recovered, 1);
-
-        let loaded = store.get_task("t-1").unwrap().unwrap();
-        assert_eq!(loaded.status, "paused");
-        assert_eq!(loaded.downloaded_bytes, 2048);
-        assert_eq!(loaded.total_splits, 3);
-        assert_eq!(loaded.referer.as_deref(), Some("https://example.com"));
-        assert_eq!(loaded.description.as_deref(), Some("Release archive"));
-
-        assert!(store.delete_task("t-1").unwrap());
-        assert!(store.list_tasks().unwrap().is_empty());
-
-        // Verify delete_completed_tasks removes only completed/skipped rows.
-        for (id, st) in [
-            ("c1", "completed"),
-            ("c2", "completed (hls/native)"),
-            ("s1", "skipped"),
-            ("p1", "paused"),
-            ("f1", "failed: 404"),
-        ] {
-            let mut row = task.clone();
-            row.task_id = id.into();
-            row.status = st.into();
-            store.upsert_task(&row).unwrap();
-        }
-        assert_eq!(store.delete_completed_tasks().unwrap(), 3);
-        let left: Vec<String> = store
-            .list_tasks()
-            .unwrap()
-            .into_iter()
-            .map(|t| t.task_id)
-            .collect();
-        assert_eq!(left.len(), 2);
-        assert!(left.contains(&"p1".to_string()) && left.contains(&"f1".to_string()));
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;

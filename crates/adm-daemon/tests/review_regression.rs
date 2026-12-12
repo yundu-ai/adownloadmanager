@@ -145,6 +145,7 @@ async fn grabber_templates_strip_cookie_secrets_and_unexpected_messages_never_le
             force_capture_hotkey: String::new(),
             bypass_capture_hotkey: String::new(),
             media_panel: Default::default(),
+            subtitle_preferences: Default::default(),
         },
     )
     .await;

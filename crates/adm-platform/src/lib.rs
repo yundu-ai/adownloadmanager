@@ -7,6 +7,7 @@ pub mod paths;
 pub mod process;
 pub mod setup;
 pub mod system;
+pub mod tools;
 pub mod wake_timer;
 
 pub use antivirus::{

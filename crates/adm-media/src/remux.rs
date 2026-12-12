@@ -195,6 +195,51 @@ pub async fn remux_video_audio_with_options(
     .await
 }
 
+/// Losslessly embed one or more normalized subtitle files into an existing video container via
+/// FFmpeg `-c:v copy -c:a copy` (zero re-encoding, ADR-0003) and atomically replace `video_path`.
+pub async fn remux_attach_subtitles_lossless(
+    video_path: &Path,
+    subtitle_paths: &[&Path],
+    ffmpeg_path: Option<&Path>,
+) -> Result<RemuxResult, RemuxError> {
+    if subtitle_paths.is_empty() {
+        let len = std::fs::metadata(video_path)?.len();
+        return Ok(RemuxResult {
+            backend_used: "noop-no-subtitles".to_string(),
+            output_bytes: len,
+        });
+    }
+    let ext = video_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4");
+    let stem = video_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    let tmp_name = format!(".{stem}.admsubs.{ext}");
+    let tmp_path = match video_path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.join(tmp_name),
+        _ => std::path::PathBuf::from(tmp_name),
+    };
+    let mut inputs = vec![video_path];
+    inputs.extend_from_slice(subtitle_paths);
+    let res = run_ffmpeg_copy(&inputs, &tmp_path, false, ffmpeg_path, true).await;
+    match res {
+        Ok(remuxed) => {
+            if let Err(err) = std::fs::rename(&tmp_path, video_path) {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(RemuxError::Io(err));
+            }
+            Ok(remuxed)
+        }
+        Err(err) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            Err(err)
+        }
+    }
+}
+
 /// Build the FFmpeg lossless stream-copy argument vector.
 ///
 /// Only attaches `-bsf:a aac_adtstoasc` when `has_adts_aac` is confirmed true (PMT stream_type `0x0F`)

@@ -64,6 +64,10 @@ pub struct StoredTask {
     pub server_last_modified: Option<String>,
     #[serde(default)]
     pub server_etag: Option<String>,
+    #[serde(default)]
+    pub subtitle_attachments_json: Option<String>,
+    #[serde(default)]
+    pub open_publish_draft_on_complete: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -76,7 +80,7 @@ const SELECT_TASK_COLS: &str =
      post_process_result, media_selection_json,
      last_attempt_at, retry_count, ignore_quota, force_sync_without_validator,
      completion_action, is_live_recording, recorded_duration_secs, server_last_modified,
-     server_etag, created_at, updated_at";
+     server_etag, subtitle_attachments_json, open_publish_draft_on_complete, created_at, updated_at";
 
 pub fn task_completion_action_to_str(action: TaskCompletionAction) -> &'static str {
     match action {
@@ -122,10 +126,10 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             post_process_result, media_selection_json,
             last_attempt_at, retry_count, ignore_quota, force_sync_without_validator,
             completion_action, is_live_recording, recorded_duration_secs, server_last_modified,
-            server_etag, created_at, updated_at
+            server_etag, subtitle_attachments_json, open_publish_draft_on_complete, created_at, updated_at
          ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35
+            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37
          )
          ON CONFLICT(task_id) DO UPDATE SET
             url=excluded.url,
@@ -160,6 +164,8 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             recorded_duration_secs=excluded.recorded_duration_secs,
             server_last_modified=excluded.server_last_modified,
             server_etag=excluded.server_etag,
+            subtitle_attachments_json=excluded.subtitle_attachments_json,
+            open_publish_draft_on_complete=excluded.open_publish_draft_on_complete,
             updated_at=excluded.updated_at",
         params![
             task.task_id,
@@ -199,6 +205,8 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             task.recorded_duration_secs as i64,
             task.server_last_modified,
             task.server_etag,
+            task.subtitle_attachments_json,
+            if task.open_publish_draft_on_complete { 1i64 } else { 0i64 },
             task.created_at,
             task.updated_at,
         ],
@@ -383,7 +391,9 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredTask> {
         recorded_duration_secs: row.get::<_, i64>(30)?.max(0) as u64,
         server_last_modified: row.get(31)?,
         server_etag: row.get(32)?,
-        created_at: row.get(33)?,
-        updated_at: row.get(34)?,
+        subtitle_attachments_json: row.get(33)?,
+        open_publish_draft_on_complete: row.get::<_, i64>(34)? != 0,
+        created_at: row.get(35)?,
+        updated_at: row.get(36)?,
     })
 }

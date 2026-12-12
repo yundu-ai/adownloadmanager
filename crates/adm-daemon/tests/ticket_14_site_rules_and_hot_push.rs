@@ -40,6 +40,10 @@ async fn site_rules_import_persists_and_hot_pushes_config_updated_to_extensions(
         response_url_patterns: vec!["/api/player/config".into()],
         media_json_paths: vec!["result.streams.*.hls_url".into()],
         media_regexes: vec![],
+        subtitle_url_patterns: vec![],
+        subtitle_json_paths: vec![],
+        subtitle_regexes: vec![],
+        subtitle_protocol: adm_ipc::SubtitleProtocolKind::Generic,
         enabled: true,
     }];
     let json = serde_json::to_string(&custom_rules).unwrap();

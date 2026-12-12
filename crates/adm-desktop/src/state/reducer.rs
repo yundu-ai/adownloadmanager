@@ -49,6 +49,7 @@ impl DesktopState {
                 force_capture_hotkey,
                 bypass_capture_hotkey,
                 media_panel,
+                subtitle_preferences,
             } => {
                 self.settings.capture_extensions = capture_extensions;
                 self.settings.excluded_domains = excluded_domains;
@@ -56,6 +57,7 @@ impl DesktopState {
                 self.settings.force_capture_hotkey = force_capture_hotkey;
                 self.settings.bypass_capture_hotkey = bypass_capture_hotkey;
                 self.settings.media_panel = media_panel;
+                self.settings.subtitle_preferences = subtitle_preferences;
                 self.site_rules = site_rules;
             }
             MessageBody::SiteRulesList { version, rules } => {

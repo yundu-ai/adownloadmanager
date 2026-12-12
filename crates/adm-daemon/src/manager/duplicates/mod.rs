@@ -60,6 +60,7 @@ impl DownloadManager {
                 .filter(|s| !s.is_empty()),
             completion_action: input.completion_action,
             prefetch_handoff: None,
+            subtitle_attachments: None,
         };
 
         match self.check_duplicate_and_handle(params, false, None).await {

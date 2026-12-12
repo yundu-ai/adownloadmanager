@@ -119,6 +119,7 @@ impl DownloadManager {
                 force_capture_hotkey: cfg.force_capture_hotkey,
                 bypass_capture_hotkey: cfg.bypass_capture_hotkey,
                 media_panel: cfg.media_panel,
+                subtitle_preferences: cfg.subtitle_preferences,
             },
         ));
     }
@@ -445,10 +446,12 @@ impl DownloadManager {
             | MessageBody::DeleteGrabberTemplate { .. }
             | MessageBody::SyncGrabberCookie { .. }
             | MessageBody::FinalizeGrabberMirror { .. }) => self.handle_grabber_message(msg).await,
-            _ => MessageBody::Error {
-                code: "unexpected_message".into(),
-                message: "daemon cannot handle this client message type".into(),
+            MessageBody::ListExternalTools => MessageBody::ExternalToolsList {
+                tools: self.list_external_tools().await,
             },
+            MessageBody::InstallExternalTool(req) => self.handle_install_external_tool(req).await,
+            MessageBody::SetExternalToolPath(req) => self.handle_set_external_tool_path(req).await,
+            other => self.handle_publish_message(other).await,
         }
     }
 }

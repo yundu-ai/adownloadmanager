@@ -107,6 +107,7 @@ impl DownloadManager {
                     proxy_override: None,
                     completion_action: None,
                     prefetch_handoff: None,
+                    subtitle_attachments: None,
                 })
                 .await;
             task_ids.push(tid);

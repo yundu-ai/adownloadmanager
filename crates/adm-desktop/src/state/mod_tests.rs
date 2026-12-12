@@ -69,6 +69,7 @@ fn apply_message_hydrates_all_daemon_snapshots_and_live_broadcasts() {
         force_capture_hotkey: "Alt+Shift".into(),
         bypass_capture_hotkey: "Alt".into(),
         media_panel: Default::default(),
+        subtitle_preferences: Default::default(),
     });
     assert_eq!(state.connection.status, ConnectionStatus::Connected);
     assert_eq!(state.connection.daemon_version, "0.2.0");

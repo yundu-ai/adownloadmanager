@@ -4,6 +4,8 @@ pub mod types;
 #[path = "mod_tests.rs"]
 mod tests;
 
+use crate::protocol::subtitle::SubtitlePreferences;
+use crate::protocol::tools::ExternalToolsSettings;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::PathBuf;
@@ -145,6 +147,12 @@ pub struct AppSettings {
     /// Interval in days between automatic Quick Update checks (default 7).
     #[serde(default = "default_quick_update_interval_days")]
     pub quick_update_interval_days: u32,
+    /// Multi-platform subtitle normalization, auto-translation, and CLI fallback preferences.
+    #[serde(default)]
+    pub subtitle_preferences: SubtitlePreferences,
+    /// Custom paths and managed directory configuration for external CLI tools.
+    #[serde(default)]
+    pub external_tools: ExternalToolsSettings,
 }
 
 fn default_close_to_tray() -> bool {
@@ -237,6 +245,8 @@ impl Default for AppSettings {
             ui_preferences: UiPreferences::default(),
             quick_update_enabled: true,
             quick_update_interval_days: default_quick_update_interval_days(),
+            subtitle_preferences: SubtitlePreferences::default(),
+            external_tools: ExternalToolsSettings::default(),
         }
     }
 }
@@ -314,6 +324,8 @@ impl fmt::Debug for AppSettings {
                 "quick_update_interval_days",
                 &self.quick_update_interval_days,
             )
+            .field("subtitle_preferences", &self.subtitle_preferences)
+            .field("external_tools", &self.external_tools)
             .finish()
     }
 }

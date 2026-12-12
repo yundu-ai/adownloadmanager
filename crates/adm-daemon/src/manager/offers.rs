@@ -114,6 +114,21 @@ impl DownloadManager {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
+        let mut save_dir_override: Option<PathBuf> = None;
+        if let Some(k) = input
+            .headers
+            .keys()
+            .find(|k| k.eq_ignore_ascii_case("x-adm-save-dir"))
+            .cloned()
+        {
+            if let Some(v) = input.headers.remove(&k) {
+                let trimmed = v.trim();
+                if !trimmed.is_empty() {
+                    save_dir_override = Some(PathBuf::from(trimmed));
+                }
+            }
+        }
+
         let explicit_offer_name = input
             .filename
             .clone()
@@ -132,7 +147,7 @@ impl DownloadManager {
             method: Some(normalized_method.clone()),
             post_body_b64: input.post_body_b64.clone(),
             category_override: None,
-            save_dir_override: None,
+            save_dir_override: save_dir_override.clone(),
             queue_id: None,
             start_paused: false,
             known_total_bytes: input.file_size,
@@ -141,6 +156,7 @@ impl DownloadManager {
             proxy_override: proxy_override.clone(),
             completion_action: None,
             prefetch_handoff: None,
+            subtitle_attachments: None,
         };
         let dup_params = match self
             .check_duplicate_and_handle(dup_params, true, input.browser_download_id)
@@ -232,9 +248,10 @@ impl DownloadManager {
         } else {
             "file"
         };
-        let (category, save_dir) = self
+        let (category, resolved_save_dir) = self
             .resolve_category_and_dir(&target_url, &filename, task_kind)
             .await;
+        let save_dir = save_dir_override.unwrap_or(resolved_save_dir);
 
         let offer_id = Uuid::new_v4().to_string();
         let prefetch = self
@@ -456,6 +473,7 @@ impl DownloadManager {
                         proxy_override: pending.proxy_override,
                         completion_action: None,
                         prefetch_handoff,
+                        subtitle_attachments: None,
                     })
                     .await;
 

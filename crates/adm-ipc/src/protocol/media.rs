@@ -1,3 +1,4 @@
+use super::subtitle::{SubtitleAttachmentsConfigDto, SubtitleProtocolKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -101,13 +102,15 @@ pub struct MediaSelectionDto {
     pub subtitle_id: Option<String>,
     #[serde(default)]
     pub audio_only: bool,
+    #[serde(default)]
+    pub subtitle_attachments: Option<SubtitleAttachmentsConfigDto>,
 }
 
 fn default_site_rule_enabled() -> bool {
     true
 }
 
-/// Hot-updatable declarative JSON Site Rule for extracting video titles and Media Streams (ADR-0006).
+/// Hot-updatable declarative JSON Site Rule for extracting video titles, Media Streams, and Subtitle Tracks (ADR-0006, ADR-0010).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SiteRule {
     pub id: String,
@@ -122,6 +125,14 @@ pub struct SiteRule {
     pub media_json_paths: Vec<String>,
     #[serde(default)]
     pub media_regexes: Vec<String>,
+    #[serde(default)]
+    pub subtitle_url_patterns: Vec<String>,
+    #[serde(default)]
+    pub subtitle_json_paths: Vec<String>,
+    #[serde(default)]
+    pub subtitle_regexes: Vec<String>,
+    #[serde(default)]
+    pub subtitle_protocol: SubtitleProtocolKind,
     #[serde(default = "default_site_rule_enabled")]
     pub enabled: bool,
 }

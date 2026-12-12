@@ -1,10 +1,13 @@
 use rusqlite::{Connection, ErrorCode};
 use std::path::{Path, PathBuf};
 
-use crate::{categories, grabber, queues, quota, settings, site_rules, Result, StoreError};
+use crate::{
+    categories, grabber, publish, publish_tasks, queues, quota, settings, site_rules, Result,
+    StoreError,
+};
 
 /// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 13;
+pub const CURRENT_SCHEMA_VERSION: u32 = 16;
 
 pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
     let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -212,6 +215,31 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
         grabber::seed_builtin_grabber_templates(conn)?;
         conn.pragma_update(None, "user_version", 13u32)?;
         version = 13;
+    }
+
+    if version < 14 {
+        ensure_column(conn, "tasks", "subtitle_attachments_json", "TEXT")?;
+        site_rules::ensure_builtin_subtitle_site_rules(conn)?;
+        conn.pragma_update(None, "user_version", 14u32)?;
+        version = 14;
+    }
+
+    if version < 15 {
+        publish::init_publish_accounts_table(conn)?;
+        conn.pragma_update(None, "user_version", 15u32)?;
+        version = 15;
+    }
+
+    if version < 16 {
+        publish_tasks::init_publish_tasks_table(conn)?;
+        ensure_column(
+            conn,
+            "tasks",
+            "open_publish_draft_on_complete",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        conn.pragma_update(None, "user_version", 16u32)?;
+        version = 16;
     }
 
     let _ = version;

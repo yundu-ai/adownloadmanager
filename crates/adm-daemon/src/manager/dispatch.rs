@@ -34,6 +34,7 @@ impl DownloadManager {
                     force_capture_hotkey: cfg.force_capture_hotkey,
                     bypass_capture_hotkey: cfg.bypass_capture_hotkey,
                     media_panel: cfg.media_panel,
+                    subtitle_preferences: cfg.subtitle_preferences,
                 }
             }
             MessageBody::Ping => MessageBody::Pong,
@@ -211,6 +212,26 @@ impl DownloadManager {
                     }),
                 }
             }
+            MessageBody::SubtitlesDetected(payload) => {
+                info!(
+                    tab_id = payload.tab_id,
+                    page_url = %payload.page_url,
+                    tracks = payload.tracks.len(),
+                    "sniffed subtitle tracks reported"
+                );
+                MessageBody::Ack {
+                    ok: true,
+                    message: Some("subtitles recorded".into()),
+                }
+            }
+            MessageBody::DownloadSubtitles(req) => self.handle_download_subtitles(req).await,
+            MessageBody::DownloadVideoWithSubtitles(req) => {
+                self.handle_download_video_with_subtitles(req).await
+            }
+            MessageBody::FetchSubtitlesFromUrl(req) => {
+                self.handle_fetch_subtitles_from_url(req).await
+            }
+            MessageBody::OpenDownSubFallback(req) => self.handle_open_downsub_fallback(req).await,
             MessageBody::ListTasks => MessageBody::TaskList {
                 tasks: self.list_tasks_snapshot().await,
             },

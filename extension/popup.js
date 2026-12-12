@@ -95,6 +95,11 @@ async function probeMediaEntry(entry) {
 
 function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
   const ui = getOrCreateMediaUi(entry.mediaUrl);
+  const attachments = popupSubRenderer?.getCompanionAttachments(lastPopupSubState?.state?.subtitlePreferences) || null;
+  const enrichedSelection =
+    selection && attachments && !selection.audio_only
+      ? { ...selection, subtitle_attachments: attachments }
+      : selection || (attachments ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, subtitle_attachments: attachments } : null);
   chrome.runtime
     .sendMessage({
       kind: "popup_download_media",
@@ -103,7 +108,8 @@ function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
       pageUrl: entry.pageUrl || activeTab?.url || null,
       pageTitle: entry.pageTitle || activeTab?.title || null,
       filename: suggestedTitle || entry.pageTitle || activeTab?.title || null,
-      selection: selection || null,
+      selection: enrichedSelection,
+      subtitleAttachments: attachments,
     })
     .then((resp) => {
       if (isLive && resp?.ok !== false) {
@@ -394,8 +400,31 @@ async function refresh() {
     lastMediaSignature = sig;
     renderMediaList(state.media || [], tab);
   }
+  renderPopupSubtitles(state, tab);
 
   renderTasks(state.tasks || []);
+}
+
+let popupSubRenderer = null;
+let lastPopupSubState = null;
+function renderPopupSubtitles(state, tab) {
+  const el = document.getElementById("subtitles");
+  if (!el || !globalThis.AdmSubtitlePanelRenderer) return;
+  lastPopupSubState = { state, tab };
+  if (!popupSubRenderer) {
+    popupSubRenderer = new globalThis.AdmSubtitlePanelRenderer({
+      onStateChange: () => lastPopupSubState && renderPopupSubtitles(lastPopupSubState.state, lastPopupSubState.tab),
+    });
+  }
+  popupSubRenderer.applyPreferences(state.subtitlePreferences);
+  el.replaceChildren();
+  popupSubRenderer.renderInto(el, {
+    subtitleState: state.subtitles || { tracks: [], translationLanguages: [] },
+    subtitlePreferences: state.subtitlePreferences || null,
+    hasVideo: (state.media || []).length > 0,
+    pageUrl: state.subtitles?.pageUrl || tab?.url || "",
+    pageTitle: state.subtitles?.pageTitle || tab?.title || "",
+  });
 }
 
 document.getElementById("capture-toggle").onclick = async () => {

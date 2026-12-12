@@ -45,7 +45,9 @@ pub struct FfmpegInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatformAction {
     OpenFile(PathBuf),
+    OpenUrl(String),
     RevealInFolder(PathBuf),
+    CopyClipboard(String),
     Notify {
         title: String,
         body: String,
@@ -67,7 +69,14 @@ pub enum PlatformAction {
 
 pub trait OsPlatform: Send + Sync {
     fn open_file(&self, path: &Path) -> Result<(), PlatformError>;
+    fn open_url(&self, url: &str) -> Result<(), PlatformError> {
+        self.open_file(Path::new(url))
+    }
     fn reveal_in_folder(&self, path: &Path) -> Result<(), PlatformError>;
+    fn copy_to_clipboard(&self, text: &str) -> Result<(), PlatformError> {
+        let _ = text;
+        Ok(())
+    }
     fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError>;
     fn notify_completion(
         &self,
@@ -165,6 +174,44 @@ impl OsPlatform for RealOsPlatform {
             let dir = path.parent().unwrap_or(path);
             spawn_detached("xdg-open", &[&dir.display().to_string()])
         }
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), PlatformError> {
+        #[cfg(target_os = "windows")]
+        {
+            spawn_detached("rundll32", &["url.dll,FileProtocolHandler", url])
+        }
+        #[cfg(target_os = "macos")]
+        {
+            spawn_detached("open", &[url])
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            spawn_detached("xdg-open", &[url])
+        }
+    }
+
+    fn copy_to_clipboard(&self, text: &str) -> Result<(), PlatformError> {
+        use std::io::Write;
+        use std::process::Stdio;
+        #[cfg(target_os = "macos")]
+        let (prog, args): (&str, &[&str]) = ("pbcopy", &[]);
+        #[cfg(target_os = "windows")]
+        let (prog, args): (&str, &[&str]) = ("clip", &[]);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let (prog, args): (&str, &[&str]) = ("xclip", &["-selection", "clipboard"]);
+
+        let mut child = Command::new(prog)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let _ = child.wait();
+        Ok(())
     }
 
     fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError> {

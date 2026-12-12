@@ -1,15 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::dto::{
-    BatchDownloadItem, CategoryRule, DownloadOfferDto, DuplicateUrlAction, HealthDiagnosticsDto,
-    MediaProbeResultDto, MediaSelectionDto, OfferAction, QueueCompletionAction, QueueDto,
-    QueueScheduleDto, QueueType, RemuxBackendPreference, SegmentDto, SiteRule,
-    TaskCompletionAction, TaskStatusDto, ZipEntryInfoDto,
-};
-use super::grabber::{
-    GrabberLayoutMode, GrabberProjectConfigDto, GrabberProjectStatusDto, GrabberTemplateDto,
-};
+use super::dto::*;
+use super::grabber::*;
+use super::publish::*;
+use super::publish_task::*;
+use super::subtitle::*;
+use super::tools::*;
 use crate::settings::{AppSettings, ConflictPolicy, MediaPanelSettings};
 
 fn default_bypass_capture_hotkey() -> String {
@@ -38,6 +35,7 @@ pub enum MessageBody {
         #[serde(default)] force_capture_hotkey: String,
         #[serde(default = "default_bypass_capture_hotkey")] bypass_capture_hotkey: String,
         #[serde(default)] media_panel: MediaPanelSettings,
+        #[serde(default)] subtitle_preferences: SubtitlePreferences,
     },
     /// Broadcast to connected extensions/clients whenever capture rules, excluded domains, or Site Rules change.
     ConfigUpdated {
@@ -48,6 +46,7 @@ pub enum MessageBody {
         #[serde(default)] force_capture_hotkey: String,
         #[serde(default = "default_bypass_capture_hotkey")] bypass_capture_hotkey: String,
         #[serde(default)] media_panel: MediaPanelSettings,
+        #[serde(default)] subtitle_preferences: SubtitlePreferences,
     },
     ListSiteRules,
     SiteRulesList {
@@ -430,6 +429,42 @@ pub enum MessageBody {
         cookie_header: String,
     },
     FinalizeGrabberMirror { project_id: String },
+    SubtitlesDetected(SubtitlesDetectedPayload),
+    DownloadSubtitles(DownloadSubtitlesRequest),
+    SubtitlesDownloadResult(DownloadSubtitlesResult),
+    DownloadVideoWithSubtitles(DownloadVideoWithSubtitlesRequest),
+    FetchSubtitlesFromUrl(FetchSubtitlesFromUrlRequest),
+    OpenDownSubFallback(OpenDownSubRequest),
+    DownSubSessionStarted(DownSubSessionDto),
+    ListExternalTools,
+    ExternalToolsList { tools: Vec<ExternalToolStatusDto> },
+    InstallExternalTool(InstallExternalToolRequest),
+    ExternalToolProgress(ExternalToolProgressEvent),
+    SetExternalToolPath(SetExternalToolPathRequest),
+    ListPublishAccounts,
+    PublishAccountsList { accounts: Vec<PublishAccountDto> },
+    CreatePublishAccount(CreatePublishAccountRequest),
+    UpdatePublishAccount(UpdatePublishAccountRequest),
+    DeletePublishAccount { account_id: String },
+    StartPublishAccountLogin(StartPublishAccountLoginRequest),
+    CancelPublishAccountLogin { session_id: String },
+    RefreshPublishAccountStatus(RefreshPublishAccountRequest),
+    LogoutPublishAccount(LogoutPublishAccountRequest),
+    PublishAccountAuthUpdate(PublishAccountAuthEvent),
+    ListDouyinPublishedVideos(ListDouyinVideosRequest),
+    DouyinPublishedVideosResult(DouyinVideoListResult),
+    ListPublishTasks,
+    PublishTasksList { tasks: Vec<PublishTaskDto> },
+    SubmitPublishDraft(SubmitPublishDraftRequest),
+    PublishTaskUpdate { task: PublishTaskDto },
+    CancelPublishTask { publish_task_id: String },
+    RetryPublishTask { publish_task_id: String },
+    DeletePublishTask { publish_task_id: String },
+    SetTaskPublishDraftOnComplete { task_id: String, enabled: bool },
+    PublishDraftPrompt(PublishDraftPromptEvent),
+    DeleteBilibiliDynamic { account_id: String, dynamic_id: String },
+    TriggerManualPublishHandoff { publish_task_id: String },
+    CompleteManualPublishTask(CompleteManualPublishRequest),
     TaskProgress {
         task_id: String,
         url: String,

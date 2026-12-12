@@ -388,6 +388,11 @@ pub(crate) fn entry_to_stored_task(entry: &TaskEntry) -> StoredTask {
         recorded_duration_secs: entry.status.recorded_duration_secs,
         server_last_modified: entry.server_last_modified.clone(),
         server_etag: entry.server_etag.clone(),
+        subtitle_attachments_json: entry
+            .subtitle_attachments
+            .as_ref()
+            .and_then(|a| serde_json::to_string(a).ok()),
+        open_publish_draft_on_complete: entry.open_publish_draft_on_complete,
         created_at: entry.created_at,
         updated_at: unix_now(),
     }

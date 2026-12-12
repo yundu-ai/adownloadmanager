@@ -13,6 +13,7 @@ mod offers;
 pub mod post_process;
 mod power;
 mod prefetch;
+pub mod publish;
 mod queue;
 pub mod quota;
 mod refresh;
@@ -22,20 +23,23 @@ mod routing;
 pub mod scheduler;
 mod spawn;
 mod spawn_media;
+pub mod subtitles;
 pub mod sync_queue;
 mod task_ops;
 mod temp_paths;
 pub mod title;
+pub mod tools;
 mod workers;
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{
     filter_non_sensitive_headers, ConflictPolicy, Envelope, MediaSelectionDto, QueueCompletionAction,
-    QueueDto, QueueScheduleDto, QueueType, TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
-    DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
-    REDACTED_SECRET,
+    QueueDto, QueueScheduleDto, QueueType, SubtitleAttachmentsConfigDto, TaskStatusDto,
+    DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS,
+    DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID, REDACTED_SECRET,
 };
 use adm_media::{MediaDownloader, RemuxBackend};
+use adm_platform::tools::{ExternalToolRunner, RealExternalToolRunner};
 use adm_platform::{OsPlatform, RealOsPlatform};
 use adm_store::{AppSettings, TaskStore, MAIN_QUEUE_NAME};
 use std::collections::HashMap;
@@ -62,6 +66,8 @@ pub struct TaskEntry {
     pub explicit_filename: bool,
     pub remux_backend: RemuxBackend,
     pub media_selection: Option<MediaSelectionDto>,
+    pub subtitle_attachments: Option<SubtitleAttachmentsConfigDto>,
+    pub open_publish_draft_on_complete: bool,
     pub server_last_modified: Option<String>,
     pub server_etag: Option<String>,
     pub next_retry_at: Option<tokio::time::Instant>,
@@ -76,11 +82,15 @@ pub struct TaskEntry {
 
 #[derive(Clone)]
 pub struct DownloadManager {
-    engine: Arc<RwLock<Arc<DownloadEngine>>>,
-    media: Arc<RwLock<Arc<MediaDownloader>>>,
-    global_limiter: TokenBucketLimiter,
-    settings: Arc<RwLock<AppSettings>>,
+    pub(crate) engine: Arc<RwLock<Arc<DownloadEngine>>>,
+    pub(crate) media: Arc<RwLock<Arc<MediaDownloader>>>,
+    pub(crate) global_limiter: TokenBucketLimiter,
+    pub(crate) settings: Arc<RwLock<AppSettings>>,
     platform: Arc<dyn OsPlatform>,
+    pub(crate) tool_runner: Arc<std::sync::RwLock<Arc<dyn ExternalToolRunner>>>,
+    pub(crate) data_dir: Arc<std::sync::RwLock<PathBuf>>,
+    pub(crate) platform_target_override: Arc<std::sync::Mutex<Option<(String, String)>>>,
+    pub(crate) publish_state: Arc<publish::PublishRuntimeState>,
     pub(crate) store: TaskStore,
     pub(crate) auth_token: String,
     pub(crate) ws_port: u16,
@@ -153,6 +163,7 @@ impl DownloadManager {
         ));
         let (events_tx, _) = broadcast::channel(256);
         let _ = store.recover_interrupted_tasks();
+        let _ = store.recover_interrupted_publish_tasks();
         let mut initial_queues = HashMap::new();
         for q in store.list_queues().unwrap_or_default() {
             initial_queues.insert(
@@ -246,6 +257,13 @@ impl DownloadManager {
                             .media_selection_json
                             .as_deref()
                             .and_then(|s| serde_json::from_str::<MediaSelectionDto>(s).ok()),
+                        subtitle_attachments: r
+                            .subtitle_attachments_json
+                            .as_deref()
+                            .and_then(|s| {
+                                serde_json::from_str::<SubtitleAttachmentsConfigDto>(s).ok()
+                            }),
+                        open_publish_draft_on_complete: r.open_publish_draft_on_complete,
                         server_last_modified: r.server_last_modified,
                         server_etag: r.server_etag,
                         next_retry_at: None,
@@ -285,6 +303,10 @@ impl DownloadManager {
             global_limiter,
             settings: Arc::new(RwLock::new(settings)),
             platform,
+            tool_runner: Arc::new(std::sync::RwLock::new(Arc::new(RealExternalToolRunner))),
+            data_dir: Arc::new(std::sync::RwLock::new(adm_platform::data_dir())),
+            platform_target_override: Arc::new(std::sync::Mutex::new(None)),
+            publish_state: Arc::new(publish::PublishRuntimeState::default()),
             store,
             auth_token,
             ws_port,
@@ -437,34 +459,6 @@ impl DownloadManager {
 
     pub async fn resolved_proxy(&self) -> ResolvedProxy {
         self.engine.read().await.resolved_proxy().clone()
-    }
-
-    pub async fn set_proxy(&self, config: ProxyConfig) -> adm_core::Result<ResolvedProxy> {
-        let mut s = self.settings().await;
-        match &config {
-            ProxyConfig::System => s.proxy_mode = "system".into(),
-            ProxyConfig::Direct => s.proxy_mode = "direct".into(),
-            ProxyConfig::Custom(_) | ProxyConfig::PerProtocol(_) => s.proxy_mode = "manual".into(),
-            ProxyConfig::Pac { source, .. } => {
-                s.proxy_mode = "pac".into();
-                s.proxy_pac_url = source.clone();
-            }
-        }
-        let new_engine = Arc::new(DownloadEngine::with_proxy_bypass_and_ua(
-            &config,
-            &s.proxy_bypass_list,
-            &s.default_user_agent,
-        )?);
-        let resolved = new_engine.resolved_proxy().clone();
-        let new_media = Arc::new(MediaDownloader::with_global_limiter(
-            new_engine.client().clone(),
-            self.global_limiter.clone(),
-        ));
-        *self.engine.write().await = new_engine;
-        *self.media.write().await = new_media;
-        *self.settings.write().await = s.clone();
-        let _ = self.store.save_settings(&s);
-        Ok(resolved)
     }
 
     pub fn auth_token(&self) -> &str {

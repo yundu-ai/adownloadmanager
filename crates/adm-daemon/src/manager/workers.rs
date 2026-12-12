@@ -193,6 +193,19 @@ impl DownloadManager {
                     return;
                 }
             };
+            let mut total = total;
+            let mut sub_note: Option<String> = None;
+            if final_status == "completed" {
+                if let Some(ref final_path) = resolved_path {
+                    let outcome = mgr
+                        .maybe_apply_companion_subtitles(&tid, launch_id, final_path)
+                        .await;
+                    if let Some(updated_bytes) = outcome.updated_video_bytes {
+                        total = Some(updated_bytes);
+                    }
+                    sub_note = outcome.note;
+                }
+            }
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
             let mut completed_hook: Option<CompletedTaskHook> = None;
@@ -216,6 +229,9 @@ impl DownloadManager {
                         entry.status.last_attempt_at = Some(unix_now());
                         entry.next_retry_at = None;
                         entry.control = None;
+                        if let Some(note) = sub_note {
+                            entry.status.post_process_result = Some(note);
+                        }
                         if let Some(t) = total {
                             if skipped {
                                 entry.status.downloaded_bytes = 0;

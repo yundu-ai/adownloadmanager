@@ -228,6 +228,19 @@ impl DownloadManager {
                     return;
                 }
             };
+            let mut bytes = bytes;
+            let mut sub_note: Option<String> = None;
+            if status.starts_with("completed") {
+                if let Some(ref final_path) = resolved_path {
+                    let outcome = mgr
+                        .maybe_apply_companion_subtitles(&tid_main, launch_id, final_path)
+                        .await;
+                    if let Some(updated_bytes) = outcome.updated_video_bytes {
+                        bytes = Some(updated_bytes);
+                    }
+                    sub_note = outcome.note;
+                }
+            }
             let mut pump_queue_id: Option<String> = None;
             let mut broadcast_dto = None;
             let mut completed_hook: Option<CompletedTaskHook> = None;
@@ -244,6 +257,9 @@ impl DownloadManager {
                         entry.control = None;
                         entry.media_cancel = None;
                         entry.abort_handles.clear();
+                        if let Some(note) = sub_note {
+                            entry.status.post_process_result = Some(note);
+                        }
                         if let Some((is_live, rec_secs)) = live_meta {
                             entry.status.is_live_recording = is_live;
                             entry.status.recorded_duration_secs = rec_secs;

@@ -5,6 +5,9 @@ if (typeof importScripts === "function") {
     "offer_manager.js",
     "refresh_session.js",
     "rules_engine.js",
+    "subtitle_sniffer.js",
+    "downsub_session.js",
+    "subtitle_bridge.js",
     "media_filter.js",
     "bulk_capture.js",
     "proxy_helper.js",
@@ -22,6 +25,7 @@ class AdmBridge {
     ]);
     this.excludedDomains = [];
     this.siteRules = [];
+    this.subtitlePreferences = null;
     this.mediaAutoBestQuality = false;
     this.forceCaptureHotkey = "Alt+Shift";
     this.bypassCaptureHotkey = "Alt";
@@ -38,6 +42,7 @@ class AdmBridge {
     });
     this.postCache = new PostRequestCache();
     this.tabMedia = new Map();
+    this.subtitles = new AdmSubtitleBridge(this);
     this.tasks = new Map();
 
     this.storageReady = loadCaptureEnabled().then((enabled) => {
@@ -92,7 +97,7 @@ class AdmBridge {
 
     chrome.runtime.onInstalled.addListener(() => registerAdmContextMenus());
     chrome.contextMenus.onClicked.addListener((info, tab) => this.onContextMenuClick(info, tab));
-    chrome.tabs.onRemoved.addListener((tabId) => this.tabMedia.delete(tabId));
+    chrome.tabs.onRemoved.addListener((tabId) => { this.tabMedia.delete(tabId); this.subtitles.clearTab(tabId); });
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) =>
       this.handleRuntimeMessage(msg, sender, sendResponse)
     );
@@ -134,6 +139,8 @@ class AdmBridge {
   }
 
   handleRuntimeMessage(msg, sender, sendResponse) {
+    const subHandled = this.subtitles.handleMessage(msg, sender, sendResponse);
+    if (subHandled.handled) return subHandled.async;
     if (msg.kind === "modifier_state") {
       this.altSuppressed = !!msg.suppressed;
       this.forceCaptureHeld = !!msg.forced;
@@ -169,6 +176,7 @@ class AdmBridge {
         forceCaptureHotkey: this.forceCaptureHotkey,
         bypassCaptureHotkey: this.bypassCaptureHotkey,
         mediaPanel: this.mediaPanel,
+        subtitlePreferences: this.subtitlePreferences,
       });
       return false;
     }
@@ -214,6 +222,8 @@ class AdmBridge {
           captureEnabled: this.captureEnabled,
           tasks: Array.from(this.tasks.values()),
           media: Array.from(this.tabMedia.get(msg.tabId)?.values() || []),
+          subtitles: this.subtitles.getTabState(msg.tabId),
+          subtitlePreferences: this.subtitlePreferences,
         })
       );
       return true;
@@ -308,6 +318,8 @@ class AdmBridge {
       this.startRefreshSession(env);
     } else if (env.type === "address_refresh_ended") {
       this.refreshStore.clear(env.task_id || null);
+    } else if (env.type === "down_sub_session_started") {
+      this.subtitles.openDownSubFallback(env.page_url, env.page_title || "", env.save_dir || null, false);
     }
   }
 
@@ -327,6 +339,7 @@ class AdmBridge {
       forceCaptureHotkey: this.forceCaptureHotkey,
       bypassCaptureHotkey: this.bypassCaptureHotkey,
       mediaPanel: this.mediaPanel,
+      subtitlePreferences: this.subtitlePreferences,
     });
   }
 
@@ -352,6 +365,7 @@ class AdmBridge {
     const cachedRefresh = this.refreshStore.current;
     const mayMatchRefresh =
       !this.refreshStore.isHydrated || Boolean(cachedRefresh && cachedRefresh.taskKind !== "media");
+    const maybeDownSub = ext === "srt" || ext === "vtt" || ext === "txt";
     const normalCapture =
       this.forceCaptureHeld ||
       (!AdmRules.isExcludedUrl(url, this.excludedDomains) && this.captureExtensions.has(ext));
@@ -360,7 +374,7 @@ class AdmBridge {
       this.mode === "disconnected" ||
       !this.captureEnabled ||
       this.altSuppressed ||
-      (!mayMatchRefresh && !normalCapture)
+      (!mayMatchRefresh && !normalCapture && !maybeDownSub)
     ) {
       resumeBrowserDownload(item.id, suggest);
       return false;
@@ -369,18 +383,11 @@ class AdmBridge {
     (async () => {
       try {
         await this.storageReady;
-        if (!this.captureEnabled) {
-          resumeBrowserDownload(item.id, suggest);
-          return;
-        }
+        if (!this.captureEnabled) { resumeBrowserDownload(item.id, suggest); return; }
+        const downSubHit = maybeDownSub ? await this.subtitles.matchDownSubDownload(item) : { matched: false };
         const activeRefresh = await this.refreshStore.getActive();
-        const matchedRefresh = AdmRefreshSession.matchesRefreshCapture(
-          activeRefresh,
-          url,
-          item.referrer || null,
-          null
-        );
-        if (!matchedRefresh && !normalCapture) {
+        const matchedRefresh = AdmRefreshSession.matchesRefreshCapture(activeRefresh, url, item.referrer || null, null);
+        if (!matchedRefresh && !normalCapture && !downSubHit.matched) {
           resumeBrowserDownload(item.id, suggest);
           return;
         }
@@ -390,33 +397,17 @@ class AdmBridge {
         ]);
         const postEntry = this.postCache.consume(item.url, item.finalUrl);
         if (matchedRefresh && activeRefresh) {
-          const accepted = await AdmRefreshSession.tryCompleteFileRefresh(
-            this.refreshStore,
-            activeRefresh,
-            item,
-            {
-              url,
-              cookies,
-              postEntry,
-              userAgent: navigator.userAgent,
-              requestFn: (b, t) => this.request(b, t),
-            }
-          );
-          if (accepted) {
-            cancelAndEraseBrowserDownload(item.id);
-            return;
-          }
-          if (!normalCapture) {
-            resumeBrowserDownload(item.id, suggest);
-            return;
-          }
+          const accepted = await AdmRefreshSession.tryCompleteFileRefresh(this.refreshStore, activeRefresh, item, {
+            url, cookies, postEntry, userAgent: navigator.userAgent, requestFn: (b, t) => this.request(b, t),
+          });
+          if (accepted) { cancelAndEraseBrowserDownload(item.id); return; }
+          if (!normalCapture && !downSubHit.matched) { resumeBrowserDownload(item.id, suggest); return; }
         }
-        const payload = buildOfferDownloadPayload(item, {
-          cookies,
-          proxyOverride,
-          postEntry,
-          userAgent: navigator.userAgent,
-        });
+        const effItem = downSubHit.matched ? { ...item, filename: downSubHit.filename } : item;
+        const payload = buildOfferDownloadPayload(effItem, { cookies, proxyOverride, postEntry, userAgent: navigator.userAgent });
+        if (downSubHit.matched && downSubHit.saveDir) {
+          payload.headers = { ...(payload.headers || {}), "X-ADM-Save-Dir": downSubHit.saveDir };
+        }
         const decision = await this.request(payload, 5000);
         if (decision.type === "download_decision" && decision.accepted) {
           cancelAndEraseBrowserDownload(item.id);
@@ -435,6 +426,7 @@ class AdmBridge {
 
   onHeadersReceived(details) {
     if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return;
+    this.subtitles.onHeadersReceived(details);
     const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type");
     const sizeBytes = AdmMediaFilter.parseContentLengthFromHeaders(details.responseHeaders);
     const classified = AdmMediaFilter.classifyMediaWithSettings(

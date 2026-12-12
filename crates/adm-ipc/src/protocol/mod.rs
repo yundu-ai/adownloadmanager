@@ -2,6 +2,10 @@ pub mod dto;
 pub mod grabber;
 pub mod media;
 pub mod messages;
+pub mod publish;
+pub mod publish_task;
+pub mod subtitle;
+pub mod tools;
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +23,28 @@ pub use grabber::{
     GrabberResourceDto, GrabberTemplateDto,
 };
 pub use messages::MessageBody;
+pub use publish::{
+    AuthStatus, CreatePublishAccountRequest, DouyinVideoListResult, ListDouyinVideosRequest,
+    LogoutPublishAccountRequest, PublishAccountAuthEvent, PublishAccountDto, PublishAdapterKind,
+    PublishPlatform, RefreshPublishAccountRequest, StartPublishAccountLoginRequest,
+    UpdatePublishAccountRequest,
+};
+pub use publish_task::{
+    BilibiliPublishMetadata, CompleteManualPublishRequest, DouyinPublishMetadata,
+    PublishContentKind, PublishDraftPromptEvent, PublishTaskDto, PublishTaskMetadata,
+    PublishTaskStatus, PublishTaskTargetDraft, SubmitPublishDraftRequest,
+};
+pub use subtitle::{
+    default_preferred_translate_languages, DownSubSessionDto, DownloadSubtitlesRequest,
+    DownloadSubtitlesResult, DownloadVideoWithSubtitlesRequest, FetchSubtitlesFromUrlRequest,
+    OpenDownSubRequest, SubtitleAttachmentsConfigDto, SubtitleDeliveryMode,
+    SubtitleOutputFormatDto, SubtitlePreferences, SubtitleProtocolKind, SubtitleSourceKind,
+    SubtitleTrackDto, SubtitlesDetectedPayload,
+};
+pub use tools::{
+    ExternalToolKindDto, ExternalToolProgressEvent, ExternalToolStatusDto, ExternalToolsSettings,
+    InstallExternalToolRequest, SetExternalToolPathRequest, ToolPathSourceDto,
+};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_WS_PORT: u16 = 17890;

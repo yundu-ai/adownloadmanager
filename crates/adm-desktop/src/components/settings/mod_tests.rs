@@ -116,6 +116,10 @@ fn rich_settings_state(lang: Language, tab: SettingsTab) -> DesktopState {
             response_url_patterns: vec!["*.m3u8".into()],
             media_json_paths: vec![],
             media_regexes: vec![],
+            subtitle_url_patterns: vec![],
+            subtitle_json_paths: vec![],
+            subtitle_regexes: vec![],
+            subtitle_protocol: adm_ipc::SubtitleProtocolKind::Generic,
             enabled: true,
         }],
     });

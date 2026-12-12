@@ -1,0 +1,290 @@
+mod common;
+
+use adm_ipc::{
+    DownloadSubtitlesRequest, DownloadVideoWithSubtitlesRequest, MessageBody,
+    SubtitleAttachmentsConfigDto, SubtitleDeliveryMode, SubtitleOutputFormatDto,
+    SubtitleProtocolKind, SubtitleSourceKind, SubtitleTrackDto,
+};
+use adm_store::TaskStore;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+async fn spawn_subtitle_mock_server() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let zh_bcc = r#"{"body":[{"from":1.0,"to":3.0,"content":"你好世界"},{"from":4.0,"to":6.0,"content":"欢迎体验"}]}"#;
+    let en_vtt = "\
+WEBVTT
+
+00:00:01.000 --> 00:00:02.000
+Hello world
+
+00:00:02.000 --> 00:00:03.000
+Hello world
+Welcome aboard
+
+00:00:04.000 --> 00:00:06.000
+Enjoy subtitles
+";
+    let video_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2".to_vec();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let video_bytes = video_bytes.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let method = first.split_whitespace().next().unwrap_or("GET");
+                let path = first.split_whitespace().nth(1).unwrap_or("/");
+
+                let (status, ctype, body): (&str, &str, Vec<u8>) = match path {
+                    "/subs/zh.bcc" => ("200 OK", "application/json", zh_bcc.as_bytes().to_vec()),
+                    "/subs/en.vtt" => ("200 OK", "text/vtt", en_vtt.as_bytes().to_vec()),
+                    "/video/demo.mp4" => ("200 OK", "video/mp4", video_bytes),
+                    _ => ("404 Not Found", "text/plain", b"not found".to_vec()),
+                };
+                let resp_head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(resp_head.as_bytes()).await;
+                if method != "HEAD" {
+                    let _ = sock.write_all(&body).await;
+                }
+            });
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn downloads_standalone_multilingual_and_bilingual_subtitles_and_persists_prefs() {
+    let dir = common::temp_test_dir("creator_t01_standalone");
+    let db_path = dir.join("adm.db");
+    let store = TaskStore::open(&db_path).unwrap();
+    let (ws_addr, _mgr) = common::spawn_daemon_with_store(dir.clone(), store, "tok-t01").await;
+    let mock_addr = spawn_subtitle_mock_server().await;
+    let mut ws = common::connect_ws(ws_addr, "tok-t01").await;
+    let mut seq = 1;
+
+    // 1. Update and persist subtitle preferences across TaskStore reopen.
+    let snap = common::send_req(&mut ws, seq, MessageBody::GetSettings).await;
+    let MessageBody::SettingsSnapshot { mut settings, .. } = snap.body else {
+        panic!("expected SettingsSnapshot");
+    };
+    assert_eq!(
+        settings.subtitle_preferences.default_output_format,
+        SubtitleOutputFormatDto::Srt
+    );
+    assert_eq!(
+        settings.subtitle_preferences.preferred_translate_languages,
+        vec!["zh-Hans", "zh-Hant", "en", "ja", "ko"]
+    );
+    settings.subtitle_preferences.default_output_format = SubtitleOutputFormatDto::Srt;
+    settings.subtitle_preferences.default_bilingual_merge = true;
+    settings.subtitle_preferences.preferred_translate_languages =
+        vec!["zh-Hans".into(), "en".into()];
+    seq += 1;
+    let upd = common::send_req(&mut ws, seq, MessageBody::UpdateSettings { settings }).await;
+    assert!(matches!(upd.body, MessageBody::SettingsUpdated { .. }));
+
+    let reopened = TaskStore::open(&db_path).unwrap();
+    let loaded = reopened.load_settings().unwrap();
+    assert!(loaded.subtitle_preferences.default_bilingual_merge);
+    assert_eq!(
+        loaded.subtitle_preferences.preferred_translate_languages,
+        vec!["zh-Hans", "en"]
+    );
+
+    // 2. Download two standalone Subtitle Tracks with bilingual merge enabled.
+    seq += 1;
+    let reply = common::send_req(
+        &mut ws,
+        seq,
+        MessageBody::DownloadSubtitles(DownloadSubtitlesRequest {
+            tracks: vec![
+                SubtitleTrackDto {
+                    id: "zh".into(),
+                    url: format!("http://{mock_addr}/subs/zh.bcc"),
+                    language: "zh-Hans".into(),
+                    label: "中文 (AI)".into(),
+                    source_kind: SubtitleSourceKind::AutoGenerated,
+                    format_hint: Some("bcc".into()),
+                    protocol: SubtitleProtocolKind::BilibiliBcc,
+                    ..Default::default()
+                },
+                SubtitleTrackDto {
+                    id: "en".into(),
+                    url: format!("http://{mock_addr}/subs/en.vtt"),
+                    language: "en".into(),
+                    label: "English".into(),
+                    source_kind: SubtitleSourceKind::AutoGenerated,
+                    format_hint: Some("vtt".into()),
+                    protocol: SubtitleProtocolKind::YoutubeTimedtext,
+                    ..Default::default()
+                },
+            ],
+            title: Some("Creator Demo: Episode 1".into()),
+            save_dir: Some(dir.display().to_string()),
+            bilingual_merge: true,
+            ..Default::default()
+        }),
+    )
+    .await;
+
+    let MessageBody::SubtitlesDownloadResult(res) = reply.body else {
+        panic!("expected SubtitlesDownloadResult, got {:?}", reply.body);
+    };
+    assert_eq!(res.task_ids.len(), 2);
+    assert_eq!(res.output_paths.len(), 2);
+    let zh_path = PathBuf::from(&res.output_paths[0]);
+    let en_path = PathBuf::from(&res.output_paths[1]);
+    assert!(zh_path.ends_with("Creator Demo_ Episode 1.zh-Hans.srt"));
+    assert!(en_path.ends_with("Creator Demo_ Episode 1.en.srt"));
+    let zh_txt = std::fs::read_to_string(&zh_path).unwrap();
+    let en_txt = std::fs::read_to_string(&en_path).unwrap();
+    assert!(zh_txt.contains("00:00:01,000 --> 00:00:03,000\n你好世界"));
+    assert!(en_txt.contains("Hello world"));
+    assert!(en_txt.contains("Welcome aboard"));
+
+    let bi_path = PathBuf::from(res.bilingual_output_path.expect("bilingual file path"));
+    assert!(bi_path.ends_with("Creator Demo_ Episode 1.zh-Hans-en.srt"));
+    let bi_txt = std::fs::read_to_string(&bi_path).unwrap();
+    assert!(bi_txt.contains("你好世界\nHello world"));
+
+    let tasks = common::list_tasks(&mut ws, &mut seq).await;
+    assert_eq!(
+        tasks
+            .iter()
+            .filter(|t| t.task_kind == "subtitle" && t.status == "completed")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn downloads_video_with_companion_sidecar_and_bilingual_subtitles() {
+    let dir = common::temp_test_dir("creator_t01_companion");
+    let (ws_addr, _mgr, _store) = common::spawn_test_daemon(dir.clone(), "tok-t01-comp").await;
+    let mock_addr = spawn_subtitle_mock_server().await;
+    let mut ws = common::connect_ws(ws_addr, "tok-t01-comp").await;
+
+    let dec = common::send_req(
+        &mut ws,
+        1,
+        MessageBody::DownloadVideoWithSubtitles(DownloadVideoWithSubtitlesRequest {
+            url: format!("http://{mock_addr}/video/demo.mp4"),
+            filename: Some("lecture.mp4".into()),
+            headers: HashMap::new(),
+            save_dir: Some(dir.display().to_string()),
+            subtitle_attachments: SubtitleAttachmentsConfigDto {
+                tracks: vec![
+                    SubtitleTrackDto {
+                        id: "zh".into(),
+                        url: format!("http://{mock_addr}/subs/zh.bcc"),
+                        language: "zh-Hans".into(),
+                        label: "中文".into(),
+                        format_hint: Some("bcc".into()),
+                        ..Default::default()
+                    },
+                    SubtitleTrackDto {
+                        id: "en".into(),
+                        url: format!("http://{mock_addr}/subs/en.vtt"),
+                        language: "en".into(),
+                        label: "English".into(),
+                        format_hint: Some("vtt".into()),
+                        ..Default::default()
+                    },
+                ],
+                delivery_mode: SubtitleDeliveryMode::Sidecar,
+                output_format: Some(SubtitleOutputFormatDto::Srt),
+                bilingual_merge: true,
+            },
+            ..Default::default()
+        }),
+    )
+    .await;
+
+    let MessageBody::DownloadDecision {
+        accepted: true,
+        task_id: Some(tid),
+        ..
+    } = dec.body
+    else {
+        panic!("expected accepted DownloadDecision, got {:?}", dec.body);
+    };
+
+    common::wait_for_tasks_completed(&mut ws, &[tid], Duration::from_secs(10)).await;
+
+    let video_path = dir.join("lecture.mp4");
+    let zh_sidecar = dir.join("lecture.zh-Hans.srt");
+    let en_sidecar = dir.join("lecture.en.srt");
+    let bi_sidecar = dir.join("lecture.zh-Hans-en.srt");
+    assert!(video_path.exists());
+    assert!(zh_sidecar.exists(), "missing sidecar {}", zh_sidecar.display());
+    assert!(en_sidecar.exists(), "missing sidecar {}", en_sidecar.display());
+    assert!(bi_sidecar.exists(), "missing bilingual {}", bi_sidecar.display());
+    let bi_content = std::fs::read_to_string(&bi_sidecar).unwrap();
+    assert!(bi_content.contains("你好世界\nHello world"));
+}
+
+#[tokio::test]
+async fn soft_embed_falls_back_gracefully_to_sidecar_when_ffmpeg_unavailable() {
+    let dir = common::temp_test_dir("creator_t01_soft_embed_fallback");
+    let (ws_addr, _mgr, _store) = common::spawn_test_daemon(dir.clone(), "tok-t01-se").await;
+    let mock_addr = spawn_subtitle_mock_server().await;
+    let mut ws = common::connect_ws(ws_addr, "tok-t01-se").await;
+
+    let snap = common::send_req(&mut ws, 1, MessageBody::GetSettings).await;
+    let MessageBody::SettingsSnapshot { mut settings, .. } = snap.body else {
+        panic!("expected SettingsSnapshot");
+    };
+    settings.ffmpeg_path = "/nonexistent/adm-test-ffmpeg".into();
+    let _ = common::send_req(&mut ws, 2, MessageBody::UpdateSettings { settings }).await;
+
+    let dec = common::send_req(
+        &mut ws,
+        3,
+        MessageBody::DownloadVideoWithSubtitles(DownloadVideoWithSubtitlesRequest {
+            url: format!("http://{mock_addr}/video/demo.mp4"),
+            filename: Some("clip.mp4".into()),
+            headers: HashMap::new(),
+            save_dir: Some(dir.display().to_string()),
+            subtitle_attachments: SubtitleAttachmentsConfigDto {
+                tracks: vec![SubtitleTrackDto {
+                    id: "zh".into(),
+                    url: format!("http://{mock_addr}/subs/zh.bcc"),
+                    language: "zh-Hans".into(),
+                    label: "中文".into(),
+                    format_hint: Some("bcc".into()),
+                    ..Default::default()
+                }],
+                delivery_mode: SubtitleDeliveryMode::SoftEmbed,
+                output_format: Some(SubtitleOutputFormatDto::Srt),
+                bilingual_merge: false,
+            },
+            ..Default::default()
+        }),
+    )
+    .await;
+    let MessageBody::DownloadDecision {
+        accepted: true,
+        task_id: Some(tid),
+        ..
+    } = dec.body
+    else {
+        panic!("expected DownloadDecision");
+    };
+    common::wait_for_tasks_completed(&mut ws, &[tid], Duration::from_secs(10)).await;
+    assert!(dir.join("clip.mp4").exists());
+    assert!(dir.join("clip.zh-Hans.srt").exists());
+}

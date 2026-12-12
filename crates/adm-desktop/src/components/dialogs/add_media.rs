@@ -334,6 +334,7 @@ pub fn AddMediaDialog(
                                         audio_id: aud,
                                         subtitle_id: sub,
                                         audio_only: ao,
+                                        subtitle_attachments: None,
                                     })
                                 } else {
                                     None

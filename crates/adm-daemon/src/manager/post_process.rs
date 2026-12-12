@@ -277,6 +277,9 @@ impl DownloadManager {
         self.run_task_completion_action(&task_id, completion_action, &output_path)
             .await;
 
+        self.maybe_broadcast_publish_draft_prompt(&task_id, &output_path)
+            .await;
+
         if settings.post_process_enabled && !settings.post_process_command.trim().is_empty() {
             let mgr = self.clone();
             let template = settings.post_process_command.clone();

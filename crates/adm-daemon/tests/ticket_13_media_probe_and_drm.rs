@@ -100,6 +100,7 @@ async fn probes_multi_bitrate_dash_and_downloads_selected_variant() {
                 audio_id: Some("a_zh".into()),
                 subtitle_id: None,
                 audio_only: false,
+                subtitle_attachments: None,
             }),
             proxy_override: None,
             save_dir: None, queue_id: None, start_now: None, completion_action: None,
