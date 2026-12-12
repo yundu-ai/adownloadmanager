@@ -1,0 +1,154 @@
+use adm_ipc::{
+    DownSubSessionDto, DownloadSubtitlesResult, ExternalToolKindDto, ExternalToolProgressEvent,
+    ExternalToolStatusDto, MessageBody, PublishAccountAuthEvent, PublishAccountDto,
+    PublishDraftPromptEvent, PublishPlatform, PublishTaskDto, PublishTaskStatus,
+};
+use std::collections::HashMap;
+
+/// Dedicated state slice for external CLI tools, multi-account Publish Accounts,
+/// Publish Tasks, and desktop quick subtitle fallbacks.
+#[derive(Debug, Clone, Default)]
+pub struct CreatorState {
+    pub external_tools: Vec<ExternalToolStatusDto>,
+    pub tool_progress: HashMap<ExternalToolKindDto, ExternalToolProgressEvent>,
+    pub publish_accounts: Vec<PublishAccountDto>,
+    pub active_qr_auth: Option<PublishAccountAuthEvent>,
+    pub publish_tasks: Vec<PublishTaskDto>,
+    pub last_subtitle_fetch: Option<DownloadSubtitlesResult>,
+    pub last_downsub_session: Option<DownSubSessionDto>,
+    pub pending_publish_prompt: Option<PublishDraftPromptEvent>,
+    pub publish_platform_filter: Option<PublishPlatform>,
+    pub publish_status_filter: Option<PublishTaskStatus>,
+}
+
+impl CreatorState {
+    /// Apply any creator-domain IPC message. Returns `Some(notice)` when a user-facing toast is helpful.
+    pub fn apply_message(&mut self, msg: &MessageBody) -> Option<String> {
+        match msg {
+            MessageBody::ExternalToolsList { tools } => {
+                self.external_tools = tools.clone();
+                None
+            }
+            MessageBody::ExternalToolProgress(ev) => {
+                let done = ev.stage == "completed" || ev.stage == "failed";
+                self.tool_progress.insert(ev.tool, ev.clone());
+                if done {
+                    Some(format!("{}: {}", ev.tool.display_name(), ev.message))
+                } else {
+                    None
+                }
+            }
+            MessageBody::PublishAccountsList { accounts } => {
+                self.publish_accounts = accounts.clone();
+                None
+            }
+            MessageBody::PublishAccountAuthUpdate(ev) => {
+                if let Some(ref updated) = ev.account {
+                    upsert_account(&mut self.publish_accounts, updated.clone());
+                }
+                self.active_qr_auth = Some(ev.clone());
+                if ev.state == "authenticated" {
+                    Some(ev.message.clone())
+                } else {
+                    None
+                }
+            }
+            MessageBody::PublishTasksList { tasks } => {
+                self.publish_tasks = tasks.clone();
+                None
+            }
+            MessageBody::PublishTaskUpdate { task } => {
+                upsert_publish_task(&mut self.publish_tasks, task.clone());
+                None
+            }
+            MessageBody::SubtitlesDownloadResult(res) => {
+                self.last_subtitle_fetch = Some(res.clone());
+                if !res.output_paths.is_empty() {
+                    Some(format!("已下载 {} 份字幕", res.output_paths.len()))
+                } else if res.downsub_url.is_some() {
+                    Some("直连与 CLI 均未获取到字幕，已生成 DownSub 兜底链接".to_string())
+                } else {
+                    None
+                }
+            }
+            MessageBody::DownSubSessionStarted(sess) => {
+                self.last_downsub_session = Some(sess.clone());
+                Some("已在浏览器打开 DownSub，15 分钟内自动接管字幕下载".to_string())
+            }
+            MessageBody::PublishDraftPrompt(prompt) => {
+                self.pending_publish_prompt = Some(prompt.clone());
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub fn accounts_for_platform(&self, platform: PublishPlatform) -> Vec<PublishAccountDto> {
+        self.publish_accounts
+            .iter()
+            .filter(|a| a.platform == platform)
+            .cloned()
+            .collect()
+    }
+
+    pub fn filtered_publish_tasks(&self) -> Vec<PublishTaskDto> {
+        self.publish_tasks
+            .iter()
+            .filter(|t| {
+                self.publish_platform_filter
+                    .is_none_or(|p| t.platform == p)
+                    && self.publish_status_filter.is_none_or(|s| t.status == s)
+            })
+            .cloned()
+            .collect()
+    }
+}
+
+fn upsert_account(list: &mut Vec<PublishAccountDto>, acc: PublishAccountDto) {
+    if let Some(slot) = list.iter_mut().find(|a| a.id == acc.id) {
+        *slot = acc;
+    } else {
+        list.push(acc);
+    }
+}
+
+fn upsert_publish_task(list: &mut Vec<PublishTaskDto>, task: PublishTaskDto) {
+    if let Some(slot) = list.iter_mut().find(|t| t.id == task.id) {
+        *slot = task;
+    } else {
+        list.insert(0, task);
+    }
+}
+
+/// Encode a local QR image file (PNG) into a `data:image/png;base64,...` URI for inline WebView display.
+pub fn load_qr_image_data_uri(path: &str) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    Some(format!("data:image/png;base64,{}", encode_base64(&bytes)))
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}

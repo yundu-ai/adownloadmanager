@@ -9,8 +9,9 @@ use crate::components::shell::grabber_nav::GrabberNavSection;
 use crate::components::shell::quota_gauge::QuotaMiniGauge;
 use crate::i18n::tr;
 use crate::icons::{
-    IconArrowDown, IconCalendar, IconCheckCircle, IconClock, IconFolder, IconGlobe, IconInbox,
-    IconPauseCircle, IconPlay, IconQueueDownload, IconQueueSync, IconSliders, IconStop,
+    IconArrowDown, IconCalendar, IconCheckCircle, IconClock, IconFilm, IconFolder, IconGlobe,
+    IconInbox, IconKey, IconPauseCircle, IconPlay, IconQueueDownload, IconQueueSync, IconSliders,
+    IconStop,
 };
 use crate::state::{ActiveView, ConnectionStatus, DesktopState, SidebarFilter};
 
@@ -28,6 +29,8 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let drag_over_qid = snap.ui.drag_over_queue_id.clone();
     let tasks_snap = snap.tasks.clone();
     let grabber_count = snap.grabber_projects.len();
+    let publish_count = snap.creator.publish_tasks.len();
+    let account_count = snap.creator.publish_accounts.len();
     let conn_status = snap.connection.status.clone();
     let portable = snap.connection.portable_mode;
     drop(snap);
@@ -325,6 +328,32 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         span { class: "adm-nav-label", "{s.sidebar.nav_grabber}" }
                         if grabber_count > 0 {
                             span { class: "adm-nav-count num", "{grabber_count}" }
+                        }
+                    }
+                    button {
+                        class: if active_view == ActiveView::Publish { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        title: "{s.sidebar.nav_publish}",
+                        "data-testid": "nav-publish",
+                        onclick: move |_| {
+                            state.write().ui.active_view = ActiveView::Publish;
+                        },
+                        span { class: "adm-nav-icon", IconFilm {} }
+                        span { class: "adm-nav-label", "{s.sidebar.nav_publish}" }
+                        if publish_count > 0 {
+                            span { class: "adm-nav-count num", "{publish_count}" }
+                        }
+                    }
+                    button {
+                        class: if active_view == ActiveView::Accounts { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        title: "{s.sidebar.nav_accounts}",
+                        "data-testid": "nav-accounts",
+                        onclick: move |_| {
+                            state.write().ui.active_view = ActiveView::Accounts;
+                        },
+                        span { class: "adm-nav-icon", IconKey {} }
+                        span { class: "adm-nav-label", "{s.sidebar.nav_accounts}" }
+                        if account_count > 0 {
+                            span { class: "adm-nav-count num", "{account_count}" }
                         }
                     }
                 }

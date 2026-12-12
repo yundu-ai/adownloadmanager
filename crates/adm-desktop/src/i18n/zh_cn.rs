@@ -1,4 +1,5 @@
 use super::batch_io::ZH_CN_BATCH_IO;
+use super::creator::ZH_CN_CREATOR;
 use super::grabber::ZH_CN_GRABBER;
 use super::scheduler::ZH_CN_SCHEDULER;
 use super::settings::zh_cn::ZH_CN_SETTINGS;
@@ -39,6 +40,8 @@ pub static ZH_CN: Strings = Strings {
         queue_stop: "停止队列",
         nav_scheduler: "队列调度器",
         nav_grabber: "站点抓取器",
+        nav_publish: "发布中心",
+        nav_accounts: "多账号管理",
         nav_settings: "偏好设置",
         quota_title: "流量配额",
         quota_disabled: "未开启限额",
@@ -156,4 +159,5 @@ pub static ZH_CN: Strings = Strings {
     grabber: &ZH_CN_GRABBER,
     batch_io: &ZH_CN_BATCH_IO,
     settings: &ZH_CN_SETTINGS,
+    creator: &ZH_CN_CREATOR,
 };

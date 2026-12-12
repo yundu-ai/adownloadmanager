@@ -133,6 +133,9 @@ pub fn hydration_requests() -> Vec<MessageBody> {
         MessageBody::ListGrabberTemplates,
         MessageBody::ListPendingOffers,
         MessageBody::GetDiagnostics,
+        MessageBody::ListExternalTools,
+        MessageBody::ListPublishAccounts,
+        MessageBody::ListPublishTasks,
     ]
 }
 

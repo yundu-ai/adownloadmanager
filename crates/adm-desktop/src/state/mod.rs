@@ -1,3 +1,4 @@
+pub mod creator;
 mod reducer;
 pub mod tasks;
 
@@ -17,6 +18,7 @@ use crate::i18n::Language;
 use crate::prefs::{DensityMode, DesktopUiPrefs, ThemeMode, VisualPreset};
 use crate::updater::{UpdateCheckOutcome, UpdateCheckStatus};
 
+pub use creator::CreatorState;
 pub use tasks::{
     can_move_task_to_queue, can_move_tasks_to_queue, is_completed_status, is_failed_status,
     is_live_recording_task, is_paused_status, is_queued_status, is_quota_paused_status,
@@ -57,6 +59,8 @@ pub enum ActiveView {
     Tasks,
     Scheduler,
     Grabber,
+    Publish,
+    Accounts,
     Settings,
 }
 
@@ -66,6 +70,8 @@ pub enum SettingsTab {
     General,
     Categories,
     Capture,
+    Subtitles,
+    ExternalTools,
     Download,
     Sounds,
     Connection,
@@ -79,6 +85,8 @@ impl SettingsTab {
         Self::General,
         Self::Categories,
         Self::Capture,
+        Self::Subtitles,
+        Self::ExternalTools,
         Self::Download,
         Self::Sounds,
         Self::Connection,
@@ -92,6 +100,8 @@ impl SettingsTab {
             Self::General => "general",
             Self::Categories => "categories",
             Self::Capture => "capture",
+            Self::Subtitles => "subtitles",
+            Self::ExternalTools => "external_tools",
             Self::Download => "download",
             Self::Sounds => "sounds",
             Self::Connection => "connection",
@@ -300,6 +310,7 @@ pub struct DesktopState {
     pub grabber_templates: Vec<GrabberTemplateDto>,
     pub pending_offers: Vec<DownloadOfferDto>,
     pub pending_duplicates: Vec<DuplicateUrlPending>,
+    pub creator: CreatorState,
     pub update_status: UpdateCheckStatus,
     pub update_banner_dismissed: bool,
     pub ui: UiState,
@@ -378,6 +389,7 @@ impl DesktopState {
             grabber_templates: Vec::new(),
             pending_offers: Vec::new(),
             pending_duplicates: Vec::new(),
+            creator: CreatorState::default(),
             update_status: UpdateCheckStatus::Idle,
             update_banner_dismissed: false,
             ui,

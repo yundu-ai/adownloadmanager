@@ -21,6 +21,8 @@ pub static EN_SETTINGS: SettingsStrings = SettingsStrings {
     nav_general: "General & Appearance",
     nav_categories: "Categories & Domains",
     nav_capture: "Capture & Media Panel",
+    nav_subtitles: "Subtitles",
+    nav_external_tools: "External Tools",
     nav_download: "Download & Antivirus",
     nav_sounds: "Event Sounds",
     nav_connection: "Connections & Quota",

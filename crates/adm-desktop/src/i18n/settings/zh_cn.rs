@@ -21,6 +21,8 @@ pub static ZH_CN_SETTINGS: SettingsStrings = SettingsStrings {
     nav_general: "常规与外观",
     nav_categories: "分类与域名规则",
     nav_capture: "嗅探与媒体面板",
+    nav_subtitles: "字幕偏好",
+    nav_external_tools: "外部工具中心",
     nav_download: "下载与安全扫描",
     nav_sounds: "事件提示音",
     nav_connection: "连接、限速与配额",

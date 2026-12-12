@@ -133,12 +133,20 @@ impl DownloadManager {
                 .custom_paths
                 .insert(req.tool.as_key().to_string(), trimmed);
         }
-        if let Err(e) = self.apply_settings(next).await {
+        if let Err(e) = self.apply_settings(next.clone()).await {
             return MessageBody::Error {
                 code: "set_tool_path_failed".into(),
                 message: e.to_string(),
             };
         }
+        let resolved_proxy = self.resolved_proxy_label().await;
+        let _ = self.events_tx.send(adm_ipc::Envelope::request(
+            self.next_seq(),
+            MessageBody::SettingsUpdated {
+                settings: next.redacted(),
+                resolved_proxy,
+            },
+        ));
         MessageBody::ExternalToolsList {
             tools: self.list_external_tools().await,
         }

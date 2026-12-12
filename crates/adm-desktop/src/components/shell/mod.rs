@@ -9,6 +9,7 @@ use dioxus::prelude::*;
 use crate::app::IpcHandle;
 use crate::components::grabber::GrabberWorkbench;
 use crate::components::inspector::InspectorDrawer;
+use crate::components::publish::{AccountsWorkbench, PublishWorkbench};
 use crate::components::scheduler::SchedulerWorkbench;
 use crate::components::settings::SettingsCenter;
 use crate::components::shell::sidebar::Sidebar;
@@ -96,6 +97,8 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     },
                     ActiveView::Scheduler => rsx! { SchedulerWorkbench { state, ipc: ipc.clone() } },
                     ActiveView::Grabber => rsx! { GrabberWorkbench { state, ipc: ipc.clone() } },
+                    ActiveView::Publish => rsx! { PublishWorkbench { state, ipc: ipc.clone() } },
+                    ActiveView::Accounts => rsx! { AccountsWorkbench { state, ipc: ipc.clone() } },
                     ActiveView::Settings => rsx! { SettingsCenter { state, ipc: ipc.clone() } },
                 }
                 footer { class: "adm-footer-strip",

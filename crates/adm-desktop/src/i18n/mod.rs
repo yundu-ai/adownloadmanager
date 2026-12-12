@@ -1,4 +1,5 @@
 pub mod batch_io;
+pub mod creator;
 mod en;
 pub mod grabber;
 pub mod scheduler;
@@ -9,6 +10,7 @@ mod zh_cn;
 
 use serde::{Deserialize, Serialize};
 pub use batch_io::BatchIoStrings;
+pub use creator::CreatorStrings;
 pub use grabber::GrabberStrings;
 pub use scheduler::SchedulerStrings;
 pub use settings::SettingsStrings;
@@ -72,6 +74,7 @@ pub struct Strings {
     pub grabber: &'static GrabberStrings,
     pub batch_io: &'static BatchIoStrings,
     pub settings: &'static SettingsStrings,
+    pub creator: &'static CreatorStrings,
 }
 
 pub struct CommonStrings {
@@ -102,6 +105,8 @@ pub struct SidebarStrings {
     pub queue_stop: &'static str,
     pub nav_scheduler: &'static str,
     pub nav_grabber: &'static str,
+    pub nav_publish: &'static str,
+    pub nav_accounts: &'static str,
     pub nav_settings: &'static str,
     pub quota_title: &'static str,
     pub quota_disabled: &'static str,

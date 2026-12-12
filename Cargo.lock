@@ -57,6 +57,7 @@ dependencies = [
 name = "adm-desktop"
 version = "0.1.0"
 dependencies = [
+ "adm-core",
  "adm-daemon",
  "adm-ipc",
  "adm-platform",

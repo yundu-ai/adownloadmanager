@@ -8,6 +8,8 @@ pub mod helpers;
 pub mod proxy_tab;
 pub mod site_logins_tab;
 pub mod sounds_tab;
+pub mod subtitles_tab;
+pub mod tools_tab;
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]
@@ -19,8 +21,8 @@ use dioxus::prelude::*;
 use crate::app::IpcHandle;
 use crate::i18n::{tr, Language};
 use crate::icons::{
-    IconActivity, IconDownload, IconFilter, IconFolder, IconGlobe, IconKey, IconNetwork,
-    IconPalette, IconRotateCcw, IconSave, IconVolume,
+    IconActivity, IconDownload, IconFilm, IconFilter, IconFolder, IconGlobe, IconKey, IconNetwork,
+    IconPalette, IconRotateCcw, IconSave, IconSliders, IconVolume,
 };
 use crate::prefs::{save_prefs, DensityMode, ThemeMode, VisualPreset};
 use crate::state::{ActiveView, DesktopState, SettingsTab};
@@ -34,6 +36,8 @@ use general_tab::GeneralTab;
 use proxy_tab::ProxyTab;
 use site_logins_tab::SiteLoginsTab;
 use sounds_tab::SoundsTab;
+use subtitles_tab::SubtitlesTab;
+use tools_tab::ExternalToolsTab;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalWindowPrefs {
@@ -161,6 +165,12 @@ pub fn SettingsCenter(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elemen
                         SettingsTab::Capture => rsx! {
                             CaptureTab { state, draft, ipc: ipc.clone() }
                         },
+                        SettingsTab::Subtitles => rsx! {
+                            SubtitlesTab { state, draft, ipc: ipc.clone() }
+                        },
+                        SettingsTab::ExternalTools => rsx! {
+                            ExternalToolsTab { state, draft, ipc: ipc.clone() }
+                        },
                         SettingsTab::Download => rsx! {
                             DownloadTab { state, draft }
                         },
@@ -246,6 +256,8 @@ fn nav_label(t: &'static crate::i18n::SettingsStrings, tab: SettingsTab) -> &'st
         SettingsTab::General => t.nav_general,
         SettingsTab::Categories => t.nav_categories,
         SettingsTab::Capture => t.nav_capture,
+        SettingsTab::Subtitles => t.nav_subtitles,
+        SettingsTab::ExternalTools => t.nav_external_tools,
         SettingsTab::Download => t.nav_download,
         SettingsTab::Sounds => t.nav_sounds,
         SettingsTab::Connection => t.nav_connection,
@@ -260,6 +272,8 @@ fn nav_icon(tab: SettingsTab) -> Element {
         SettingsTab::General => rsx! { IconPalette { size: 15 } },
         SettingsTab::Categories => rsx! { IconFolder { size: 15 } },
         SettingsTab::Capture => rsx! { IconFilter { size: 15 } },
+        SettingsTab::Subtitles => rsx! { IconFilm { size: 15 } },
+        SettingsTab::ExternalTools => rsx! { IconSliders { size: 15 } },
         SettingsTab::Download => rsx! { IconDownload { size: 15 } },
         SettingsTab::Sounds => rsx! { IconVolume { size: 15 } },
         SettingsTab::Connection => rsx! { IconNetwork { size: 15 } },

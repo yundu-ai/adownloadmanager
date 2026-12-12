@@ -1,0 +1,153 @@
+/* Creator Publish Center, Multi-Account Manager, External Tools Center, and Subtitles Preferences */
+.adm-creator-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.adm-creator-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.adm-creator-card {
+  background: var(--surface, var(--card));
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 8px);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adm-creator-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adm-creator-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.adm-creator-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--muted-bg, rgba(148, 163, 184, 0.14));
+  color: var(--fg, inherit);
+}
+
+.adm-creator-pill.is-ok {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: rgba(22, 163, 74, 0.14);
+  color: #16a34a;
+}
+
+.adm-creator-pill.is-warn {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.14);
+  color: #d97706;
+}
+
+.adm-creator-pill.is-err {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+}
+
+.adm-creator-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.adm-creator-lang-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adm-creator-lang-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 6px);
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.08));
+}
+
+.adm-creator-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.adm-creator-progress-fill {
+  height: 100%;
+  background: var(--primary, #16a34a);
+  transition: width 160ms ease;
+}
+
+.adm-creator-notice {
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius, 6px);
+  border: 1px solid rgba(217, 119, 6, 0.4);
+  background: rgba(217, 119, 6, 0.1);
+}
+
+.adm-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius, 8px);
+}
+
+.adm-qr-img {
+  max-width: 220px;
+  max-height: 220px;
+  border-radius: 6px;
+  background: #fff;
+  padding: 6px;
+}
+
+.adm-qr-pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1.05;
+  white-space: pre;
+  overflow: auto;
+  max-width: 100%;
+  max-height: 220px;
+  margin: 0;
+}
+
+.adm-pub-logs {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 8px;
+  border-radius: var(--radius, 6px);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.06));
+  white-space: pre-wrap;
+  max-height: 140px;
+  overflow-y: auto;
+}

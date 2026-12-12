@@ -1,4 +1,5 @@
 use super::batch_io::EN_BATCH_IO;
+use super::creator::EN_CREATOR;
 use super::grabber::EN_GRABBER;
 use super::scheduler::EN_SCHEDULER;
 use super::settings::en::EN_SETTINGS;
@@ -39,6 +40,8 @@ pub static EN: Strings = Strings {
         queue_stop: "Stop queue",
         nav_scheduler: "Scheduler",
         nav_grabber: "Site Grabber",
+        nav_publish: "Publish Center",
+        nav_accounts: "Accounts",
         nav_settings: "Settings",
         quota_title: "Download Quota",
         quota_disabled: "Quota off",
@@ -156,4 +159,5 @@ pub static EN: Strings = Strings {
     grabber: &EN_GRABBER,
     batch_io: &EN_BATCH_IO,
     settings: &EN_SETTINGS,
+    creator: &EN_CREATOR,
 };

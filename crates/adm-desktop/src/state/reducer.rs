@@ -429,7 +429,11 @@ impl DesktopState {
             MessageBody::Error { message, .. } => {
                 self.ui.transient_notice = Some(message);
             }
-            _ => {}
+            other => {
+                if let Some(notice) = self.creator.apply_message(&other) {
+                    self.ui.transient_notice = Some(notice);
+                }
+            }
         }
         outcome
     }

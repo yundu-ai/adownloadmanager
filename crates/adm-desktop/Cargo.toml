@@ -25,6 +25,7 @@ tray-icon = "0.21"
 url.workspace = true
 
 [dev-dependencies]
+adm-core = { path = "../adm-core" }
 adm-daemon = { path = "../adm-daemon" }
 adm-store = { path = "../adm-store" }
 dioxus-ssr = "0.7"
