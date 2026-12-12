@@ -393,14 +393,29 @@ async function probeMediaRequest(msg, requestFn) {
 }
 
 async function downloadMediaRequest(msg, requestFn) {
-  const [headers, proxyOverride] = await Promise.all([
+  const explicitNoAudio =
+    msg.selection &&
+    Object.prototype.hasOwnProperty.call(msg.selection, "audio_url") &&
+    msg.selection.audio_url === "";
+  const effectiveAudioUrl = explicitNoAudio
+    ? null
+    : msg.selection?.audio_url || msg.pairedAudioUrl || null;
+  const [headers, proxyOverride, audioHeaders] = await Promise.all([
     buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
     AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
+    effectiveAudioUrl ? buildMediaRequestHeaders(effectiveAudioUrl, msg.pageUrl) : Promise.resolve({}),
   ]);
   const payload = AdmMediaFilter.buildDownloadActionPayload(
-    { mediaUrl: msg.mediaUrl, mediaKind: msg.mediaKind, pageTitle: msg.pageTitle },
+    {
+      mediaUrl: msg.mediaUrl,
+      mediaKind: msg.mediaKind,
+      pageTitle: msg.pageTitle,
+      pairedAudioUrl: effectiveAudioUrl,
+    },
     {
       headers,
+      audioHeaders,
+      pairedAudioUrl: effectiveAudioUrl,
       selection: msg.selection || null,
       proxyOverride,
       filename: msg.filename || msg.pageTitle || "",
@@ -421,7 +436,13 @@ function mergeTabMediaEntry(tabMediaMap, tabId, entry) {
     if (!existing.label && entry.label) { existing.label = entry.label; changed = true; }
     if (!existing.isLive && entry.isLive) { existing.isLive = true; changed = true; }
     if (!existing.isDrmHint && entry.isDrmHint) { existing.isDrmHint = true; changed = true; }
-    if (existing.sizeBytes == null && entry.sizeBytes != null) { existing.sizeBytes = entry.sizeBytes; changed = true; }
+    if (entry.sizeBytes != null && (existing.sizeBytes == null || entry.sizeBytes > existing.sizeBytes)) {
+      existing.sizeBytes = entry.sizeBytes;
+      changed = true;
+    }
+    if (entry.detectedAt) existing.detectedAt = entry.detectedAt;
+    if (entry.trackMeta && !existing.trackMeta) existing.trackMeta = entry.trackMeta;
+    if (entry.trackRole && !existing.trackRole) existing.trackRole = entry.trackRole;
     return { isNew: false, changed, entry: existing };
   }
   map.set(entry.mediaUrl, entry);

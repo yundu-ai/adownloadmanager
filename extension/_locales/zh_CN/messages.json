@@ -1,4 +1,7 @@
 {
+  "badge_audio_paired": {
+    "message": "配对音频轨（自动无损混流）"
+  },
   "badge_drm_disabled": {
     "message": "受 DRM 保护 — 禁止下载"
   },
@@ -94,6 +97,9 @@
   },
   "opt_subtitle_none": {
     "message": "无字幕"
+  },
+  "opt_video_only": {
+    "message": "仅视频（无声）"
   },
   "panel_audio_label": {
     "message": "音轨"

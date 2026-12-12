@@ -71,6 +71,7 @@ impl LiveMetrics {
             active_workers: if stage == "recording" { 1 } else { 0 },
             downloaded_bytes: self.downloaded_bytes,
             completed_segment_bytes: self.downloaded_bytes,
+            total_bytes_hint: None,
             speed_bps,
             stage: stage.to_string(),
             segment_states: Vec::new(),

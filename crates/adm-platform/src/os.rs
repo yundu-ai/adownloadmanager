@@ -450,8 +450,12 @@ impl OsPlatform for RealOsPlatform {
 }
 
 pub(crate) fn spawn_detached(program: &str, args: &[&str]) -> Result<(), PlatformError> {
+    use std::process::Stdio;
     let mut cmd = Command::new(program);
-    cmd.args(args);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

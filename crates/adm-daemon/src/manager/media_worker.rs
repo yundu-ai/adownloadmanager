@@ -102,7 +102,9 @@ impl DownloadManager {
                     entry.status.is_live_recording = ev.is_live_recording;
                     entry.status.recorded_duration_secs = ev.recorded_duration_secs;
                     entry.status.segments = segs.clone();
-                    if !ev.is_live_recording
+                    if let Some(hint) = ev.total_bytes_hint {
+                        entry.status.total_bytes = Some(hint.max(ev.downloaded_bytes));
+                    } else if !ev.is_live_recording
                         && ev.total_segments > 0
                         && ev.downloaded_segments >= 8
                         && ev.completed_segment_bytes > 0
@@ -184,6 +186,8 @@ impl DownloadManager {
                 opts.selected_audio_id = sel.audio_id;
                 opts.selected_subtitle_id = sel.subtitle_id;
                 opts.audio_only = sel.audio_only;
+                opts.paired_audio_url = sel.audio_url;
+                opts.paired_audio_headers = sel.audio_headers;
             }
             opts.global_limiter = control.global_limiter().cloned();
             opts.task_limiter = Some(control.task_limiter().clone());

@@ -30,6 +30,7 @@
           kind,
           contentType: extra.contentType || "",
           sizeBytes: typeof extra.sizeBytes === "number" ? extra.sizeBytes : null,
+          label: extra.label || null,
           isDrmHint: !!isDrmHint,
           isLive: !!extra.isLive,
           preview: preview ? String(preview).slice(0, 2048) : null,
@@ -109,6 +110,15 @@
     if (ct.startsWith("video/") || ct.startsWith("audio/") || ct === "application/ogg") return true;
     if (/^(text\/html|text\/css|image\/|font\/|application\/javascript|text\/javascript)/i.test(ct)) {
       return false;
+    }
+    if (
+      /\.m4s(\?|#|$)/i.test(url) ||
+      /\/media-(?:video|audio)-/i.test(url) ||
+      /\/videoplayback\?/i.test(url) ||
+      /DASH_AUDIO|DASH_\d+/i.test(url) ||
+      /[?&]mime_type=(?:video|audio)_/i.test(url)
+    ) {
+      return true;
     }
     const ext = extractUrlExt(url);
     return !!(ext && ext !== "m3u8" && ext !== "mpd" && isConfiguredExt(ext));
@@ -277,8 +287,52 @@
     return origSend.apply(this, arguments);
   };
 
-  // 3. Emit YouTube initial player caption metadata when an active youtube_timedtext Site Rule is enabled
+  // 3. Emit structured player DASH tracks (Bilibili __playinfo__, YouTube streamingData)
+  //    and YouTube caption metadata when present.
+  const emittedStructuredUrls = new Set();
+  function emitStructuredDashTracks() {
+    try {
+      const dash = window.__playinfo__?.data?.dash;
+      if (dash) {
+        const pushBili = (arr, fallbackMime) => {
+          for (const item of Array.isArray(arr) ? arr : []) {
+            const url = item?.baseUrl || item?.base_url || item?.backupUrl?.[0];
+            if (!url || emittedStructuredUrls.has(url)) continue;
+            emittedStructuredUrls.add(url);
+            const mime = item.mimeType || item.mime_type || fallbackMime;
+            const ct = item.codecs ? `${mime}; codecs="${item.codecs}"` : mime;
+            const lbl = item.height ? `${item.height}p` : null;
+            notify(url, mime.startsWith("audio/") ? "m4a" : "mp4", null, false, {
+              contentType: ct,
+              label: lbl,
+            });
+          }
+        };
+        pushBili(dash.video, "video/mp4");
+        pushBili(dash.audio, "audio/mp4");
+      }
+    } catch {}
+    try {
+      const formats = window.ytInitialPlayerResponse?.streamingData?.adaptiveFormats;
+      for (const f of Array.isArray(formats) ? formats : []) {
+        const url = f?.url;
+        if (!url || emittedStructuredUrls.has(url)) continue;
+        emittedStructuredUrls.add(url);
+        const ct = f.mimeType || "";
+        const sizeBytes = f.contentLength && /^\d+$/.test(String(f.contentLength))
+          ? Number(f.contentLength)
+          : null;
+        notify(url, ct.includes("webm") ? "webm" : ct.startsWith("audio/") ? "m4a" : "mp4", null, false, {
+          contentType: ct,
+          sizeBytes,
+          label: f.qualityLabel || null,
+        });
+      }
+    } catch {}
+  }
+
   function emitInitialPlayerCaptions() {
+    emitStructuredDashTracks();
     try {
       if (!hasActiveSubtitleProtocol("youtube_timedtext")) return;
       const resp = window.ytInitialPlayerResponse;

@@ -3,10 +3,7 @@ const msg = (key, fallback) => chrome.i18n?.getMessage(key) || fallback;
 document.getElementById("title").textContent = msg("popup_title", "ADM");
 document.getElementById("capture-label").textContent = msg("label_global_capture", "Global Interception");
 document.getElementById("reconnect").textContent = msg("btn_reconnect", "Reconnect");
-document.getElementById("sync-grabber-cookie").textContent = msg(
-  "btn_sync_grabber_cookie",
-  "Sync Site Cookie to Grabber"
-);
+document.getElementById("sync-grabber-cookie").textContent = msg("btn_sync_grabber_cookie", "Sync Site Cookie to Grabber");
 document.getElementById("sec-media").textContent = msg("sec_media", "Detected Media");
 document.getElementById("sec-tasks").textContent = msg("sec_tasks", "Active Tasks");
 
@@ -96,10 +93,12 @@ async function probeMediaEntry(entry) {
 function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
   const ui = getOrCreateMediaUi(entry.mediaUrl);
   const attachments = popupSubRenderer?.getCompanionAttachments(lastPopupSubState?.state?.subtitlePreferences) || null;
+  const pairedUrl = !selection && entry.pairedAudioUrl ? (ui.pairedAudioUrl ?? entry.pairedAudioUrl) : undefined;
+  const baseSel = selection || (pairedUrl !== undefined ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, audio_url: pairedUrl } : null);
   const enrichedSelection =
-    selection && attachments && !selection.audio_only
-      ? { ...selection, subtitle_attachments: attachments }
-      : selection || (attachments ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, subtitle_attachments: attachments } : null);
+    baseSel && attachments && !baseSel.audio_only
+      ? { ...baseSel, subtitle_attachments: attachments }
+      : baseSel || (attachments ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, subtitle_attachments: attachments } : null);
   chrome.runtime
     .sendMessage({
       kind: "popup_download_media",
@@ -108,6 +107,7 @@ function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
       pageUrl: entry.pageUrl || activeTab?.url || null,
       pageTitle: entry.pageTitle || activeTab?.title || null,
       filename: suggestedTitle || entry.pageTitle || activeTab?.title || null,
+      pairedAudioUrl: pairedUrl ?? entry.pairedAudioUrl ?? null,
       selection: enrichedSelection,
       subtitleAttachments: attachments,
     })
@@ -329,7 +329,7 @@ function renderMediaList(mediaItems, tab) {
     if (isLive) {
       quickBtn.className = "live-btn";
       quickBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`;
-    } else if (isManifest) {
+    } else if (isManifest || m.pairedAudioUrl) {
       quickBtn.textContent = msg("btn_download_remux", "Download & Remux");
     } else {
       quickBtn.textContent = msg("btn_download_file", "Download File");
@@ -342,8 +342,8 @@ function renderMediaList(mediaItems, tab) {
       submitMediaDownload(m, null, targetName, isLive);
     };
     actions.appendChild(quickBtn);
-
     div.appendChild(actions);
+    if (!isManifest && m.pairedAudioUrl) globalThis.AdmPanelModel?.appendPopupPairedAudioRow(div, m, ui, msg);
 
     if (ui.liveStarted) {
       const note = document.createElement("div");
@@ -394,7 +394,7 @@ async function refresh() {
   renderCaptureToggle(state.captureEnabled);
 
   const sig = (state.media || [])
-    .map((m) => `${m.mediaUrl}|${m.pageTitle || ""}|${m.isDrmHint ? 1 : 0}|${m.isLive ? 1 : 0}|${m.sizeBytes ?? ""}`)
+    .map((m) => `${m.mediaUrl}|${m.pageTitle || ""}|${m.isDrmHint ? 1 : 0}|${m.isLive ? 1 : 0}|${m.sizeBytes ?? ""}|${m.pairedAudioUrl || ""}|${(m.candidateAudioTracks || []).length}`)
     .join("\n");
   if (sig !== lastMediaSignature) {
     lastMediaSignature = sig;

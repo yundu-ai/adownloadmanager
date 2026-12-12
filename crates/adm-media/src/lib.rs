@@ -13,7 +13,10 @@ pub use dash::{
     DashTrack, TrackKind,
 };
 pub use hls::{decrypt_aes128_cbc, parse_m3u8, HlsMediaPlaylist, HlsPlaylist};
-pub use mp4_mux::{mux_fmp4_files, mux_fmp4_readers, mux_fmp4_tracks, parse_boxes, Mp4Box};
+pub use mp4_mux::{
+    inspect_mp4_tracks, inspect_mp4_tracks_reader, mux_fmp4_files, mux_fmp4_readers,
+    mux_fmp4_tracks, parse_boxes, Mp4Box, Mp4TrackSummary,
+};
 pub use pipeline::{
     default_media_work_dir, media_work_dir_in_temp, FragmentIndex, FragmentStore,
     MediaDownloadOptions, MediaDownloadSummary, MediaDownloader, MediaProgressEvent,

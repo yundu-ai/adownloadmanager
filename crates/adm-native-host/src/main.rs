@@ -42,12 +42,12 @@ async fn main() {
     };
 
     let (mut pipe_read, mut pipe_write) = tokio::io::split(stream);
-    let (stdin_tx, mut stdin_rx) = mpsc::channel::<Envelope>(64);
+    let (stdin_tx, mut stdin_rx) = mpsc::channel::<serde_json::Value>(64);
 
     std::thread::spawn(move || {
         let mut stdin = std::io::stdin().lock();
         loop {
-            match read_frame_sync::<_, Envelope>(&mut stdin) {
+            match read_frame_sync::<_, serde_json::Value>(&mut stdin) {
                 Ok(env) => {
                     if stdin_tx.blocking_send(env).is_err() {
                         break;
@@ -69,7 +69,7 @@ async fn main() {
 
     let from_daemon = tokio::spawn(async move {
         loop {
-            match read_frame_async::<_, Envelope>(&mut pipe_read).await {
+            match read_frame_async::<_, serde_json::Value>(&mut pipe_read).await {
                 Ok(env) => {
                     let mut stdout = std::io::stdout().lock();
                     if write_frame_sync(&mut stdout, &env).is_err() {

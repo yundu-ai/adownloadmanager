@@ -29,6 +29,7 @@ const SHARED_FILES = [
   "rules_engine.js",
   "selection_bubble.js",
   "shadow_panel.js",
+  "stream_pairing.js",
   "subtitle_bridge.js",
   "subtitle_panel_model.js",
   "subtitle_panel_renderer.js",

@@ -62,8 +62,10 @@
     mpd: "dash",
     mp4: "mp4",
     m4v: "mp4",
+    m4s: "mp4",
     mkv: "mkv",
     webm: "webm",
+    weba: "webm",
     flv: "flv",
     ts: "ts",
     m2ts: "ts",
@@ -346,8 +348,9 @@
     }
 
     const urlExt = extractUrlExtension(entry?.mediaUrl || "");
+    const cleanUrlExt = urlExt === "m4s" ? "mp4" : urlExt;
     const targetExt =
-      (urlExt && (EXT_TO_KIND[urlExt] || urlExt === kind) ? urlExt : kind) || "bin";
+      (cleanUrlExt && (EXT_TO_KIND[cleanUrlExt] || cleanUrlExt === kind) ? cleanUrlExt : kind) || "bin";
     const extSuffix = `.${targetExt}`;
 
     if (cleaned) {
@@ -355,7 +358,7 @@
       return `${cleaned}${extSuffix}`;
     }
 
-    const fromUrl = extractUrlFilename(entry?.mediaUrl || "");
+    const fromUrl = extractUrlFilename(entry?.mediaUrl || "").replace(/\.m4s$/i, "");
     if (fromUrl) {
       if (fromUrl.toLowerCase().endsWith(extSuffix.toLowerCase())) return fromUrl;
       return `${fromUrl}${extSuffix}`;
@@ -379,6 +382,33 @@
         filename: filename || null,
         headers,
         selection: options.selection || null,
+        proxy_override: proxyOverride,
+      };
+    }
+
+    const explicitNoAudio =
+      options.selection &&
+      Object.prototype.hasOwnProperty.call(options.selection, "audio_url") &&
+      options.selection.audio_url === "";
+    const pairedAudioUrl = explicitNoAudio
+      ? null
+      : options.pairedAudioUrl || options.selection?.audio_url || entry?.pairedAudioUrl || null;
+    if (pairedAudioUrl) {
+      const sel = {
+        video_id: null,
+        audio_id: null,
+        subtitle_id: null,
+        audio_only: false,
+        ...(options.selection || {}),
+        audio_url: pairedAudioUrl,
+        audio_headers: options.audioHeaders || options.selection?.audio_headers || {},
+      };
+      return {
+        type: "download_media",
+        manifest_url: mediaUrl,
+        filename: filename || null,
+        headers,
+        selection: sel,
         proxy_override: proxyOverride,
       };
     }

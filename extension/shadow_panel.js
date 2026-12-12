@@ -104,6 +104,7 @@
           }
         : entry;
       this.mediaItems.set(entry.mediaUrl, merged);
+      globalThis.AdmStreamPairing?.pairTabMediaEntries(this.mediaItems.values());
       this.refreshPosition();
       if (this.menuOpen) this.renderMenu();
     }
@@ -413,12 +414,14 @@
         btn.addEventListener("click", () => {
           const attachments = this.subRenderer?.getCompanionAttachments(this.subtitlePreferences) || null;
           const sel = item.selection
-            ? {
-                ...item.selection,
-                audio_id: item.selection.audio_only ? item.selection.audio_id : chosenAudioId,
-                subtitle_id: item.selection.audio_only ? null : chosenSubId,
-                subtitle_attachments: item.selection.audio_only ? null : attachments,
-              }
+            ? item.isPairedSplit
+              ? { ...item.selection, audio_url: chosenAudioId ?? "", subtitle_attachments: attachments }
+              : {
+                  ...item.selection,
+                  audio_id: item.selection.audio_only ? item.selection.audio_id : chosenAudioId,
+                  subtitle_id: item.selection.audio_only ? null : chosenSubId,
+                  subtitle_attachments: item.selection.audio_only ? null : attachments,
+                }
             : null;
           this.startDownload(
             selected,
@@ -456,6 +459,7 @@
           pageUrl: entry.pageUrl || location.href,
           pageTitle: entry.pageTitle || document.title,
           filename: filenameOrTitle || null,
+          pairedAudioUrl: entry.pairedAudioUrl || null,
           selection: selection || null,
           subtitleAttachments,
         })

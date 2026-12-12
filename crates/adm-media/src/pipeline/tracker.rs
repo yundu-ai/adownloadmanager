@@ -82,6 +82,7 @@ impl ProgressTracker {
             active_workers: self.active_workers.load(Ordering::Relaxed),
             downloaded_bytes: self.live_bytes.load(Ordering::Relaxed),
             completed_segment_bytes: self.completed_bytes.load(Ordering::Relaxed),
+            total_bytes_hint: None,
             speed_bps,
             stage,
             segment_states: self.states.iter().map(|a| a.load(Ordering::Relaxed)).collect(),

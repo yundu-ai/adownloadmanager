@@ -1,4 +1,7 @@
 {
+  "badge_audio_paired": {
+    "message": "Paired Audio Track (Lossless Remux)"
+  },
   "badge_drm_disabled": {
     "message": "DRM Protected — Download Disabled"
   },
@@ -94,6 +97,9 @@
   },
   "opt_subtitle_none": {
     "message": "None"
+  },
+  "opt_video_only": {
+    "message": "Video only (no audio)"
   },
   "panel_audio_label": {
     "message": "Audio"

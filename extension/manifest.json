@@ -19,6 +19,7 @@
         "subtitle_sniffer.js",
         "subtitle_panel_model.js",
         "subtitle_panel_renderer.js",
+        "stream_pairing.js",
         "media_filter.js",
         "panel_model.js",
         "bulk_capture.js",

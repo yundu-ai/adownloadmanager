@@ -1,12 +1,38 @@
 // Dual-channel IPC transport for ADM browser extensions (WebSocket primary + Native Messaging fallback).
+const IPC_SESSION_AUTH_KEY = "adm_ipc_session_auth";
+
 class AdmIpcTransport {
-  constructor({ defaultWsUrl, nativeHost, onEnvelope, onConnected, onDisconnect }) {
+  constructor({
+    defaultWsUrl,
+    nativeHost,
+    onEnvelope,
+    onConnected,
+    onDisconnect,
+    sessionStorage,
+    WebSocketImpl,
+    connectNativeImpl,
+    reconnectDelayMs = 5000,
+  }) {
     this.defaultWsUrl = defaultWsUrl;
     this.wsUrl = defaultWsUrl;
     this.nativeHost = nativeHost;
     this.onEnvelope = onEnvelope;
     this.onConnected = onConnected;
     this.onDisconnect = onDisconnect;
+    this.sessionStorage =
+      sessionStorage !== undefined
+        ? sessionStorage
+        : typeof chrome !== "undefined" && chrome.storage?.session
+          ? chrome.storage.session
+          : null;
+    this.WebSocketImpl =
+      WebSocketImpl || (typeof WebSocket !== "undefined" ? WebSocket : null);
+    this.connectNativeImpl =
+      connectNativeImpl ||
+      (typeof chrome !== "undefined" && chrome.runtime?.connectNative
+        ? (host) => chrome.runtime.connectNative(host)
+        : null);
+    this.reconnectDelayMs = reconnectDelayMs;
     this.mode = "disconnected";
     this.ws = null;
     this.port = null;
@@ -14,68 +40,162 @@ class AdmIpcTransport {
     this.pending = new Map();
     this.authToken = null;
     this.keepaliveTimer = null;
+    this.reconnectTimer = null;
+    this.connectEpoch = 0;
+  }
+
+  async restoreSessionAuth() {
+    if (this.authToken || !this.sessionStorage?.get) return;
+    try {
+      const data = await this.sessionStorage.get(IPC_SESSION_AUTH_KEY);
+      const saved = data?.[IPC_SESSION_AUTH_KEY];
+      if (saved && typeof saved.authToken === "string" && saved.authToken.trim()) {
+        this.authToken = saved.authToken.trim();
+        if (typeof saved.wsUrl === "string" && saved.wsUrl.trim()) {
+          this.wsUrl = saved.wsUrl.trim();
+        }
+      }
+    } catch {}
+  }
+
+  setAuthConfig(authToken, wsUrl) {
+    if (typeof authToken === "string" && authToken.trim()) {
+      this.authToken = authToken.trim();
+    }
+    if (typeof wsUrl === "string" && wsUrl.trim()) {
+      this.wsUrl = wsUrl.trim();
+    }
+    if (this.authToken && this.sessionStorage?.set) {
+      try {
+        Promise.resolve(
+          this.sessionStorage.set({
+            [IPC_SESSION_AUTH_KEY]: { authToken: this.authToken, wsUrl: this.wsUrl },
+          })
+        ).catch(() => {});
+      } catch {}
+    }
+  }
+
+  clearCachedAuth() {
+    this.authToken = null;
+    if (this.sessionStorage?.remove) {
+      try {
+        Promise.resolve(this.sessionStorage.remove(IPC_SESSION_AUTH_KEY)).catch(() => {});
+      } catch {}
+    }
   }
 
   async connect() {
-    this.disconnect();
-    const wsOk = await this.tryWebSocket(1500);
-    if (wsOk) return;
-    this.connectNativeFallback();
+    const epoch = ++this.connectEpoch;
+    this.disconnect({ keepEpoch: true });
+    await this.restoreSessionAuth();
+    if (epoch !== this.connectEpoch) return;
+
+    // `adm-daemon` enforces bearer token auth on WebSocket handshakes; bootstrap via Native Messaging first when no token is cached.
+    if (this.authToken) {
+      const wsOk = await this.tryWebSocket(1500, epoch);
+      if (epoch !== this.connectEpoch) return;
+      if (wsOk) return;
+      this.clearCachedAuth();
+    }
+    this.connectNativeFallback(epoch);
   }
 
-  tryWebSocket(timeoutMs) {
+  async upgradeToWebSocket(timeoutMs = 1500) {
+    if (this.mode !== "native" || !this.authToken || !this.WebSocketImpl) return false;
+    const epoch = this.connectEpoch;
+    const candidate = await this.openAuthenticatedWebSocket(timeoutMs);
+    const wsOpenState = this.WebSocketImpl?.OPEN ?? 1;
+    if (!candidate || candidate.readyState !== wsOpenState) return false;
+    if (epoch !== this.connectEpoch || this.mode !== "native") {
+      try { candidate.close(); } catch {}
+      return false;
+    }
+
+    const oldPort = this.port;
+    this.port = null;
+    this.attachActiveWebSocket(candidate);
+    if (oldPort) {
+      try { oldPort.disconnect(); } catch {}
+    }
+    return true;
+  }
+
+  openAuthenticatedWebSocket(timeoutMs) {
     return new Promise((resolve) => {
-      const url = this.authToken
-        ? `${this.wsUrl}/?token=${encodeURIComponent(this.authToken)}`
-        : this.wsUrl;
+      if (!this.WebSocketImpl || !this.authToken) {
+        return resolve(null);
+      }
+      const base = (this.wsUrl || this.defaultWsUrl).replace(/\/+$/, "");
+      const url = `${base}/?token=${encodeURIComponent(this.authToken)}`;
       let settled = false;
-      const done = (ok) => {
+      const done = (wsOrNull) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolve(ok);
+        resolve(wsOrNull);
       };
 
       let ws;
       try {
-        ws = new WebSocket(url, "adm.v1");
+        ws = new this.WebSocketImpl(url, "adm.v1");
       } catch {
-        return done(false);
+        return done(null);
       }
 
       const timer = setTimeout(() => {
         try { ws.close(); } catch {}
-        done(false);
+        done(null);
       }, timeoutMs);
 
-      ws.onopen = () => {
-        this.ws = ws;
-        this.mode = "ws";
-        this.startKeepalive();
-        this.onConnected?.();
-        done(true);
-      };
-      ws.onmessage = (ev) => {
-        try {
-          this.dispatchIncoming(JSON.parse(ev.data));
-        } catch {}
-      };
-      ws.onerror = () => done(false);
-      ws.onclose = () => {
-        if (this.ws === ws) {
-          this.ws = null;
-          this.mode = "disconnected";
-          this.rejectAllPending("ws closed");
-          this.onDisconnect?.();
-          this.scheduleReconnect();
-        }
-      };
+      ws.onopen = () => done(ws);
+      ws.onerror = () => done(null);
+      ws.onclose = () => done(null);
     });
   }
 
-  connectNativeFallback() {
+  attachActiveWebSocket(ws) {
+    this.ws = ws;
+    this.mode = "ws";
+    ws.onmessage = (ev) => {
+      try {
+        this.dispatchIncoming(JSON.parse(ev.data));
+      } catch {}
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => {
+      if (this.ws === ws) {
+        this.ws = null;
+        this.mode = "disconnected";
+        this.rejectAllPending("ws closed");
+        this.onDisconnect?.();
+        this.scheduleReconnect();
+      }
+    };
+    this.startKeepalive();
+  }
+
+  async tryWebSocket(timeoutMs, epoch = this.connectEpoch) {
+    const ws = await this.openAuthenticatedWebSocket(timeoutMs);
+    if (!ws) return false;
+    if (epoch !== this.connectEpoch) {
+      try { ws.close(); } catch {}
+      return false;
+    }
+    this.attachActiveWebSocket(ws);
+    this.onConnected?.();
+    return true;
+  }
+
+  connectNativeFallback(epoch = this.connectEpoch) {
+    if (epoch !== this.connectEpoch) return;
+    if (!this.connectNativeImpl) {
+      this.mode = "disconnected";
+      this.scheduleReconnect();
+      return;
+    }
     try {
-      const port = chrome.runtime.connectNative(this.nativeHost);
+      const port = this.connectNativeImpl(this.nativeHost);
       this.port = port;
       this.mode = "native";
       port.onMessage.addListener((env) => this.dispatchIncoming(env));
@@ -105,26 +225,37 @@ class AdmIpcTransport {
     }, 15000);
   }
 
-  disconnect() {
+  disconnect({ keepEpoch = false } = {}) {
+    if (!keepEpoch) {
+      this.connectEpoch++;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.keepaliveTimer) {
       clearInterval(this.keepaliveTimer);
       this.keepaliveTimer = null;
     }
     if (this.ws) {
-      try { this.ws.close(); } catch {}
+      const oldWs = this.ws;
       this.ws = null;
+      try { oldWs.close(); } catch {}
     }
     if (this.port) {
-      try { this.port.disconnect(); } catch {}
+      const oldPort = this.port;
       this.port = null;
+      try { oldPort.disconnect(); } catch {}
     }
     this.mode = "disconnected";
   }
 
   scheduleReconnect() {
-    setTimeout(() => {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
       if (this.mode === "disconnected") this.connect();
-    }, 5000);
+    }, this.reconnectDelayMs);
   }
 
   request(body, timeoutMs = 5000) {
@@ -141,7 +272,8 @@ class AdmIpcTransport {
       this.pending.set(seq, { resolve, reject, timer });
 
       try {
-        if (this.mode === "ws" && this.ws?.readyState === WebSocket.OPEN) {
+        const wsOpenState = this.WebSocketImpl?.OPEN ?? 1;
+        if (this.mode === "ws" && this.ws?.readyState === wsOpenState) {
           this.ws.send(JSON.stringify(env));
         } else if (this.mode === "native" && this.port) {
           this.port.postMessage(env);
@@ -175,4 +307,8 @@ class AdmIpcTransport {
     }
     this.pending.clear();
   }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { AdmIpcTransport, IPC_SESSION_AUTH_KEY };
 }

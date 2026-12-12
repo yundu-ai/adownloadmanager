@@ -232,7 +232,7 @@ async fn run_ws_loop(
             Ok((ws, _)) => {
                 info!(port = config.port, "adm-desktop connected to adm-daemon WS");
                 ever_connected = true;
-                attempt = 0;
+                let mut received_valid_message = false;
                 if event_tx
                     .send(WsEvent::StatusChanged(ConnectionStatus::Connected))
                     .is_err()
@@ -330,6 +330,10 @@ async fn run_ws_loop(
                                     Some(Ok(Message::Text(txt))) => {
                                         match serde_json::from_str::<Envelope>(&txt) {
                                             Ok(env) => {
+                                                if !received_valid_message {
+                                                    received_valid_message = true;
+                                                    attempt = 0;
+                                                }
                                                 if let Some(reply_to) = env.reply_to {
                                                     if let Some(tx) = pending.remove(&reply_to) {
                                                         let _ = tx.send(Ok(env.body.clone()));
@@ -448,5 +452,32 @@ mod tests {
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::ListGrabberTemplates)));
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::ListPendingOffers)));
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::GetDiagnostics)));
+    }
+
+    #[tokio::test]
+    async fn immediate_drop_without_server_message_backs_off_instead_of_looping_at_250ms() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let accepts_srv = accepts.clone();
+        let srv = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                accepts_srv.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = tokio_tungstenite::accept_async(stream).await;
+                // Immediately drop ws_stream without sending any envelope.
+            }
+        });
+
+        let (client, _rx) = AdmWsClient::start(WsClientConfig::with_token(port, "test-tok"));
+        // Over ~950ms: attempt 0 (0ms) -> 250ms (attempt 1) -> +500ms = 750ms (attempt 2) -> +1000ms (>950ms).
+        // With the old bug (attempt reset on handshake), 950ms would see 4-5 connections; with backoff, at most 3.
+        tokio::time::sleep(Duration::from_millis(950)).await;
+        client.shutdown();
+        srv.abort();
+        let count = accepts.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(
+            (2..=3).contains(&count),
+            "expected exponential backoff (2-3 attempts in 950ms), got {count}"
+        );
     }
 }

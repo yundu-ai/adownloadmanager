@@ -3,6 +3,7 @@ pub(crate) mod fetch;
 pub mod fragment_store;
 pub(crate) mod hls_fetch;
 mod live;
+mod paired_fetch;
 mod tracker;
 
 use adm_core::{
@@ -170,6 +171,12 @@ pub struct MediaDownloadOptions {
     /// When true, download audio track only (if present).
     #[serde(default)]
     pub audio_only: bool,
+    /// Optional companion audio URL for manifestless split video + audio downloads.
+    #[serde(default)]
+    pub paired_audio_url: Option<String>,
+    /// Optional per-track headers for `paired_audio_url` (inherits `headers` when empty).
+    #[serde(default)]
+    pub paired_audio_headers: HashMap<String, String>,
     /// Live Recording safety cap in seconds (`0` disables duration cap).
     #[serde(default)]
     pub live_max_duration_secs: u64,
@@ -202,6 +209,8 @@ impl MediaDownloadOptions {
             selected_audio_id: None,
             selected_subtitle_id: None,
             audio_only: false,
+            paired_audio_url: None,
+            paired_audio_headers: HashMap::new(),
             live_max_duration_secs: 0,
             live_max_bytes: 0,
             live_poll_interval_override_ms: None,
@@ -245,6 +254,8 @@ pub struct MediaProgressEvent {
     pub active_workers: usize,
     pub downloaded_bytes: u64,
     pub completed_segment_bytes: u64,
+    #[serde(default)]
+    pub total_bytes_hint: Option<u64>,
     pub speed_bps: u64,
     pub stage: String,
     pub segment_states: Vec<u8>,
@@ -326,15 +337,6 @@ impl MediaDownloader {
         if pctrl.is_cancelled() {
             return Err(MediaPipelineError::Cancelled);
         }
-        let headers = build_headers(&opts.headers);
-        let manifest_text = fetch_text_retry(
-            &self.client,
-            &opts.manifest_url,
-            &headers,
-            opts.max_segment_retries,
-        )
-        .await?;
-
         let limiter = if let Some(ctrl) = pctrl.control.as_ref() {
             ctrl.two_tier_limiter()
         } else {
@@ -345,6 +347,26 @@ impl MediaDownloader {
                 opts.task_limiter.clone(),
             )
         };
+
+        if let Some(audio_url) = opts
+            .paired_audio_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return self
+                .download_paired_streams(audio_url, &opts, &pctrl, progress_tx)
+                .await;
+        }
+
+        let headers = build_headers(&opts.headers);
+        let manifest_text = fetch_text_retry(
+            &self.client,
+            &opts.manifest_url,
+            &headers,
+            opts.max_segment_retries,
+        )
+        .await?;
 
         let trimmed = manifest_text.trim_start();
         if trimmed.starts_with("#EXTM3U") {

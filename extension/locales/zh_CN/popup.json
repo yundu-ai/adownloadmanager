@@ -32,6 +32,8 @@
   "label_subtitle_track": "字幕轨",
   "opt_subtitle_none": "无字幕",
   "label_audio_only": "仅下载音频",
+  "badge_audio_paired": "配对音频轨（自动无损混流）",
+  "opt_video_only": "仅视频（无声）",
   "status_ws": "WebSocket 已连接",
   "status_native": "Native 通道已连接",
   "status_disconnected": "未连接"

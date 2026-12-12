@@ -55,35 +55,53 @@
 
   function reportSniffedMedia(entryInput, bypassFilter = false) {
     if (!entryInput || !entryInput.mediaUrl) return;
+    let mediaUrl = entryInput.mediaUrl;
     let mediaKind = entryInput.mediaKind || "";
     let isDrmHint = !!entryInput.isDrmHint;
     let isLive = !!entryInput.isLive;
     let sizeBytes = typeof entryInput.sizeBytes === "number" ? entryInput.sizeBytes : null;
     let mime = entryInput.mime || entryInput.contentType || null;
+    let label = entryInput.label || null;
+    let trackMeta = null;
 
     if (!bypassFilter && globalThis.AdmMediaFilter) {
-      const classified = globalThis.AdmMediaFilter.classifyMediaWithSettings(
-        entryInput.mediaUrl,
-        mime || "",
-        entryInput.preview || "",
-        mediaPanelSettings,
-        sizeBytes
-      );
+      const classified = globalThis.AdmStreamPairing
+        ? globalThis.AdmStreamPairing.classifySniffedCandidate(
+            mediaUrl,
+            mime || "",
+            entryInput.preview || "",
+            mediaPanelSettings,
+            sizeBytes,
+            globalThis.AdmMediaFilter
+          )
+        : globalThis.AdmMediaFilter.classifyMediaWithSettings(
+            mediaUrl,
+            mime || "",
+            entryInput.preview || "",
+            mediaPanelSettings,
+            sizeBytes
+          );
       if (!classified) return;
+      mediaUrl = classified.mediaUrl || mediaUrl;
       mediaKind = classified.kind;
       isDrmHint = isDrmHint || classified.isDrmHint;
       isLive = isLive || classified.isLive;
       if (sizeBytes == null && classified.sizeBytes != null) sizeBytes = classified.sizeBytes;
+      trackMeta = classified.trackMeta || null;
+      if (!label && trackMeta?.label) label = trackMeta.label;
     }
     if (!mediaKind) return;
 
     const entry = {
-      mediaUrl: entryInput.mediaUrl,
+      mediaUrl,
       mediaKind,
       mime,
       pageUrl: location.href,
       pageTitle: entryInput.pageTitle || extractPageTitle(),
-      label: entryInput.label || null,
+      label,
+      trackMeta,
+      trackRole: trackMeta?.role || null,
+      detectedAt: Date.now(),
       preview: entryInput.preview || null,
       isDrmHint,
       isLive,
@@ -262,6 +280,7 @@
           mediaKind: ev.data.kind,
           contentType: ev.data.contentType,
           sizeBytes: ev.data.sizeBytes,
+          label: ev.data.label || null,
           preview: ev.data.preview,
           isDrmHint: ev.data.isDrmHint,
           isLive: ev.data.isLive,

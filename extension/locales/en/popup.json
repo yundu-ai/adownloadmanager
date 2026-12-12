@@ -32,6 +32,8 @@
   "label_subtitle_track": "Subtitle Track",
   "opt_subtitle_none": "None",
   "label_audio_only": "Audio Only",
+  "badge_audio_paired": "Paired Audio Track (Lossless Remux)",
+  "opt_video_only": "Video only (no audio)",
   "status_ws": "WebSocket",
   "status_native": "Native Host",
   "status_disconnected": "Disconnected"

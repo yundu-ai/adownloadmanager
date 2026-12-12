@@ -39,7 +39,7 @@ pub(crate) fn ensure_mp4_extension(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".m3u8") {
         format!("{}.mp4", &name[..name.len() - 5])
-    } else if lower.ends_with(".mpd") {
+    } else if lower.ends_with(".mpd") || lower.ends_with(".m4s") {
         format!("{}.mp4", &name[..name.len() - 4])
     } else if has_explicit_media_container_ext(&lower) {
         name.to_string()
@@ -142,7 +142,7 @@ pub fn title_to_mp4_filename(title: &str) -> Option<String> {
         sanitized
     } else if lower.ends_with(".m3u8") {
         format!("{}.mp4", &sanitized[..sanitized.len() - 5])
-    } else if lower.ends_with(".mpd") {
+    } else if lower.ends_with(".mpd") || lower.ends_with(".m4s") {
         format!("{}.mp4", &sanitized[..sanitized.len() - 4])
     } else {
         format!("{sanitized}.mp4")

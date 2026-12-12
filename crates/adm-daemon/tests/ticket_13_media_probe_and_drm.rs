@@ -101,6 +101,7 @@ async fn probes_multi_bitrate_dash_and_downloads_selected_variant() {
                 subtitle_id: None,
                 audio_only: false,
                 subtitle_attachments: None,
+                ..Default::default()
             }),
             proxy_override: None,
             save_dir: None, queue_id: None, start_now: None, completion_action: None,

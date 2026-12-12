@@ -351,6 +351,7 @@ pub fn AddMediaDialog(
                                         subtitle_id: sub,
                                         audio_only: ao,
                                         subtitle_attachments: None,
+                                        ..Default::default()
                                     })
                                 } else {
                                     None

@@ -92,7 +92,7 @@ pub struct MediaProbeResultDto {
     pub drm_message: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MediaSelectionDto {
     #[serde(default)]
     pub video_id: Option<String>,
@@ -104,6 +104,27 @@ pub struct MediaSelectionDto {
     pub audio_only: bool,
     #[serde(default)]
     pub subtitle_attachments: Option<SubtitleAttachmentsConfigDto>,
+    /// Optional companion audio stream URL for manifestless split video+audio streams
+    /// (Douyin, Bilibili m4s, YouTube videoplayback, Reddit DASH, or generic MSE sites).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_url: Option<String>,
+    /// Optional per-track headers for fetching `audio_url` (inherits main headers when empty).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub audio_headers: HashMap<String, String>,
+}
+
+impl fmt::Debug for MediaSelectionDto {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MediaSelectionDto")
+            .field("video_id", &self.video_id)
+            .field("audio_id", &self.audio_id)
+            .field("subtitle_id", &self.subtitle_id)
+            .field("audio_only", &self.audio_only)
+            .field("subtitle_attachments", &self.subtitle_attachments)
+            .field("audio_url", &self.audio_url)
+            .field("audio_headers_count", &self.audio_headers.len())
+            .finish()
+    }
 }
 
 fn default_site_rule_enabled() -> bool {

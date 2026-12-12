@@ -8,6 +8,7 @@ if (typeof importScripts === "function") {
     "subtitle_sniffer.js",
     "downsub_session.js",
     "subtitle_bridge.js",
+    "stream_pairing.js",
     "media_filter.js",
     "bulk_capture.js",
     "proxy_helper.js",
@@ -291,8 +292,7 @@ class AdmBridge {
         auth_token: this.transport.authToken,
       });
       if (welcome.type === "welcome") {
-        this.transport.authToken = welcome.auth_token;
-        this.transport.wsUrl = welcome.ws_url || DEFAULT_WS_URL;
+        this.transport.setAuthConfig(welcome.auth_token, welcome.ws_url || DEFAULT_WS_URL);
         AdmRules.applyConfigUpdate(this, welcome);
         this.mediaPanel = AdmMediaFilter.normalizeMediaPanelSettings(this.mediaPanel);
         this.broadcastSiteRulesToTabs();
@@ -300,6 +300,9 @@ class AdmBridge {
       const list = await this.request({ type: "list_tasks" });
       if (list.type === "task_list") {
         for (const t of list.tasks) this.tasks.set(t.task_id, t);
+      }
+      if (this.transport.mode === "native" && this.transport.authToken) {
+        await this.transport.upgradeToWebSocket(1500);
       }
     } catch {}
   }
@@ -429,32 +432,33 @@ class AdmBridge {
     this.subtitles.onHeadersReceived(details);
     const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type");
     const sizeBytes = AdmMediaFilter.parseContentLengthFromHeaders(details.responseHeaders);
-    const classified = AdmMediaFilter.classifyMediaWithSettings(
-      details.url,
-      ctHeader?.value || "",
-      "",
-      this.mediaPanel,
-      sizeBytes
+    const classified = AdmStreamPairing.classifySniffedCandidate(
+      details.url, ctHeader?.value || "", "", this.mediaPanel, sizeBytes, AdmMediaFilter
     );
     if (!classified) return;
     this.recordMedia(details.tabId, {
-      mediaUrl: details.url,
-      mediaKind: classified.kind,
-      mime: (ctHeader?.value || "").split(";")[0].trim().toLowerCase(),
-      pageUrl: details.initiator || "",
-      pageTitle: "",
-      isDrmHint: classified.isDrmHint,
-      isLive: classified.isLive,
-      sizeBytes: classified.sizeBytes,
+      mediaUrl: classified.mediaUrl || details.url, mediaKind: classified.kind,
+      mime: (ctHeader?.value || "").trim().toLowerCase(), pageUrl: details.initiator || "", pageTitle: "",
+      label: classified.trackMeta?.label || null, trackMeta: classified.trackMeta || null,
+      trackRole: classified.trackMeta?.role || null, detectedAt: Date.now(),
+      isDrmHint: classified.isDrmHint, isLive: classified.isLive, sizeBytes: classified.sizeBytes,
     });
   }
 
   async recordMedia(tabId, entry) {
     if (tabId < 0) return;
+    const norm = AdmStreamPairing.normalizeStreamUrl(entry.mediaUrl);
+    entry.mediaUrl = norm.canonicalUrl || entry.mediaUrl;
+    if (entry.sizeBytes == null && norm.sizeHint != null) entry.sizeBytes = norm.sizeHint;
+    if (!entry.detectedAt) entry.detectedAt = Date.now();
     await enrichMediaEntryWithTab(tabId, entry);
     const merged = mergeTabMediaEntry(this.tabMedia, tabId, entry);
-    if (merged.changed) {
-      chrome.tabs.sendMessage(tabId, { kind: "tab_media_detected", entry: merged.entry }).catch(() => {});
+    const repaired = AdmStreamPairing.pairTabMediaEntries(this.tabMedia.get(tabId)?.values());
+    const toBroadcast = new Map();
+    if (merged.changed) toBroadcast.set(merged.entry.mediaUrl, merged.entry);
+    for (const item of repaired) toBroadcast.set(item.mediaUrl, item);
+    for (const item of toBroadcast.values()) {
+      chrome.tabs.sendMessage(tabId, { kind: "tab_media_detected", entry: item }).catch(() => {});
     }
     if (!merged.isNew) return;
 

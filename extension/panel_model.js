@@ -178,7 +178,8 @@
       const isAudio = filterApi ? filterApi.isAudioKind(entry.mediaKind, entry.mime) : false;
       const category = isManifest ? "stream" : isSubtitle ? "subtitle" : isAudio ? "audio" : "video";
       const badge = entry.isLive ? `LIVE · ${kindUpper}` : kindUpper;
-      const detail = entry.label || sizeLabel || "";
+      const pairedSuffix = entry.pairedAudioUrl ? "+音轨" : "";
+      const detail = [entry.label || sizeLabel || "", pairedSuffix].filter(Boolean).join(" ");
       const shortLabel = detail ? `${badge} · ${detail}` : badge;
 
       return {
@@ -211,6 +212,37 @@
       const sizePart = sizeLabel ? ` (${sizeLabel})` : "";
       const tag = String(kind || "FILE").toUpperCase();
       const labelPart = entry?.label ? ` · ${entry.label}` : "";
+      const pairedUrl = entry?.pairedAudioUrl || null;
+      if (pairedUrl) {
+        const candidates = Array.isArray(entry?.candidateAudioTracks) && entry.candidateAudioTracks.length > 0
+          ? entry.candidateAudioTracks
+          : [{ url: pairedUrl, label: entry?.pairedAudioLabel || "Audio" }];
+        const audioTracks = candidates.map((c) => ({ id: c.url, label: c.label }));
+        audioTracks.push({ id: "", label: "仅视频（无声） / Video only" });
+        return {
+          drmProtected: false,
+          drmMessage: null,
+          isLive: false,
+          isStandalone: false,
+          isPairedSplit: true,
+          downloadKind: "media",
+          suggestedTitle: filename,
+          audioTracks,
+          subtitleTracks: [],
+          liveAction: null,
+          items: [
+            {
+              label: `[${tag}${labelPart} · +音轨] ${filename}${sizePart}`,
+              manifestUrl: mediaUrl,
+              filename,
+              selection: { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, audio_url: pairedUrl },
+              isLive: false,
+              isStandalone: false,
+              isPairedSplit: true,
+            },
+          ],
+        };
+      }
       return {
         drmProtected: false,
         drmMessage: null,
@@ -398,6 +430,34 @@
     menuEl.appendChild(footer);
   }
 
+  function appendPopupPairedAudioRow(container, entry, ui, msgFn) {
+    if (!entry?.pairedAudioUrl) return;
+    if (ui.pairedAudioUrl === undefined) ui.pairedAudioUrl = entry.pairedAudioUrl;
+    const candidates = Array.isArray(entry.candidateAudioTracks) && entry.candidateAudioTracks.length > 0
+      ? entry.candidateAudioTracks
+      : [{ url: entry.pairedAudioUrl, label: entry.pairedAudioLabel || "Audio" }];
+    const row = document.createElement("div");
+    row.className = "picker";
+    const lbl = document.createElement("label");
+    lbl.textContent = msgFn("badge_audio_paired", "Paired Audio Track (Lossless Remux)");
+    const sel = document.createElement("select");
+    for (const c of candidates) {
+      const opt = document.createElement("option");
+      opt.value = c.url;
+      opt.textContent = c.label;
+      sel.appendChild(opt);
+    }
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = msgFn("opt_video_only", "Video only (no audio)");
+    sel.appendChild(noneOpt);
+    sel.value = ui.pairedAudioUrl ?? entry.pairedAudioUrl;
+    sel.onchange = () => { ui.pairedAudioUrl = sel.value; };
+    lbl.appendChild(sel);
+    row.appendChild(lbl);
+    container.appendChild(row);
+  }
+
   const api = {
     SHADOW_PANEL_STYLES,
     formatBytesShort,
@@ -410,6 +470,7 @@
     computeFloatingButtonAppearance,
     appendStreamTabsToMenu,
     appendPanelMenuFooter,
+    appendPopupPairedAudioRow,
   };
 
   root.AdmPanelModel = api;
