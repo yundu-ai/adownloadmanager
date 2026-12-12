@@ -2,12 +2,12 @@ use rusqlite::{Connection, ErrorCode};
 use std::path::{Path, PathBuf};
 
 use crate::{
-    categories, grabber, publish, publish_tasks, queues, quota, settings, site_rules, Result,
-    StoreError,
+    categories, grabber, plugins, publish, publish_tasks, queues, quota, settings, site_rules,
+    Result, StoreError,
 };
 
 /// Monotonically increasing SQLite schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 16;
+pub const CURRENT_SCHEMA_VERSION: u32 = 17;
 
 pub(crate) fn read_schema_version(conn: &Connection) -> Result<u32> {
     let ver: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -240,6 +240,12 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
         )?;
         conn.pragma_update(None, "user_version", 16u32)?;
         version = 16;
+    }
+
+    if version < 17 {
+        plugins::init_plugins_table(conn)?;
+        conn.pragma_update(None, "user_version", 17u32)?;
+        version = 17;
     }
 
     let _ = version;

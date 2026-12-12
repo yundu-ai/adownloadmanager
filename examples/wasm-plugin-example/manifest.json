@@ -1,0 +1,91 @@
+{
+  "$schema": "../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "example.wasm-wit",
+  "name": "Wasm Component (WIT) Example Plugin",
+  "version": "0.1.0",
+  "description": "Reference WebAssembly Component Model (WIT) plugin implementing capture enrichment, URL resolution, and download lifecycle hooks.",
+  "author": "ADM Contributors",
+  "runtime": "wasm",
+  "entry": "adm_plugin_wasm_example.wasm",
+  "priority": 100,
+  "host_patterns": ["*"],
+  "capabilities": ["capture", "resolve_url", "download_hooks"],
+  "permissions": {
+    "fs": {
+      "plugin_data": true,
+      "download_artifacts": true
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "filename_prefix": {
+        "type": "string",
+        "title": "Filename Prefix",
+        "default": ""
+      },
+      "extra_tag": {
+        "type": "string",
+        "title": "Extra Tag",
+        "default": ""
+      },
+      "custom_header_value": {
+        "type": "string",
+        "title": "X-ADM-Wasm-Plugin Header Value",
+        "default": "ok"
+      },
+      "write_artifact_sidecar": {
+        "type": "boolean",
+        "title": "Write .meta.json sidecar",
+        "default": true
+      },
+      "plugin_data_file": {
+        "type": "string",
+        "title": "Plugin data relative file",
+        "default": ""
+      },
+      "run_program": {
+        "type": "string",
+        "title": "Allowlisted external tool to run after download",
+        "default": ""
+      },
+      "run_args": {
+        "type": "array",
+        "items": { "type": "string" },
+        "default": []
+      },
+      "resolve_target_url": {
+        "type": "string",
+        "default": ""
+      },
+      "remove_headers": {
+        "type": "array",
+        "items": { "type": "string" },
+        "default": []
+      },
+      "category": {
+        "type": "string",
+        "default": ""
+      },
+      "subdirectory": {
+        "type": "string",
+        "default": ""
+      },
+      "fs_read_path": {
+        "type": "string",
+        "default": ""
+      },
+      "fs_write_path": {
+        "type": "string",
+        "default": ""
+      },
+      "trigger_error": {
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}

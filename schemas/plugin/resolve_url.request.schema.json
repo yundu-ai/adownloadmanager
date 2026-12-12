@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/resolve_url.request.schema.json",
+  "title": "on_resolve_url Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["url", "host"],
+  "properties": {
+    "url": { "type": "string", "minLength": 1 },
+    "host": { "type": "string", "minLength": 1 },
+    "headers": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "default": {}
+    }
+  }
+}

@@ -23,6 +23,7 @@ pub struct SettingsStrings {
     pub nav_general: &'static str,
     pub nav_categories: &'static str,
     pub nav_capture: &'static str,
+    pub nav_plugins: &'static str,
     pub nav_subtitles: &'static str,
     pub nav_external_tools: &'static str,
     pub nav_download: &'static str,

@@ -1,0 +1,20 @@
+{
+  "name": "adm-plugins",
+  "interface": {
+    "displayName": "ADM Plugins"
+  },
+  "plugins": [
+    {
+      "name": "adm-plugin-authoring",
+      "source": {
+        "source": "local",
+        "path": "./plugins/adm-plugin-authoring"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+package adm:plugin@0.1.0;
+
+/// Host capabilities exposed to ADM plugins under strict capability-based permission checks.
+interface host {
+    record http-header {
+        name: string,
+        value: string,
+    }
+
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<http-header>,
+        body: option<string>,
+        timeout-ms: option<u32>,
+    }
+
+    record http-response {
+        status: u16,
+        final-url: string,
+        headers: list<http-header>,
+        body: string,
+    }
+
+    record process-result {
+        exit-code: s32,
+        stdout: string,
+        stderr: string,
+    }
+
+    /// Read plugin settings serialized as JSON matching the plugin's Draft 2020-12 `settings_schema`.
+    get-settings-json: func() -> string;
+
+    /// Emit a structured diagnostic log line (`"debug" | "info" | "warn" | "error"`).
+    log: func(level: string, message: string);
+
+    /// Perform a capability-gated HTTP request (requires approved `network` domain allowlist).
+    http-request-call: func(req: http-request) -> result<http-response, string>;
+
+    /// Read a UTF-8 text file within approved `fs` scope (plugin data dir or task artifact path).
+    fs-read-text: func(path: string) -> result<string, string>;
+
+    /// Write a UTF-8 text file within approved `fs` scope (plugin data dir or task artifact dir).
+    fs-write-text: func(path: string, content: string) -> result<_, string>;
+
+    /// Invoke an approved allowlisted external tool without shell expansion (`process` permission).
+    run-process: func(program: string, args: list<string>) -> result<process-result, string>;
+}
+
+/// Lifecycle hooks exported by an ADM plugin component.
+/// Payloads are JSON strings validated against ADM's Draft 2020-12 Hook Schemas.
+interface hooks {
+    on-capture-enrich: func(request-json: string) -> result<option<string>, string>;
+    on-resolve-url: func(request-json: string) -> result<option<string>, string>;
+    before-download: func(request-json: string) -> result<option<string>, string>;
+    after-download: func(request-json: string) -> result<option<string>, string>;
+}
+
+world plugin {
+    import host;
+    export hooks;
+}

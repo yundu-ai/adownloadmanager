@@ -18,6 +18,7 @@ use super::DownloadManager;
 impl DownloadManager {
     /// Replace the external CLI runner (used by integration tests to inject `FakeExternalToolRunner`).
     pub fn set_tool_runner(&self, runner: Arc<dyn ExternalToolRunner>) {
+        self.plugins.set_tool_runner(runner.clone());
         *self.tool_runner.write().unwrap() = runner;
     }
 
@@ -27,6 +28,7 @@ impl DownloadManager {
 
     /// Override the daemon's data directory for portable/isolated tool & account storage.
     pub fn set_data_dir(&self, dir: PathBuf) {
+        self.plugins.set_data_dir(dir.clone());
         *self.data_dir.write().unwrap() = dir;
     }
 

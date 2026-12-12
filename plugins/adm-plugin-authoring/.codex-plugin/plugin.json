@@ -1,0 +1,42 @@
+{
+  "name": "adm-plugin-authoring",
+  "version": "0.1.0",
+  "description": "Author, scaffold, and validate ADM (A Download Manager) plugins across declarative Capture Rules, sandboxed JavaScript (boa_engine), and WebAssembly Component Model (WIT / wasmtime).",
+  "author": {
+    "name": "ADM Contributors",
+    "url": "https://github.com/yundu-ai/adownloadmanager"
+  },
+  "homepage": "https://github.com/yundu-ai/adownloadmanager",
+  "repository": "https://github.com/yundu-ai/adownloadmanager",
+  "license": "MIT",
+  "keywords": [
+    "adm",
+    "download-manager",
+    "plugin-authoring",
+    "capture-rule",
+    "wasm",
+    "wit",
+    "json-schema"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "ADM Plugin Authoring",
+    "shortDescription": "Scaffold, write, and validate ADM download plugins.",
+    "longDescription": "End-to-end authoring workflow for ADM (A Download Manager) plugins: declarative MV3 Capture Rules, sandboxed JavaScript (boa_engine) hooks, WebAssembly Component Model (WIT adm:plugin@0.1.0) components, Draft 2020-12 settings_schema forms, and offline schema validation.",
+    "developerName": "ADM Contributors",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/yundu-ai/adownloadmanager",
+    "defaultPrompt": [
+      "Create a JS plugin for Bilibili video naming",
+      "Write a Capture Rule for Xiaohongshu feeds",
+      "Validate my ADM plugin package offline"
+    ],
+    "brandColor": "#2563EB",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

@@ -225,6 +225,11 @@ fn ssr_renders_all_9_settings_tabs_in_zh_cn_and_en() {
         assert!(capture.contains(r#"data-testid="site-rules-valid-badge""#));
         assert!(capture.contains("Demo HLS Site"));
 
+        // 3b. Plugins Tab
+        let plugins = render_settings(rich_settings_state(lang, SettingsTab::Plugins));
+        assert!(plugins.contains(r#"data-testid="settings-tab-plugins""#));
+        assert!(plugins.contains(r#"data-testid="btn-reload-plugins""#));
+
         // 4. Download Behavior, Temp Dir, Timestamps & Antivirus Presets
         let download = render_settings(rich_settings_state(lang, SettingsTab::Download));
         assert!(download.contains(r#"data-testid="settings-tab-download""#));

@@ -341,7 +341,7 @@
 
   function buildMediaFilename(entry, preferredTitle) {
     const kind = String(entry?.mediaKind || "").toLowerCase();
-    const cleaned = sanitizeBaseName(preferredTitle);
+    const cleaned = sanitizeBaseName(preferredTitle || entry?.enrichedFilename || entry?.filename || "");
     if (isManifestKind(kind)) {
       if (!cleaned) return "video.mp4";
       return /\.(mp4|mkv)$/i.test(cleaned) ? cleaned : `${cleaned}.mp4`;
@@ -373,7 +373,10 @@
     const manifest = isManifestKind(kind) || (!kind && (urlExt === "m3u8" || urlExt === "mpd"));
     const headers = options.headers || {};
     const proxyOverride = options.proxyOverride || null;
-    const filename = buildMediaFilename(entry, options.filename ?? entry?.pageTitle ?? "");
+    const filename = buildMediaFilename(
+      entry,
+      options.filename ?? entry?.enrichedFilename ?? entry?.filename ?? entry?.pageTitle ?? ""
+    );
 
     if (manifest) {
       return {
@@ -435,7 +438,7 @@
       : subAttachments
       ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, subtitle_attachments: subAttachments }
       : null;
-    return {
+    const offer = {
       type: "offer_download",
       browser_download_id: null,
       url: isMedia ? payload.manifest_url : payload.url,
@@ -446,13 +449,23 @@
       referer: options.pageUrl || headers.Referer || null,
       cookies: headers.Cookie || null,
       user_agent: headers["User-Agent"] || null,
-      headers,
+      headers: { ...headers },
       method: "GET",
       post_body_b64: null,
       proxy_override: payload.proxy_override || null,
       media_selection: mediaSelection,
       remux_backend: null,
     };
+    const cat = String(options.category || entry?.enrichedCategory || "").trim();
+    if (cat) { offer.category = cat; offer.headers["X-ADM-Category"] = cat; }
+    const subdir = String(options.subdirectory || entry?.enrichedSubdirectory || "").trim();
+    if (subdir) { offer.subdirectory = subdir; offer.headers["X-ADM-Subdirectory"] = subdir; }
+    const meta = options.metadata || entry?.enrichedMetadata;
+    if (meta && typeof meta === "object" && Object.keys(meta).length > 0) {
+      offer.metadata = { ...meta };
+      offer.headers["X-ADM-Metadata"] = JSON.stringify(offer.metadata);
+    }
+    return offer;
   }
 
   const api = {

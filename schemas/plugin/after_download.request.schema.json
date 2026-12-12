@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/after_download.request.schema.json",
+  "title": "after_download Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "url", "host", "filename", "output_path"],
+  "properties": {
+    "task_id": { "type": "string", "minLength": 1 },
+    "url": { "type": "string", "minLength": 1 },
+    "host": { "type": "string", "minLength": 1 },
+    "filename": { "type": "string", "minLength": 1 },
+    "output_path": { "type": "string", "minLength": 1 },
+    "category": { "type": ["string", "null"] },
+    "total_bytes": { "type": ["integer", "null"], "minimum": 0 }
+  }
+}

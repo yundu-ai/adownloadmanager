@@ -1,0 +1,29 @@
+[package]
+name = "adm-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+adm-ipc = { path = "../adm-ipc" }
+adm-platform = { path = "../adm-platform" }
+adm-store = { path = "../adm-store" }
+boa_engine = { workspace = true }
+hex = { workspace = true }
+jsonschema = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+wasmtime = { workspace = true }
+wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"] }
+zip = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true }

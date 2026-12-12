@@ -400,3 +400,12 @@ pub fn IconCheck(props: IconProps) -> Element {
         }
     }
 }
+
+#[component]
+pub fn IconPuzzle(props: IconProps) -> Element {
+    rsx! {
+        svg { width: "{props.size}", height: "{props.size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M19.4 12.6a2.4 2.4 0 0 0-2.4-2.4H15V7.5a1.5 1.5 0 0 0-1.5-1.5h-1.8a2.2 2.2 0 1 1-4.4 0H5.5A1.5 1.5 0 0 0 4 7.5v2.7h1.8a2.2 2.2 0 1 1 0 4.4H4v3.9A1.5 1.5 0 0 0 5.5 20h12a1.5 1.5 0 0 0 1.5-1.5V15h.4a2.4 2.4 0 0 0 0-2.4Z" }
+        }
+    }
+}

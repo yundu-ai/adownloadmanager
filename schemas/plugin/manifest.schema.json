@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/manifest.schema.json",
+  "title": "ADM Plugin Manifest",
+  "description": "Manifest schema for an ADM unified plugin package (declarative, JS, or WebAssembly Component Model WIT).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "version", "runtime", "capabilities"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for IDE autocompletion."
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest specification version."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$",
+      "description": "Globally unique dot-separated plugin identifier (e.g. builtin.douyin, community.my-site)."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Human-readable plugin display name."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of the plugin package."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "default": ""
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 160,
+      "default": ""
+    },
+    "homepage": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "runtime": {
+      "type": "string",
+      "enum": ["declarative", "js", "wasm"],
+      "description": "Execution runtime: pure declarative Capture Rule, sandboxed JS (boa_engine), or Wasm Component (wasmtime WIT)."
+    },
+    "entry": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?!/)(?!.*\\.\\.).+$",
+      "description": "Relative entry path inside the plugin directory (required for js and wasm runtimes)."
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": -1000,
+      "maximum": 1000,
+      "default": 0,
+      "description": "Optional priority weight inside the plugin pipeline (higher runs earlier)."
+    },
+    "host_patterns": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": [],
+      "description": "Domain match patterns (exact, *.example.com, or *)."
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["capture", "resolve_url", "download_hooks", "publish", "ui"]
+      },
+      "description": "Declared lifecycle extension points implemented by this plugin."
+    },
+    "permissions": {
+      "$ref": "#/$defs/permissions"
+    },
+    "capture": {
+      "$ref": "#/$defs/capture_rule"
+    },
+    "settings_schema": {
+      "type": "object",
+      "description": "Optional JSON Schema Draft 2020-12 object describing configurable user settings rendered by ADM Desktop."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "runtime": { "enum": ["js", "wasm"] } },
+        "required": ["runtime"]
+      },
+      "then": {
+        "required": ["entry"]
+      }
+    }
+  ],
+  "$defs": {
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["domains"],
+          "properties": {
+            "domains": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "uniqueItems": true
+            }
+          }
+        },
+        "fs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "plugin_data": { "type": "boolean", "default": false },
+            "download_artifacts": { "type": "boolean", "default": false }
+          }
+        },
+        "process": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["programs"],
+          "properties": {
+            "programs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._-]+$"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        "publish": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platforms"],
+          "properties": {
+            "platforms": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    },
+    "active_media_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "container_selectors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "modal_selectors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "prefer_playing_video": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "field_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["dom", "global", "response_json", "url_param", "url_regex", "meta"]
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["active_media", "modal", "document"],
+          "default": "active_media"
+        },
+        "selectors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "attribute": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url_decode": {
+          "type": "boolean",
+          "default": false
+        },
+        "parse_json": {
+          "type": "boolean",
+          "default": false
+        },
+        "url_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "json_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "match_key_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "param": {
+          "type": "string",
+          "minLength": 1
+        },
+        "regex": {
+          "type": "string",
+          "minLength": 1
+        },
+        "group": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        }
+      }
+    },
+    "capture_rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "title_selector": {
+          "type": ["string", "null"]
+        },
+        "active_media_scope": {
+          "$ref": "#/$defs/active_media_scope"
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/field_source" }
+          },
+          "default": {}
+        },
+        "response_url_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "media_json_paths": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "media_regexes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "subtitle_url_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "subtitle_json_paths": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "subtitle_regexes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "subtitle_protocol": {
+          "type": "string",
+          "enum": ["generic", "youtube_timedtext", "bilibili_bcc"],
+          "default": "generic"
+        }
+      }
+    }
+  }
+}

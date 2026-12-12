@@ -160,7 +160,19 @@ impl DownloadManager {
                 .await;
         }
 
-        let filename = super::offers::sanitize_task_filename(&filename);
+        let mut filename = super::offers::sanitize_task_filename(&filename);
+        let mut category_override = category_override;
+        let mut save_dir_override = save_dir_override;
+        let task_id = Uuid::new_v4().to_string();
+        self.apply_before_download_plugins(
+            &task_id,
+            &url,
+            &mut filename,
+            &mut headers,
+            &mut category_override,
+            &mut save_dir_override,
+        )
+        .await;
         let speed_limit_bps = speed_limit_bps.filter(|&r| r > 0);
         let effective_conns = self
             .resolve_effective_connections(&url, explicit_max_connections)
@@ -176,7 +188,6 @@ impl DownloadManager {
             .await;
         let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
         let temp_dir = self.temp_download_dir().await;
-        let task_id = Uuid::new_v4().to_string();
         let output_path = dir.join(&filename);
         let resolved_queue = match queue_id.as_deref() {
             Some(sel) => self

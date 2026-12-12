@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "community.example-declarative",
+  "name": "Example Declarative Capture Rule",
+  "version": "0.1.0",
+  "description": "Pure declarative browser Capture Rule with zero sandbox runtime overhead.",
+  "author": "ADM Plugin Author",
+  "runtime": "declarative",
+  "priority": 10,
+  "host_patterns": ["example.com", "*.example.com"],
+  "capabilities": ["capture"],
+  "capture": {
+    "host_patterns": ["example.com", "*.example.com"],
+    "title_selector": "h1.video-title, meta[property='og:title']",
+    "active_media_scope": {
+      "container_selectors": ["article.video-card.active", ".player-container"],
+      "modal_selectors": ["[role='dialog']"],
+      "prefer_playing_video": true
+    },
+    "fields": {
+      "title": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": ["h1.video-title", ".video-title"]
+        },
+        {
+          "kind": "meta",
+          "selectors": ["meta[property='og:title']", "meta[name='title']"],
+          "attribute": "content"
+        }
+      ],
+      "author": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [".author-name", "a[rel='author']"]
+        }
+      ]
+    },
+    "response_url_patterns": ["/api/video/playinfo"],
+    "media_json_paths": ["data.streams.*.url"],
+    "subtitle_protocol": "generic"
+  }
+}

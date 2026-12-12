@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/after_download.response.schema.json",
+  "title": "after_download Response",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "notes": { "type": ["string", "null"], "maxLength": 512 },
+    "artifacts_created": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

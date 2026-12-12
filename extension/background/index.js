@@ -1,18 +1,11 @@
 // ADM MV3 Background Script (shared across Chromium Service Worker & Firefox MV3 background.scripts).
 if (typeof importScripts === "function") {
   importScripts(
-    "/background/post_cache.js",
-    "/background/offer_manager.js",
-    "/background/refresh_session.js",
-    "/media/rules_engine.js",
-    "/subtitles/sniffer.js",
-    "/subtitles/downsub_session.js",
-    "/subtitles/bridge.js",
-    "/media/stream_pairing.js",
-    "/media/filter.js",
-    "/content/bulk_capture.js",
-    "/background/proxy_helper.js",
-    "/background/ipc_transport.js"
+    "/background/post_cache.js", "/background/offer_manager.js", "/background/refresh_session.js",
+    "/media/rules_engine.js", "/media/capture_engine.js", "/background/capture_bridge.js",
+    "/subtitles/sniffer.js", "/subtitles/downsub_session.js", "/subtitles/bridge.js",
+    "/media/stream_pairing.js", "/media/filter.js", "/content/bulk_capture.js",
+    "/background/proxy_helper.js", "/background/ipc_transport.js"
   );
 }
 
@@ -26,6 +19,7 @@ class AdmBridge {
     ]);
     this.excludedDomains = [];
     this.siteRules = [];
+    this.captureRules = [];
     this.subtitlePreferences = null;
     this.mediaAutoBestQuality = false;
     this.forceCaptureHotkey = "Alt+Shift";
@@ -173,6 +167,7 @@ class AdmBridge {
     if (msg.kind === "get_site_rules") {
       sendResponse({
         siteRules: this.siteRules,
+        captureRules: this.captureRules,
         mediaAutoBestQuality: this.mediaAutoBestQuality,
         forceCaptureHotkey: this.forceCaptureHotkey,
         bypassCaptureHotkey: this.bypassCaptureHotkey,
@@ -180,6 +175,10 @@ class AdmBridge {
         subtitlePreferences: this.subtitlePreferences,
       });
       return false;
+    }
+    if (msg.kind === "enrich_capture_for_tab") {
+      this.replyAsync(AdmCaptureBridge.enrichCaptureForTab(sender.tab?.id ?? -1, msg, this), sendResponse);
+      return true;
     }
     if (msg.kind === "get_bulk_session") {
       this.replyAsync(getBulkSessionWithQueues(msg.sessionId, this.bulkSessions, (b, t) => this.request(b, t)), sendResponse);
@@ -238,7 +237,8 @@ class AdmBridge {
       return true;
     }
     if (msg.kind === "popup_download_media") {
-      this.replyAsync(downloadMediaRequest(msg, (b, t) => this.request(b, t)), sendResponse);
+      const merged = AdmCaptureBridge.mergeStoredEnrichment(this.tabMedia, sender.tab?.id ?? msg.tabId ?? -1, msg);
+      this.replyAsync(downloadMediaRequest(merged, (b, t) => this.request(b, t)), sendResponse);
       return true;
     }
     if (msg.kind === "popup_reconnect") {
@@ -338,6 +338,7 @@ class AdmBridge {
     broadcastConfigToAllTabs({
       kind: "site_rules_updated",
       siteRules: this.siteRules,
+      captureRules: this.captureRules,
       mediaAutoBestQuality: this.mediaAutoBestQuality,
       forceCaptureHotkey: this.forceCaptureHotkey,
       bypassCaptureHotkey: this.bypassCaptureHotkey,

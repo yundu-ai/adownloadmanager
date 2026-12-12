@@ -406,6 +406,9 @@
     if (Array.isArray(msg.site_rules)) {
       state.siteRules = msg.site_rules;
     }
+    state.captureRules = Array.isArray(msg.capture_rules)
+      ? msg.capture_rules
+      : state.captureRules || [];
     if (typeof msg.media_auto_best_quality === "boolean") {
       state.mediaAutoBestQuality = msg.media_auto_best_quality;
     }

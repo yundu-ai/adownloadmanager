@@ -7,15 +7,19 @@
 
   const SNIFF_CHANNEL = "__ADM_MEDIA_SNIFF__";
   const RULES_CHANNEL = "__ADM_SITE_RULES__";
+  const SNAPSHOT_CHANNEL = "__ADM_CAPTURE_SNAPSHOT__";
+  const FORBIDDEN_GLOBALS = new Set(["__proto__", "prototype", "constructor"]);
   const DEFAULT_EXTS = [
     "mp4", "mkv", "webm", "flv", "ts", "mp3", "aac", "m4a", "flac", "srt", "vtt",
   ];
   let activeSiteRules = [];
+  let activeCaptureRules = [];
   let mediaPanelConfig = { custom_extensions: DEFAULT_EXTS, min_size_kb: 512 };
 
   window.addEventListener("message", (ev) => {
     if (ev.source !== window || ev.data?.channel !== RULES_CHANNEL) return;
     if (Array.isArray(ev.data.rules)) activeSiteRules = ev.data.rules;
+    if (Array.isArray(ev.data.captureRules)) activeCaptureRules = ev.data.captureRules;
     if (ev.data.mediaPanel && typeof ev.data.mediaPanel === "object") {
       mediaPanelConfig = ev.data.mediaPanel;
     }
@@ -70,10 +74,26 @@
     return list.includes("*") || list.includes(ext);
   }
 
+  function getAllActiveRules() {
+    return [...activeCaptureRules, ...activeSiteRules].filter((r) => r && r.enabled !== false);
+  }
+
+  function collectRuleUrlPatterns(rule) {
+    const pats = [...(rule.response_url_patterns || []), ...(rule.subtitle_url_patterns || [])];
+    if (rule.fields && typeof rule.fields === "object") {
+      for (const sources of Object.values(rule.fields)) {
+        for (const src of Array.isArray(sources) ? sources : []) {
+          if (src?.kind === "response_json" && Array.isArray(src.url_patterns)) {
+            pats.push(...src.url_patterns);
+          }
+        }
+      }
+    }
+    return pats;
+  }
+
   function hasActiveSubtitleProtocol(protocol) {
-    return activeSiteRules.some(
-      (r) => r && r.enabled !== false && String(r.subtitle_protocol || "") === protocol
-    );
+    return getAllActiveRules().some((r) => String(r.subtitle_protocol || "") === protocol);
   }
 
   function looksInspectableText(url, contentType) {
@@ -93,9 +113,8 @@
     ) {
       return true;
     }
-    return activeSiteRules.some((r) =>
-      r?.enabled !== false &&
-      [...(r.response_url_patterns || []), ...(r.subtitle_url_patterns || [])].some((p) => {
+    return getAllActiveRules().some((r) =>
+      collectRuleUrlPatterns(r).some((p) => {
         try {
           return new RegExp(p, "i").test(url);
         } catch {
@@ -204,7 +223,7 @@
       return;
     }
 
-    if (text && activeSiteRules.length > 0) {
+    if (text && getAllActiveRules().length > 0) {
       window.postMessage(
         {
           channel: "__ADM_RULE_INSPECT__",
@@ -331,8 +350,63 @@
     } catch {}
   }
 
+  function collectDeclaredGlobalRoots() {
+    const roots = new Set();
+    for (const rule of getAllActiveRules()) {
+      if (!rule.fields || typeof rule.fields !== "object") continue;
+      for (const sources of Object.values(rule.fields)) {
+        for (const src of Array.isArray(sources) ? sources : []) {
+          if (src?.kind !== "global" || !src.path) continue;
+          const head = String(src.path).replace(/\[.*$/, "").split(".")[0].trim();
+          if (head && !FORBIDDEN_GLOBALS.has(head)) roots.add(head);
+        }
+      }
+    }
+    return Array.from(roots);
+  }
+
+  function safeReadGlobalRoot(rootName) {
+    try {
+      let val = Object.prototype.hasOwnProperty.call(window, rootName) ? window[rootName] : undefined;
+      if (val === undefined) {
+        const el = document.getElementById(rootName);
+        if (el && typeof el.textContent === "string" && el.textContent.trim()) {
+          val = el.textContent;
+        }
+      }
+      if (val == null || typeof val === "function") return undefined;
+      if (typeof val === "string") return val.slice(0, 300_000);
+      if (typeof val === "number" || typeof val === "boolean") return val;
+      if (typeof val === "object" && !(val instanceof Node)) {
+        const serialized = JSON.stringify(val);
+        if (serialized && serialized.length <= 300_000) return JSON.parse(serialized);
+      }
+    } catch {}
+    return undefined;
+  }
+
+  function emitCaptureSnapshots() {
+    const roots = collectDeclaredGlobalRoots();
+    if (!roots.length) return;
+    const globals = {};
+    let count = 0;
+    for (const name of roots) {
+      const snap = safeReadGlobalRoot(name);
+      if (snap !== undefined) {
+        globals[name] = snap;
+        count++;
+      }
+    }
+    if (count > 0) {
+      try {
+        window.postMessage({ channel: SNAPSHOT_CHANNEL, url: location.href, globals }, "*");
+      } catch {}
+    }
+  }
+
   function emitInitialPlayerCaptions() {
     emitStructuredDashTracks();
+    emitCaptureSnapshots();
     try {
       if (!hasActiveSubtitleProtocol("youtube_timedtext")) return;
       const resp = window.ytInitialPlayerResponse;
@@ -356,4 +430,6 @@
   });
   setTimeout(emitInitialPlayerCaptions, 600);
   window.addEventListener("yt-navigate-finish", () => setTimeout(emitInitialPlayerCaptions, 300));
+  window.addEventListener("popstate", () => setTimeout(emitCaptureSnapshots, 200));
+  window.addEventListener("hashchange", () => setTimeout(emitCaptureSnapshots, 200));
 })();

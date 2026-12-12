@@ -65,6 +65,7 @@ fn apply_message_hydrates_all_daemon_snapshots_and_live_broadcasts() {
         capture_extensions: vec![],
         excluded_domains: vec![],
         site_rules: vec![],
+        capture_rules: vec![],
         media_auto_best_quality: false,
         force_capture_hotkey: "Alt+Shift".into(),
         bypass_capture_hotkey: "Alt".into(),

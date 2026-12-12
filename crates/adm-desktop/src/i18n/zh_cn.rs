@@ -1,6 +1,7 @@
 use super::batch_io::ZH_CN_BATCH_IO;
 use super::creator::ZH_CN_CREATOR;
 use super::grabber::ZH_CN_GRABBER;
+use super::plugins::ZH_CN_PLUGINS;
 use super::scheduler::ZH_CN_SCHEDULER;
 use super::settings::zh_cn::ZH_CN_SETTINGS;
 use super::task_ui::{ZH_CN_CONTEXT_MENU, ZH_CN_DIALOGS, ZH_CN_INSPECTOR};
@@ -159,5 +160,6 @@ pub static ZH_CN: Strings = Strings {
     grabber: &ZH_CN_GRABBER,
     batch_io: &ZH_CN_BATCH_IO,
     settings: &ZH_CN_SETTINGS,
+    plugins: &ZH_CN_PLUGINS,
     creator: &ZH_CN_CREATOR,
 };

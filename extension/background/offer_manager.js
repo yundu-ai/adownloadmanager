@@ -406,11 +406,16 @@ async function downloadMediaRequest(msg, requestFn) {
   const entry = {
     mediaUrl: msg.mediaUrl, mediaKind: msg.mediaKind, pageTitle: msg.pageTitle,
     pairedAudioUrl: effectiveAudioUrl, sizeBytes: msg.sizeBytes ?? null, mime: msg.mime || null,
+    enrichedFilename: msg.enrichedFilename || null,
+    enrichedCategory: msg.enrichedCategory || msg.category || null,
+    enrichedSubdirectory: msg.enrichedSubdirectory || msg.subdirectory || null,
+    enrichedMetadata: msg.enrichedMetadata || msg.metadata || null,
   };
   const opts = {
     headers, audioHeaders, pairedAudioUrl: effectiveAudioUrl, pageUrl: msg.pageUrl || null,
     selection: msg.selection || null, subtitleAttachments: msg.subtitleAttachments || null,
-    proxyOverride, filename: msg.filename || msg.pageTitle || "",
+    proxyOverride, filename: msg.enrichedFilename || msg.filename || msg.pageTitle || "",
+    category: entry.enrichedCategory, subdirectory: entry.enrichedSubdirectory, metadata: entry.enrichedMetadata,
   };
   const useOffer = !msg.isLive && msg.confirmOffer !== false;
   const payload = useOffer
@@ -449,6 +454,8 @@ function mergeTabMediaEntry(tabMediaMap, tabId, entry) {
     if (entry.detectedAt) existing.detectedAt = entry.detectedAt;
     if (entry.trackMeta && !existing.trackMeta) existing.trackMeta = entry.trackMeta;
     if (entry.trackRole && !existing.trackRole) existing.trackRole = entry.trackRole;
+    if (entry.enrichedFilename && !existing.enrichedFilename) { existing.enrichedFilename = entry.enrichedFilename; changed = true; }
+    if (entry.enrichedTitle && !existing.enrichedTitle) { existing.enrichedTitle = entry.enrichedTitle; changed = true; }
     return { isNew: false, changed, entry: existing };
   }
   map.set(entry.mediaUrl, entry);

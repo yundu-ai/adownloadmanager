@@ -6,6 +6,7 @@ members = [
     "crates/adm-media",
     "crates/adm-ipc",
     "crates/adm-store",
+    "crates/adm-plugin",
     "crates/adm-daemon",
     "crates/adm-native-host",
     "crates/adm-desktop",
@@ -38,3 +39,7 @@ rand = "0.9"
 hex = "0.4"
 rusqlite = { version = "0.32", features = ["bundled"] }
 boa_engine = { version = "0.22", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
+sha2 = "0.10"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
+wasmtime = { version = "51.0", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }

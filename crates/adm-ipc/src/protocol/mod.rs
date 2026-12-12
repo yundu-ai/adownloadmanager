@@ -2,6 +2,7 @@ pub mod dto;
 pub mod grabber;
 pub mod media;
 pub mod messages;
+pub mod plugin;
 pub mod publish;
 pub mod publish_task;
 pub mod subtitle;
@@ -23,6 +24,18 @@ pub use grabber::{
     GrabberResourceDto, GrabberTemplateDto,
 };
 pub use messages::MessageBody;
+pub use plugin::{
+    ActiveMediaScopeDto, ApprovePluginPermissionsRequest, CaptureEnrichRequestDto,
+    CaptureEnrichResponseDto, CaptureFieldScope, CaptureFieldSourceDto, CaptureFieldSourceKind,
+    CaptureMediaCandidateDto, CaptureRuleDto, CaptureSubtitleCandidateDto, ImportPluginRequest,
+    PluginActionResultDto, PluginAfterDownloadRequestDto, PluginAfterDownloadResponseDto,
+    PluginBeforeDownloadRequestDto, PluginBeforeDownloadResponseDto, PluginCapability,
+    PluginFsPermissionDto, PluginNetworkPermissionDto, PluginPermissionsDto,
+    PluginProcessPermissionDto, PluginPublishPermissionDto, PluginResolveUrlRequestDto,
+    PluginResolveUrlResponseDto, PluginResolveUrlResultDto, PluginRuntimeKind, PluginSourceKind,
+    PluginStatus, PluginSummaryDto, PluginsListPayload, RevokePluginPermissionsRequest,
+    SetPluginEnabledRequest, UpdatePluginSettingsRequest,
+};
 pub use publish::{
     AuthStatus, CreatePublishAccountRequest, DouyinVideoListResult, ListDouyinVideosRequest,
     LogoutPublishAccountRequest, PublishAccountAuthEvent, PublishAccountDto, PublishAdapterKind,

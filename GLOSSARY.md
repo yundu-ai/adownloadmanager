@@ -75,12 +75,22 @@ _Avoid_: 爬虫任务
 _Avoid_: 通配链接、批量地址
 
 **Site Rule（站点规则）**:
-可热更新的声明式 JSON 规则，用于描述特定网站如何从页面或网络响应中提取标题、**Media Stream** 与 **Subtitle Track** 资源，避免站点改版时频繁重打包浏览器扩展。
+面向历史纯配置导入入口的声明式站点规则格式，现已作为纯配置形态收敛兼容进 **Plugin** 的 **Capture Rule** 体系。
 _Avoid_: 抓取脚本、网站插件
 
 **Site Login（站点凭据）**:
 按域名及目录路径前缀保存的身份验证信息（HTTP Basic/Digest/NTLM 或 FTP/FTPS 用户名与密码），自动匹配并注入对应的 **Download Task** 与 **Grabber Project**。
 _Avoid_: 账号、用户配置、Token
+
+## 插件生态
+
+**Plugin（插件）**:
+面向下载与创作全生命周期的独立扩展单元，可按声明的能力接入站点捕获与资源解析、下载后处理、**Publish Adapter** 及配置界面等扩展点，支持独立启停与热重载。
+_Avoid_: 补丁、扩展脚本、外挂
+
+**Capture Rule（采集规则）**:
+归属于 **Plugin** 的声明式站点匹配与信息采集定义，用于从浏览器页面或网络响应中提取页面元数据、**Media Stream** 与 **Subtitle Track** 线索，不承载可执行程序代码；向上兼容历史 **Site Rule**。
+_Avoid_: 抓取脚本、注入脚本
 
 ## 平台发布
 
@@ -93,6 +103,6 @@ _Avoid_: 站点凭据、Cookie 文件、平台 Token
 _Avoid_: 上传任务、投稿记录、自动转发
 
 **Publish Adapter（发布适配器）**:
-面向特定内容平台的外部发布与认证对接抽象，负责按 **Publish Account** 托管登录态、查询账号状态并执行视频投稿或动态发布能力。
-_Avoid_: 上传插件、平台账号、发布脚本
+面向特定内容平台的发布与认证对接抽象（可由系统内置或 **Plugin** 扩展提供），负责按 **Publish Account** 托管登录态、查询账号状态并执行视频投稿或动态发布能力。
+_Avoid_: 平台账号、发布脚本
 

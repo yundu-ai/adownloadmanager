@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "community.example-js",
+  "name": "Example Site JS Plugin",
+  "version": "0.1.0",
+  "description": "Extracts active video metadata and generates clean customizable filenames in boa_engine.",
+  "author": "ADM Plugin Author",
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 50,
+  "host_patterns": ["example.com", "*.example.com"],
+  "capabilities": ["capture"],
+  "capture": {
+    "host_patterns": ["example.com", "*.example.com"],
+    "active_media_scope": {
+      "container_selectors": ["article.video-card.active", ".player-container"],
+      "modal_selectors": ["[role='dialog']"],
+      "prefer_playing_video": true
+    },
+    "fields": {
+      "author": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [".author-name", "a[rel='author']"]
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [".author-name"]
+        }
+      ],
+      "title": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": ["h1.video-title", ".video-title"]
+        },
+        {
+          "kind": "meta",
+          "selectors": ["meta[property='og:title']"],
+          "attribute": "content"
+        }
+      ],
+      "video_id": [
+        {
+          "kind": "url_regex",
+          "regex": "/video/([A-Za-z0-9_-]+)",
+          "group": 1
+        }
+      ]
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "filename_template": {
+        "type": "string",
+        "title": "Filename Template",
+        "description": "Supported placeholders: {author}, {title}, {video_id}.",
+        "default": "{author} - {title}",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "max_filename_length": {
+        "type": "integer",
+        "title": "Max filename length",
+        "description": "Maximum character length of the generated stem before extension.",
+        "default": 120,
+        "minimum": 24,
+        "maximum": 200
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/resolve_url.response.schema.json",
+  "title": "on_resolve_url Response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["download_url"],
+  "properties": {
+    "download_url": { "type": "string", "minLength": 1 },
+    "filename": { "type": ["string", "null"], "maxLength": 240 },
+    "headers": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "category": { "type": ["string", "null"], "maxLength": 120 },
+    "subdirectory": { "type": ["string", "null"], "maxLength": 160 },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "maxLength": 512 }
+    }
+  }
+}

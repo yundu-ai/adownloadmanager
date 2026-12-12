@@ -136,6 +136,16 @@ pub fn locales_dir() -> PathBuf {
     data_dir().join("locales")
 }
 
+/// Directory where user-installed plugin packages reside (`<data_dir>/plugins/<plugin-id>/`).
+pub fn plugins_dir() -> PathBuf {
+    data_dir().join("plugins")
+}
+
+/// Private writable data directory allocated to an individual plugin (`<data_dir>/plugin_data/<plugin-id>/`).
+pub fn plugin_data_dir(plugin_id: &str) -> PathBuf {
+    data_dir().join("plugin_data").join(plugin_id)
+}
+
 /// Platform-appropriate executable filename (appends `.exe` on Windows).
 pub fn exe_name(stem: &str) -> String {
     if cfg!(windows) {

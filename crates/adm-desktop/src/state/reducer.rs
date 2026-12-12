@@ -50,6 +50,7 @@ impl DesktopState {
                 bypass_capture_hotkey,
                 media_panel,
                 subtitle_preferences,
+                ..
             } => {
                 self.settings.capture_extensions = capture_extensions;
                 self.settings.excluded_domains = excluded_domains;
@@ -437,9 +438,11 @@ impl DesktopState {
                 self.ui.transient_notice = Some(message);
             }
             other => {
-                let lang = self.ui.language;
-                if let Some(notice) = self.creator.apply_message(&other, lang) {
-                    self.ui.transient_notice = Some(notice);
+                if !self.plugins.apply_message(&other) {
+                    let lang = self.ui.language;
+                    if let Some(notice) = self.creator.apply_message(&other, lang) {
+                        self.ui.transient_notice = Some(notice);
+                    }
                 }
             }
         }

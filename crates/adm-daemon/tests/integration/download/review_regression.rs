@@ -139,6 +139,7 @@ async fn grabber_templates_strip_cookie_secrets_and_unexpected_messages_never_le
             capture_extensions: vec![],
             excluded_domains: vec![],
             site_rules: vec![],
+            capture_rules: vec![],
             media_auto_best_quality: false,
             force_capture_hotkey: String::new(),
             bypass_capture_hotkey: String::new(),

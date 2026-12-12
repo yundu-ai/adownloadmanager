@@ -22,6 +22,7 @@ impl DownloadManager {
                     .store
                     .load_site_rules()
                     .unwrap_or_else(|_| (1, adm_store::default_site_rules()));
+                let capture_rules = self.compile_active_capture_rules(&site_rules);
                 MessageBody::Welcome {
                     protocol_version: PROTOCOL_VERSION,
                     daemon_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -30,6 +31,7 @@ impl DownloadManager {
                     capture_extensions: cfg.capture_extensions,
                     excluded_domains: cfg.excluded_domains,
                     site_rules,
+                    capture_rules,
                     media_auto_best_quality: cfg.media_auto_best_quality,
                     force_capture_hotkey: cfg.force_capture_hotkey,
                     bypass_capture_hotkey: cfg.bypass_capture_hotkey,

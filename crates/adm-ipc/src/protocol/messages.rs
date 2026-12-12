@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use super::dto::*;
 use super::grabber::*;
+use super::plugin::*;
 use super::publish::*;
 use super::publish_task::*;
 use super::subtitle::*;
@@ -31,6 +32,7 @@ pub enum MessageBody {
         capture_extensions: Vec<String>,
         excluded_domains: Vec<String>,
         #[serde(default)] site_rules: Vec<SiteRule>,
+        #[serde(default)] capture_rules: Vec<CaptureRuleDto>,
         #[serde(default)] media_auto_best_quality: bool,
         #[serde(default)] force_capture_hotkey: String,
         #[serde(default = "default_bypass_capture_hotkey")] bypass_capture_hotkey: String,
@@ -42,6 +44,7 @@ pub enum MessageBody {
         capture_extensions: Vec<String>,
         excluded_domains: Vec<String>,
         #[serde(default)] site_rules: Vec<SiteRule>,
+        #[serde(default)] capture_rules: Vec<CaptureRuleDto>,
         #[serde(default)] media_auto_best_quality: bool,
         #[serde(default)] force_capture_hotkey: String,
         #[serde(default = "default_bypass_capture_hotkey")] bypass_capture_hotkey: String,
@@ -49,11 +52,22 @@ pub enum MessageBody {
         #[serde(default)] subtitle_preferences: SubtitlePreferences,
     },
     ListSiteRules,
-    SiteRulesList {
-        version: u64,
-        rules: Vec<SiteRule>,
-    },
+    SiteRulesList { version: u64, rules: Vec<SiteRule> },
     ImportSiteRulesJson { json: String },
+    ListPlugins,
+    PluginsList(PluginsListPayload),
+    PluginsUpdated(PluginsListPayload),
+    SetPluginEnabled(SetPluginEnabledRequest),
+    ApprovePluginPermissions(ApprovePluginPermissionsRequest),
+    RevokePluginPermissions(RevokePluginPermissionsRequest),
+    UpdatePluginSettings(UpdatePluginSettingsRequest),
+    ReloadPlugins,
+    ImportPlugin(ImportPluginRequest),
+    PluginActionResult(PluginActionResultDto),
+    EnrichCapture(CaptureEnrichRequestDto),
+    CaptureEnriched(CaptureEnrichResponseDto),
+    ResolveUrlWithPlugins(PluginResolveUrlRequestDto),
+    UrlResolved(PluginResolveUrlResultDto),
     Ping,
     Pong,
     /// Sent by extension from `downloads.onDeterminingFilename` while the browser download is paused.
@@ -328,29 +342,16 @@ pub enum MessageBody {
         #[serde(default)] category: Option<String>,
         #[serde(default)] queue_id: Option<String>,
     },
-    DeleteTask {
-        task_id: String,
-        #[serde(default)] delete_file: bool,
-    },
-    DeleteAllTasks {
-        #[serde(default)] delete_files: bool,
-    },
+    DeleteTask { task_id: String, #[serde(default)] delete_file: bool },
+    DeleteAllTasks { #[serde(default)] delete_files: bool },
     /// Remove only completed/skipped tasks from store & memory without touching unfinished tasks.
-    ClearCompletedTasks {
-        #[serde(default)] delete_files: bool,
-    },
+    ClearCompletedTasks { #[serde(default)] delete_files: bool },
     GetSettings,
-    SettingsSnapshot {
-        settings: AppSettings,
-        resolved_proxy: String,
-    },
+    SettingsSnapshot { settings: AppSettings, resolved_proxy: String },
     UpdateSettings { settings: AppSettings },
     /// Persist a domain/URL pattern into `settings.media_panel.excluded_domains` and hot-push `ConfigUpdated`.
     ExcludeMediaPanelDomain { domain: String },
-    SettingsUpdated {
-        settings: AppSettings,
-        resolved_proxy: String,
-    },
+    SettingsUpdated { settings: AppSettings, resolved_proxy: String },
     /// Evaluate the active proxy/PAC/per-protocol/bypass route for a sample URL.
     TestProxyRoute { url: String },
     /// Result of evaluating the active proxy routing rules against a sample URL.
@@ -358,8 +359,7 @@ pub enum MessageBody {
         url: String,
         resolved_route: String,
         bypassed: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] error: Option<String>,
     },
     ListCategories,
     CategoryList { categories: Vec<CategoryRule> },
@@ -380,20 +380,11 @@ pub enum MessageBody {
         #[serde(default)] quota_paused_task_ids: Vec<String>,
     },
     /// Dynamically set or clear a per-task speed limit override (in bytes/sec; `None` = unlimited).
-    SetTaskSpeedLimit {
-        task_id: String,
-        rate_bps: Option<u64>,
-    },
+    SetTaskSpeedLimit { task_id: String, rate_bps: Option<u64> },
     /// Set what action to automatically execute via `OsPlatform` when this task completes.
-    SetTaskCompletionAction {
-        task_id: String,
-        action: TaskCompletionAction,
-    },
+    SetTaskCompletionAction { task_id: String, action: TaskCompletionAction },
     /// Resolve a task paused in `"conflict"` state under `ConflictPolicy::Ask`.
-    ResolveConflict {
-        task_id: String,
-        policy: ConflictPolicy,
-    },
+    ResolveConflict { task_id: String, policy: ConflictPolicy },
     /// Broadcast to bring an already-running `adm-desktop` window to the foreground.
     FocusGui,
     GetDiagnostics,

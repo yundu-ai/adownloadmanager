@@ -280,6 +280,24 @@ impl DownloadManager {
         self.maybe_broadcast_publish_draft_prompt(&task_id, &output_path)
             .await;
 
+        let (task_url, task_total_bytes) = {
+            let guard = self.tasks.read().await;
+            guard
+                .get(&task_id)
+                .map(|e| (e.status.url.clone(), e.status.total_bytes.or(Some(e.status.downloaded_bytes))))
+                .unwrap_or_else(|| (String::new(), None))
+        };
+        if !task_url.is_empty() {
+            self.spawn_after_download_plugins(
+                task_id.clone(),
+                task_url,
+                filename.clone(),
+                output_path.clone(),
+                category.clone(),
+                task_total_bytes,
+            );
+        }
+
         if settings.post_process_enabled && !settings.post_process_command.trim().is_empty() {
             let mgr = self.clone();
             let template = settings.post_process_command.clone();

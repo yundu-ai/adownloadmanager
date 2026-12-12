@@ -1,0 +1,177 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "builtin.douyin",
+  "name": "Douyin Smart Naming",
+  "version": "1.0.0",
+  "description": "Extracts the active Douyin video's author, caption, and video ID to generate clean customizable filenames instead of generic HTML titles.",
+  "author": "ADM Contributors",
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 100,
+  "host_patterns": ["douyin.com", "*.douyin.com", "iesdouyin.com", "*.iesdouyin.com"],
+  "capabilities": ["capture"],
+  "capture": {
+    "host_patterns": ["douyin.com", "*.douyin.com", "iesdouyin.com", "*.iesdouyin.com"],
+    "active_media_scope": {
+      "container_selectors": [
+        "[data-e2e='feed-active-video']",
+        ".swiper-slide-active",
+        "[data-e2e='video-detail']",
+        "[data-e2e='detail-video-info']"
+      ],
+      "modal_selectors": [
+        "[data-e2e='video-modal']",
+        "[role='dialog']",
+        ".modal-video-container"
+      ],
+      "prefer_playing_video": true
+    },
+    "fields": {
+      "author": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [
+            "[data-e2e='feed-video-nickname']",
+            "[data-e2e='video-author-nickname']",
+            ".account-name",
+            "a[href*='/user/'] span"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "modal",
+          "selectors": [
+            "[data-e2e='user-info-nickname']",
+            "[data-e2e='video-author-nickname']",
+            ".account-name"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "[data-e2e='video-author-nickname']",
+            "[data-e2e='user-info-nickname']"
+          ]
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/aweme/detail", "/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post"],
+          "json_path": "aweme_detail.author.nickname",
+          "match_key_path": "aweme_detail.aweme_id"
+        },
+        {
+          "kind": "global",
+          "path": "RENDER_DATA",
+          "url_decode": true,
+          "parse_json": true
+        }
+      ],
+      "description": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [
+            "[data-e2e='video-desc']",
+            "[data-e2e='detail-video-desc']",
+            ".video-info-detail .title",
+            "[data-e2e='feed-video-desc']"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "modal",
+          "selectors": [
+            "[data-e2e='detail-video-desc']",
+            "[data-e2e='video-desc']"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "[data-e2e='detail-video-desc']",
+            "[data-e2e='video-desc']"
+          ]
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/aweme/detail", "/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post"],
+          "json_path": "aweme_detail.desc",
+          "match_key_path": "aweme_detail.aweme_id"
+        },
+        {
+          "kind": "meta",
+          "selectors": ["meta[name='description']", "meta[property='og:description']"],
+          "attribute": "content"
+        }
+      ],
+      "video_id": [
+        {
+          "kind": "url_param",
+          "param": "modal_id"
+        },
+        {
+          "kind": "url_regex",
+          "regex": "/(?:video|note)/(\\d+)",
+          "group": 1
+        },
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": ["[data-e2e-vid]", "[data-aweme-id]"],
+          "attribute": "data-e2e-vid"
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/aweme/detail", "/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post"],
+          "json_path": "aweme_detail.aweme_id",
+          "match_key_path": "aweme_detail.aweme_id"
+        }
+      ]
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "filename_template": {
+        "type": "string",
+        "title": "Filename Template",
+        "description": "Supported placeholders: {author}, {description}, {video_id}.",
+        "default": "{author} - {description}",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "strip_hashtags": {
+        "type": "boolean",
+        "title": "Strip #hashtags",
+        "description": "Remove #topic tags from the video caption when generating filenames.",
+        "default": false
+      },
+      "strip_at_prefix": {
+        "type": "boolean",
+        "title": "Strip leading @ from author",
+        "description": "Remove leading '@' prefix from author nicknames.",
+        "default": true
+      },
+      "append_video_id": {
+        "type": "boolean",
+        "title": "Append video ID suffix",
+        "description": "Append [video_id] when a video ID is available and not already in the template.",
+        "default": false
+      },
+      "max_filename_length": {
+        "type": "integer",
+        "title": "Max filename length",
+        "description": "Maximum character length of the generated stem before extension.",
+        "default": 120,
+        "minimum": 24,
+        "maximum": 200
+      }
+    }
+  }
+}

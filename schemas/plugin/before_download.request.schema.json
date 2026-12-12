@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/before_download.request.schema.json",
+  "title": "before_download Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "url", "host", "filename"],
+  "properties": {
+    "task_id": { "type": "string", "minLength": 1 },
+    "url": { "type": "string", "minLength": 1 },
+    "host": { "type": "string", "minLength": 1 },
+    "filename": { "type": "string", "minLength": 1 },
+    "category": { "type": ["string", "null"] },
+    "headers": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "default": {}
+    }
+  }
+}

@@ -16,6 +16,8 @@
       "background/offer_manager.js",
       "background/refresh_session.js",
       "media/rules_engine.js",
+      "media/capture_engine.js",
+      "background/capture_bridge.js",
       "subtitles/sniffer.js",
       "subtitles/downsub_session.js",
       "subtitles/bridge.js",
@@ -36,6 +38,7 @@
       "matches": ["*://*/*"],
       "js": [
         "media/rules_engine.js",
+        "media/capture_engine.js",
         "subtitles/sniffer.js",
         "subtitles/panel_model.js",
         "subtitles/panel_renderer.js",

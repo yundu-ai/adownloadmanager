@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/capture_enrich.request.schema.json",
+  "title": "on_capture_enrich Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_url", "host"],
+  "properties": {
+    "page_url": { "type": "string", "minLength": 1 },
+    "host": { "type": "string", "minLength": 1 },
+    "page_title": { "type": ["string", "null"] },
+    "fields": {
+      "type": "object",
+      "additionalProperties": { "type": ["string", "null"] },
+      "default": {}
+    },
+    "raw_snapshots": {
+      "type": "object",
+      "default": {}
+    },
+    "media": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": { "type": "string", "minLength": 1 },
+          "kind": { "type": ["string", "null"] },
+          "mime": { "type": ["string", "null"] },
+          "label": { "type": ["string", "null"] },
+          "filename": { "type": ["string", "null"] },
+          "drm_protected": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "subtitles": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": { "type": "string", "minLength": 1 },
+          "language": { "type": ["string", "null"] },
+          "label": { "type": ["string", "null"] },
+          "format": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

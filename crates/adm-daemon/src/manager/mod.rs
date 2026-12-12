@@ -11,6 +11,7 @@ mod media_worker;
 mod offer_finalize;
 mod offer_media;
 mod offers;
+pub mod plugins;
 pub mod post_process;
 mod power;
 mod prefetch;
@@ -92,6 +93,7 @@ pub struct DownloadManager {
     pub(crate) data_dir: Arc<std::sync::RwLock<PathBuf>>,
     pub(crate) platform_target_override: Arc<std::sync::Mutex<Option<(String, String)>>>,
     pub(crate) publish_state: Arc<publish::PublishRuntimeState>,
+    pub(crate) plugins: Arc<adm_plugin::PluginRegistry>,
     pub(crate) store: TaskStore,
     pub(crate) auth_token: String,
     pub(crate) ws_port: u16,
@@ -298,16 +300,20 @@ impl DownloadManager {
         }
 
         let initial_quota = quota::QuotaState::new(settings.download_quota.clone());
+        let initial_data_dir = adm_platform::data_dir();
+        let initial_tool_runner: Arc<dyn ExternalToolRunner> = Arc::new(RealExternalToolRunner);
+        let plugins = plugins::init_registry(initial_data_dir.clone(), store.clone(), initial_tool_runner.clone());
         Ok(Self {
             engine: Arc::new(RwLock::new(engine)),
             media: Arc::new(RwLock::new(media)),
             global_limiter,
             settings: Arc::new(RwLock::new(settings)),
             platform,
-            tool_runner: Arc::new(std::sync::RwLock::new(Arc::new(RealExternalToolRunner))),
-            data_dir: Arc::new(std::sync::RwLock::new(adm_platform::data_dir())),
+            tool_runner: Arc::new(std::sync::RwLock::new(initial_tool_runner)),
+            data_dir: Arc::new(std::sync::RwLock::new(initial_data_dir)),
             platform_target_override: Arc::new(std::sync::Mutex::new(None)),
             publish_state: Arc::new(publish::PublishRuntimeState::default()),
+            plugins,
             store,
             auth_token,
             ws_port,

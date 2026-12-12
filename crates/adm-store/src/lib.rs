@@ -1,6 +1,7 @@
 pub mod categories;
 pub mod grabber;
 mod migrations;
+pub mod plugins;
 pub mod publish;
 pub mod publish_tasks;
 pub mod queues;
@@ -24,6 +25,7 @@ pub use categories::{
 };
 pub use grabber::default_grabber_templates;
 pub use migrations::CURRENT_SCHEMA_VERSION;
+pub use plugins::StoredPluginState;
 pub use queues::{default_queue_id, StoredQueue, MAIN_QUEUE_NAME};
 pub use settings::{
     default_capture_extensions, default_download_dir, default_excluded_domains, default_user_agent,

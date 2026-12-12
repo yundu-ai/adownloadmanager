@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adm.dev/schemas/plugin/capture_enrich.response.schema.json",
+  "title": "on_capture_enrich Response",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "filename": { "type": ["string", "null"], "maxLength": 240 },
+    "title": { "type": ["string", "null"], "maxLength": 240 },
+    "category": { "type": ["string", "null"], "maxLength": 120 },
+    "subdirectory": { "type": ["string", "null"], "maxLength": 160 },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "maxLength": 80 },
+      "maxItems": 32
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "maxLength": 512 }
+    },
+    "preferred_media_urls": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "exclude_media_urls": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "extra_media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {
+          "url": { "type": "string", "minLength": 1 },
+          "kind": { "type": ["string", "null"] },
+          "mime": { "type": ["string", "null"] },
+          "label": { "type": ["string", "null"] },
+          "filename": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "extra_subtitles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {
+          "url": { "type": "string", "minLength": 1 },
+          "language": { "type": ["string", "null"] },
+          "label": { "type": ["string", "null"] },
+          "format": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

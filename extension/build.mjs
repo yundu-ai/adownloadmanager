@@ -10,6 +10,7 @@ const distDir = path.join(extDir, "dist");
 const localesSrcDir = path.join(extDir, "locales");
 
 const SHARED_FILES = [
+  "background/capture_bridge.js",
   "background/index.js",
   "background/ipc_transport.js",
   "background/offer_manager.js",
@@ -22,6 +23,7 @@ const SHARED_FILES = [
   "content/panel_model.js",
   "content/selection_bubble.js",
   "content/shadow_panel.js",
+  "media/capture_engine.js",
   "media/filter.js",
   "media/rules_engine.js",
   "media/stream_pairing.js",

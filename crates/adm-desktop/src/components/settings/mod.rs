@@ -5,6 +5,7 @@ pub mod diagnostics_tab;
 pub mod download_tab;
 pub mod general_tab;
 pub mod helpers;
+pub mod plugins_tab;
 pub mod proxy_tab;
 pub mod site_logins_tab;
 pub mod sounds_tab;
@@ -22,7 +23,7 @@ use crate::app::IpcHandle;
 use crate::i18n::{tr, Language};
 use crate::icons::{
     IconActivity, IconDownload, IconFilm, IconFilter, IconFolder, IconGlobe, IconKey, IconNetwork,
-    IconPalette, IconRotateCcw, IconSave, IconSliders, IconVolume,
+    IconPalette, IconPuzzle, IconRotateCcw, IconSave, IconSliders, IconVolume,
 };
 use crate::prefs::{save_prefs, DensityMode, ThemeMode, VisualPreset};
 use crate::state::{ActiveView, DesktopState, SettingsTab};
@@ -33,6 +34,7 @@ use connection_tab::ConnectionTab;
 use diagnostics_tab::DiagnosticsTab;
 use download_tab::DownloadTab;
 use general_tab::GeneralTab;
+use plugins_tab::PluginsTab;
 use proxy_tab::ProxyTab;
 use site_logins_tab::SiteLoginsTab;
 use sounds_tab::SoundsTab;
@@ -165,6 +167,9 @@ pub fn SettingsCenter(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elemen
                         SettingsTab::Capture => rsx! {
                             CaptureTab { state, draft, ipc: ipc.clone() }
                         },
+                        SettingsTab::Plugins => rsx! {
+                            PluginsTab { state, ipc: ipc.clone() }
+                        },
                         SettingsTab::Subtitles => rsx! {
                             SubtitlesTab { state, draft, ipc: ipc.clone() }
                         },
@@ -256,6 +261,7 @@ fn nav_label(t: &'static crate::i18n::SettingsStrings, tab: SettingsTab) -> &'st
         SettingsTab::General => t.nav_general,
         SettingsTab::Categories => t.nav_categories,
         SettingsTab::Capture => t.nav_capture,
+        SettingsTab::Plugins => t.nav_plugins,
         SettingsTab::Subtitles => t.nav_subtitles,
         SettingsTab::ExternalTools => t.nav_external_tools,
         SettingsTab::Download => t.nav_download,
@@ -272,6 +278,7 @@ fn nav_icon(tab: SettingsTab) -> Element {
         SettingsTab::General => rsx! { IconPalette { size: 15 } },
         SettingsTab::Categories => rsx! { IconFolder { size: 15 } },
         SettingsTab::Capture => rsx! { IconFilter { size: 15 } },
+        SettingsTab::Plugins => rsx! { IconPuzzle { size: 15 } },
         SettingsTab::Subtitles => rsx! { IconFilm { size: 15 } },
         SettingsTab::ExternalTools => rsx! { IconSliders { size: 15 } },
         SettingsTab::Download => rsx! { IconDownload { size: 15 } },

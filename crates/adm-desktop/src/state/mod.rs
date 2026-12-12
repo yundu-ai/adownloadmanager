@@ -1,4 +1,5 @@
 pub mod creator;
+pub mod plugins;
 mod reducer;
 pub mod tasks;
 
@@ -17,6 +18,7 @@ use crate::prefs::{DensityMode, DesktopUiPrefs, ThemeMode, VisualPreset};
 use crate::updater::{UpdateCheckOutcome, UpdateCheckStatus};
 
 pub use creator::{is_video_download_task, CreatorState, PublishDraftSeed};
+pub use plugins::PluginsUiState;
 pub use tasks::{
     can_move_task_to_queue, can_move_tasks_to_queue, default_main_queue, is_completed_status,
     is_failed_status, is_live_recording_task, is_paused_status, is_queued_status,
@@ -68,6 +70,7 @@ pub enum SettingsTab {
     General,
     Categories,
     Capture,
+    Plugins,
     Subtitles,
     ExternalTools,
     Download,
@@ -83,6 +86,7 @@ impl SettingsTab {
         Self::General,
         Self::Categories,
         Self::Capture,
+        Self::Plugins,
         Self::Subtitles,
         Self::ExternalTools,
         Self::Download,
@@ -98,6 +102,7 @@ impl SettingsTab {
             Self::General => "general",
             Self::Categories => "categories",
             Self::Capture => "capture",
+            Self::Plugins => "plugins",
             Self::Subtitles => "subtitles",
             Self::ExternalTools => "external_tools",
             Self::Download => "download",
@@ -309,6 +314,7 @@ pub struct DesktopState {
     pub grabber_templates: Vec<GrabberTemplateDto>,
     pub pending_offers: Vec<DownloadOfferDto>,
     pub pending_duplicates: Vec<DuplicateUrlPending>,
+    pub plugins: PluginsUiState,
     pub creator: CreatorState,
     pub update_status: UpdateCheckStatus,
     pub update_banner_dismissed: bool,
@@ -388,6 +394,7 @@ impl DesktopState {
             grabber_templates: Vec::new(),
             pending_offers: Vec::new(),
             pending_duplicates: Vec::new(),
+            plugins: PluginsUiState::default(),
             creator: CreatorState::default(),
             update_status: UpdateCheckStatus::Idle,
             update_banner_dismissed: false,

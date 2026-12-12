@@ -1,0 +1,159 @@
+// Background-side Capture Rule enrichment coordinator with graceful offline/timeout fallback.
+(function (root) {
+  function getCaptureApi() {
+    if (root.AdmCapture) return root.AdmCapture;
+    if (typeof require === "function") {
+      try { return require("../media/capture_engine.js"); } catch {}
+    }
+    return null;
+  }
+
+  function getPairingApi() {
+    if (root.AdmStreamPairing) return root.AdmStreamPairing;
+    if (typeof require === "function") {
+      try { return require("../media/stream_pairing.js"); } catch {}
+    }
+    return null;
+  }
+
+  function collectCurrentTabEntries(tabMediaMap, tabId, extraMsgMedia) {
+    const map = tabMediaMap?.get(tabId);
+    const byUrl = new Map();
+    if (map) {
+      for (const [k, v] of map.entries()) byUrl.set(k, v);
+    }
+    for (const m of Array.isArray(extraMsgMedia) ? extraMsgMedia : []) {
+      const url = m?.mediaUrl || m?.url;
+      if (!url || byUrl.has(url)) continue;
+      byUrl.set(url, {
+        mediaUrl: url,
+        mediaKind: m.mediaKind || m.kind || "mp4",
+        mime: m.mime || null,
+        label: m.label || null,
+        pageUrl: m.pageUrl || "",
+        pageTitle: m.pageTitle || "",
+        isDrmHint: Boolean(m.isDrmHint || m.drmProtected || m.drm_protected),
+        isLive: Boolean(m.isLive),
+        sizeBytes: typeof m.sizeBytes === "number" ? m.sizeBytes : null,
+        detectedAt: m.detectedAt || Date.now(),
+      });
+    }
+    return Array.from(byUrl.values());
+  }
+
+  async function enrichCaptureForTab(tabId, msg, bridge, options = {}) {
+    const captureApi = options.captureApi || getCaptureApi();
+    const pairingApi = options.pairingApi || getPairingApi();
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 3500;
+    const currentEntries = collectCurrentTabEntries(bridge?.tabMedia, tabId, msg?.media);
+
+    if (!captureApi || !bridge || bridge.mode === "disconnected" || typeof bridge.request !== "function") {
+      return {
+        ok: false,
+        fallback: true,
+        reason: "disconnected",
+        entries: currentEntries,
+        extraSubtitles: [],
+      };
+    }
+
+    const subState = bridge.subtitles?.getTabState?.(tabId) || { tracks: [] };
+    const enrichReq = captureApi.buildEnrichRequest({
+      pageUrl: msg?.pageUrl || currentEntries[0]?.pageUrl || "",
+      host: msg?.host || "",
+      pageTitle: msg?.pageTitle || currentEntries[0]?.pageTitle || null,
+      fields: msg?.fields || {},
+      rawSnapshots: msg?.rawSnapshots || {},
+      media: currentEntries,
+      subtitles: Array.isArray(msg?.subtitles) && msg.subtitles.length > 0 ? msg.subtitles : subState.tracks,
+    });
+
+    let reply;
+    try {
+      reply = await bridge.request({ type: "enrich_capture", ...enrichReq }, timeoutMs);
+    } catch (err) {
+      return {
+        ok: false,
+        fallback: true,
+        reason: String(err || "enrich_capture failed"),
+        entries: currentEntries,
+        extraSubtitles: [],
+      };
+    }
+
+    if (!reply || reply.type !== "capture_enriched") {
+      return {
+        ok: false,
+        fallback: true,
+        reason: reply?.message || "unexpected daemon reply",
+        entries: currentEntries,
+        extraSubtitles: [],
+      };
+    }
+
+    const applied = captureApi.applyEnrichmentToTabMedia(currentEntries, reply);
+    const nextMap = new Map();
+    for (const item of applied.entries) nextMap.set(item.mediaUrl, item);
+    if (bridge.tabMedia && tabId >= 0) {
+      bridge.tabMedia.set(tabId, nextMap);
+      pairingApi?.pairTabMediaEntries?.(nextMap.values());
+    }
+
+    const finalEntries = Array.from(nextMap.values());
+    if (applied.extraSubtitles.length > 0 && bridge.subtitles?.recordTabSubtitles && tabId >= 0) {
+      bridge.subtitles.recordTabSubtitles(tabId, {
+        tracks: applied.extraSubtitles,
+        pageUrl: enrichReq.page_url,
+        pageTitle: applied.enrichment?.title || enrichReq.page_title || "",
+      });
+    }
+
+    const sendTabMsg = options.sendTabMessage || ((id, payload) => {
+      try {
+        if (typeof chrome !== "undefined" && chrome.tabs?.sendMessage) {
+          chrome.tabs.sendMessage(id, payload).catch(() => {});
+        }
+      } catch {}
+    });
+
+    if (tabId >= 0) {
+      for (const item of finalEntries) {
+        sendTabMsg(tabId, { kind: "tab_media_detected", entry: item });
+      }
+      sendTabMsg(tabId, {
+        kind: "tab_media_enriched",
+        entries: finalEntries,
+        extraSubtitles: applied.extraSubtitles,
+        enrichment: applied.enrichment,
+      });
+    }
+
+    return {
+      ok: true,
+      fallback: false,
+      entries: finalEntries,
+      extraSubtitles: applied.extraSubtitles,
+      enrichment: applied.enrichment,
+    };
+  }
+
+  function mergeStoredEnrichment(tabMediaMap, tabId, msg) {
+    if (!msg || !tabMediaMap) return msg;
+    const stored = (tabId >= 0 ? tabMediaMap.get(tabId)?.get(msg.mediaUrl) : null) ||
+      Array.from(tabMediaMap.values()).map((m) => m?.get(msg.mediaUrl)).find(Boolean);
+    if (!stored) return msg;
+    return {
+      ...msg,
+      enrichedFilename: msg.enrichedFilename || stored.enrichedFilename || null,
+      enrichedCategory: msg.enrichedCategory || msg.category || stored.enrichedCategory || null,
+      enrichedSubdirectory: msg.enrichedSubdirectory || msg.subdirectory || stored.enrichedSubdirectory || null,
+      enrichedMetadata: msg.enrichedMetadata || msg.metadata || stored.enrichedMetadata || null,
+    };
+  }
+
+  const api = { enrichCaptureForTab, mergeStoredEnrichment };
+  root.AdmCaptureBridge = api;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : self);

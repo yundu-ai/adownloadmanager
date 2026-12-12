@@ -128,6 +128,7 @@ pub fn hydration_requests() -> Vec<MessageBody> {
         MessageBody::ListCategories,
         MessageBody::GetSettings,
         MessageBody::ListSiteRules,
+        MessageBody::ListPlugins,
         MessageBody::GetQuotaStatus,
         MessageBody::ListGrabberProjects,
         MessageBody::ListGrabberTemplates,
@@ -447,6 +448,7 @@ mod tests {
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::ListCategories)));
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::GetSettings)));
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::ListSiteRules)));
+        assert!(reqs.iter().any(|m| matches!(m, MessageBody::ListPlugins)));
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::GetQuotaStatus)));
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::ListGrabberProjects)));
         assert!(reqs.iter().any(|m| matches!(m, MessageBody::ListGrabberTemplates)));

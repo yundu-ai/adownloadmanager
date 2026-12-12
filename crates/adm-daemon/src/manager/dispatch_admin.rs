@@ -112,12 +112,14 @@ impl DownloadManager {
             .store
             .load_site_rules()
             .unwrap_or_else(|_| (1, adm_store::default_site_rules()));
+        let capture_rules = self.compile_active_capture_rules(&site_rules);
         let _ = self.events_tx.send(Envelope::request(
             self.next_seq(),
             MessageBody::ConfigUpdated {
                 capture_extensions: cfg.capture_extensions,
                 excluded_domains: cfg.excluded_domains,
                 site_rules,
+                capture_rules,
                 media_auto_best_quality: cfg.media_auto_best_quality,
                 force_capture_hotkey: cfg.force_capture_hotkey,
                 bypass_capture_hotkey: cfg.bypass_capture_hotkey,
@@ -454,7 +456,7 @@ impl DownloadManager {
             },
             MessageBody::InstallExternalTool(req) => self.handle_install_external_tool(req).await,
             MessageBody::SetExternalToolPath(req) => self.handle_set_external_tool_path(req).await,
-            other => self.handle_publish_message(other).await,
+            other => self.handle_plugin_message(other).await,
         }
     }
 }

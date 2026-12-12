@@ -8,6 +8,7 @@ adm-platform = { path = "../adm-platform" }
 adm-core = { path = "../adm-core" }
 adm-media = { path = "../adm-media" }
 adm-ipc = { path = "../adm-ipc" }
+adm-plugin = { path = "../adm-plugin" }
 adm-store = { path = "../adm-store" }
 tokio.workspace = true
 reqwest.workspace = true

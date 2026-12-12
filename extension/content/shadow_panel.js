@@ -91,27 +91,49 @@
     addMedia(entry) {
       if (!entry || !entry.mediaUrl) return;
       const prev = this.mediaItems.get(entry.mediaUrl);
+      const isDrm = Boolean(prev?.isDrmHint || prev?.drmProtected || entry.isDrmHint || entry.drmProtected || entry.drm_protected);
       const merged = prev
         ? {
-            ...prev,
-            ...entry,
-            pageTitle: entry.pageTitle || prev.pageTitle,
-            pageUrl: entry.pageUrl || prev.pageUrl,
-            label: entry.label || prev.label,
-            isDrmHint: Boolean(prev.isDrmHint || entry.isDrmHint),
+            ...prev, ...entry,
+            pageTitle: entry.pageTitle || prev.pageTitle, pageUrl: entry.pageUrl || prev.pageUrl,
+            label: entry.label || prev.label, isDrmHint: isDrm, drmProtected: isDrm,
             isLive: Boolean(prev.isLive || entry.isLive),
             sizeBytes: entry.sizeBytes != null ? entry.sizeBytes : prev.sizeBytes,
+            enrichedFilename: entry.enrichedFilename || prev.enrichedFilename || null,
+            enrichedTitle: entry.enrichedTitle || prev.enrichedTitle || null,
+            enrichedTags: entry.enrichedTags?.length ? entry.enrichedTags : prev.enrichedTags || [],
+            enrichedMetadata: { ...(prev.enrichedMetadata || {}), ...(entry.enrichedMetadata || {}) },
           }
-        : entry;
+        : { ...entry, isDrmHint: isDrm, drmProtected: isDrm };
       this.mediaItems.set(entry.mediaUrl, merged);
       globalThis.AdmStreamPairing?.pairTabMediaEntries(this.mediaItems.values());
       this.refreshPosition();
       if (this.menuOpen) this.renderMenu();
     }
 
-    setAutoBestQuality(val) {
-      this.autoBestQuality = !!val;
+    applyEnrichment(payload) {
+      if (!payload) return;
+      if (Array.isArray(payload.entries) && payload.entries.length > 0) {
+        const nextMap = new Map();
+        for (const item of payload.entries) {
+          if (!item?.mediaUrl) continue;
+          const prev = this.mediaItems.get(item.mediaUrl);
+          const isDrm = Boolean(prev?.isDrmHint || prev?.drmProtected || item.isDrmHint || item.drmProtected || item.drm_protected);
+          nextMap.set(item.mediaUrl, { ...(prev || {}), ...item, isDrmHint: isDrm, drmProtected: isDrm });
+        }
+        if (nextMap.size > 0) {
+          this.mediaItems = nextMap;
+          globalThis.AdmStreamPairing?.pairTabMediaEntries(this.mediaItems.values());
+        }
+      }
+      if (Array.isArray(payload.extraSubtitles) && payload.extraSubtitles.length > 0 && globalThis.AdmSubtitles) {
+        this.subtitleState.tracks = globalThis.AdmSubtitles.mergeAndDeduplicateSubtitles(this.subtitleState.tracks, payload.extraSubtitles, {});
+      }
+      this.refreshPosition();
+      if (this.menuOpen) this.renderMenu();
     }
+
+    setAutoBestQuality(val) { this.autoBestQuality = !!val; }
 
     setSubtitles(state) {
       if (!state) return;
@@ -119,47 +141,32 @@
         tracks: Array.isArray(state.tracks) ? state.tracks : [],
         translationLanguages: Array.isArray(state.translationLanguages) ? state.translationLanguages : [],
         timedtextContext: state.timedtextContext || null,
-        pageUrl: state.pageUrl || location.href,
-        pageTitle: state.pageTitle || document.title,
+        pageUrl: state.pageUrl || location.href, pageTitle: state.pageTitle || document.title,
       };
       this.refreshPosition();
       if (this.menuOpen) this.renderMenu();
     }
 
-    setSubtitlePreferences(prefs) {
-      this.subtitlePreferences = prefs || null;
-      this.subRenderer?.applyPreferences(prefs);
-    }
+    setSubtitlePreferences(prefs) { this.subtitlePreferences = prefs || null; this.subRenderer?.applyPreferences(prefs); }
 
     setMediaPanelSettings(settings) {
-      if (globalThis.AdmMediaFilter) {
-        this.mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(settings);
-      } else if (settings && typeof settings === "object") {
-        this.mediaPanelSettings = settings;
-      }
+      if (globalThis.AdmMediaFilter) this.mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(settings);
+      else if (settings && typeof settings === "object") this.mediaPanelSettings = settings;
       this.refreshPosition();
     }
 
-    hideForSession() {
-      this.hiddenForSession = true;
-      this.closeMenu();
-      if (this.hostEl) this.hostEl.style.display = "none";
-    }
+    hideForSession() { this.hiddenForSession = true; this.closeMenu(); if (this.hostEl) this.hostEl.style.display = "none"; }
 
     excludeCurrentSitePermanently() {
       const host = globalThis.AdmPanelModel?.extractHostForExclusion(location.href) || location.hostname;
       this.hideForSession();
       if (host) {
-        const list = Array.isArray(this.mediaPanelSettings?.excluded_domains)
-          ? [...this.mediaPanelSettings.excluded_domains]
-          : [];
+        const list = Array.isArray(this.mediaPanelSettings?.excluded_domains) ? [...this.mediaPanelSettings.excluded_domains] : [];
         if (!list.some((d) => String(d).toLowerCase() === host.toLowerCase())) {
           list.push(host);
           this.mediaPanelSettings = { ...this.mediaPanelSettings, excluded_domains: list };
         }
-        chrome.runtime
-          .sendMessage({ kind: "exclude_media_panel_domain", domain: host })
-          .catch(() => {});
+        chrome.runtime.sendMessage({ kind: "exclude_media_panel_domain", domain: host }).catch(() => {});
       }
     }
 
@@ -172,26 +179,15 @@
       this.toastTimer = setTimeout(() => { this.toastEl?.classList.remove("show"); }, 3500);
     }
 
-    closeMenu() {
-      this.menuOpen = false;
-      this.menuEl?.classList.remove("open");
-    }
+    closeMenu() { this.menuOpen = false; this.menuEl?.classList.remove("open"); }
 
     findTargetMediaElement(mediaPanelSettings = this.mediaPanelSettings) {
       const elements = Array.from(document.querySelectorAll("video, audio"));
       if (globalThis.AdmPanelModel) {
-        return globalThis.AdmPanelModel.pickTargetMediaElement(
-          elements,
-          { width: window.innerWidth, height: window.innerHeight },
-          mediaPanelSettings,
-          document.fullscreenElement
-        );
+        return globalThis.AdmPanelModel.pickTargetMediaElement(elements, { width: window.innerWidth, height: window.innerHeight }, mediaPanelSettings, document.fullscreenElement);
       }
       if (document.fullscreenElement) return null;
-      return elements.find((el) => {
-        const r = el.getBoundingClientRect();
-        return el.tagName === "VIDEO" && r.width >= 160 && r.height >= 90;
-      }) || null;
+      return elements.find((el) => { const r = el.getBoundingClientRect(); return el.tagName === "VIDEO" && r.width >= 160 && r.height >= 90; }) || null;
     }
 
     refreshPosition() {
@@ -339,6 +335,7 @@
           };
 
       bodyWrap.innerHTML = "";
+      globalThis.AdmPanelModel?.appendEnrichedHeaderToMenu?.(bodyWrap, selected);
       if (model.drmProtected) {
         this.barBtn.classList.add("drm");
         const drmDiv = document.createElement("div");
@@ -456,8 +453,10 @@
           mediaUrl: entry.mediaUrl, mediaKind: entry.mediaKind, mime: entry.mime || null,
           sizeBytes: entry.sizeBytes ?? null, isLive: Boolean(isLive),
           pageUrl: entry.pageUrl || location.href, pageTitle: entry.pageTitle || document.title,
-          filename: filenameOrTitle || null, pairedAudioUrl: entry.pairedAudioUrl || null,
-          selection: selection || null, subtitleAttachments,
+          filename: filenameOrTitle || entry.enrichedFilename || null,
+          enrichedFilename: entry.enrichedFilename || null, enrichedCategory: entry.enrichedCategory || null,
+          enrichedSubdirectory: entry.enrichedSubdirectory || null, enrichedMetadata: entry.enrichedMetadata || null,
+          pairedAudioUrl: entry.pairedAudioUrl || null, selection: selection || null, subtitleAttachments,
         })
         .then((resp) => {
           const fb = globalThis.AdmPanelModel?.formatDownloadFeedback(resp, isLive, t);
