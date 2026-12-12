@@ -19,6 +19,7 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
     let tasks = snap.creator.filtered_publish_tasks();
     let platform_filter = snap.creator.publish_platform_filter;
     let status_filter = snap.creator.publish_status_filter;
+    let all_accounts = snap.creator.publish_accounts.clone();
     let bili_accounts = snap.creator.accounts_for_platform(PublishPlatform::Bilibili);
     drop(snap);
 
@@ -32,9 +33,20 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
             .map(|a| a.id.clone())
             .unwrap_or_default()
     });
+    if dynamic_acc_id.read().is_empty() {
+        if let Some(first_id) = bili_accounts
+            .iter()
+            .find(|a| a.is_default)
+            .or_else(|| bili_accounts.first())
+            .map(|a| a.id.clone())
+        {
+            dynamic_acc_id.set(first_id);
+        }
+    }
     let mut dynamic_text = use_signal(String::new);
     let mut delete_dynamic_id = use_signal(String::new);
     let expanded_logs = use_signal(HashSet::<String>::new);
+    let manual_url_inputs = use_signal(std::collections::HashMap::<String, String>::new);
 
     let ipc_refresh = ipc.clone();
     let ipc_post_dyn = ipc.clone();
@@ -168,6 +180,8 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                 }
                 for (st_opt, st_lbl) in [
                     (None, c.pub_filter_all),
+                    (Some(PublishTaskStatus::Draft), "draft"),
+                    (Some(PublishTaskStatus::Queued), "queued"),
                     (Some(PublishTaskStatus::Uploading), "uploading"),
                     (Some(PublishTaskStatus::PendingManual), "pending_manual"),
                     (Some(PublishTaskStatus::Published), "published"),
@@ -189,7 +203,20 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
             } else {
                 div { class: "adm-creator-grid",
                     for task in tasks {
-                        {render_publish_task_card(task, ipc.clone(), expanded_logs, c)}
+                        {
+                            let nickname = all_accounts
+                                .iter()
+                                .find(|a| a.id == task.account_id)
+                                .and_then(|a| a.remote_nickname.clone());
+                            render_publish_task_card(
+                                task,
+                                nickname,
+                                ipc.clone(),
+                                expanded_logs,
+                                manual_url_inputs,
+                                c,
+                            )
+                        }
                     }
                 }
             }
@@ -210,11 +237,20 @@ fn status_pill_class(st: PublishTaskStatus) -> &'static str {
 
 fn render_publish_task_card(
     task: PublishTaskDto,
+    account_nickname: Option<String>,
     ipc: IpcHandle,
     mut expanded_logs: Signal<HashSet<String>>,
+    mut manual_url_inputs: Signal<std::collections::HashMap<String, String>>,
     c: &'static crate::i18n::CreatorStrings,
 ) -> Element {
     let tid = task.id.clone();
+    let manual_url_val = manual_url_inputs
+        .read()
+        .get(&tid)
+        .cloned()
+        .unwrap_or_default();
+    let id_url_input = tid.clone();
+    let id_url_read = tid.clone();
     let logs_open = expanded_logs.read().contains(&tid);
     let can_cancel = matches!(
         task.status,
@@ -252,7 +288,13 @@ fn render_publish_task_card(
                 div { class: "adm-creator-badges",
                     span { class: "adm-creator-pill", "{task.platform.as_str()}" }
                     if !task.account_alias.is_empty() {
-                        span { class: "adm-creator-pill", "{task.account_alias}" }
+                        span { class: "adm-creator-pill",
+                            if let Some(ref nick) = account_nickname {
+                                "{task.account_alias} ({nick})"
+                            } else {
+                                "{task.account_alias}"
+                            }
+                        }
                     }
                     span { class: "{status_pill_class(task.status)}", "{task.status.as_str()}" }
                 }
@@ -290,6 +332,17 @@ fn render_publish_task_card(
 
             div { class: "adm-creator-row",
                 if is_manual {
+                    input {
+                        class: "adm-input",
+                        style: "min-width: 160px; flex: 1;",
+                        placeholder: "https://www.douyin.com/video/...",
+                        value: "{manual_url_val}",
+                        oninput: move |evt| {
+                            manual_url_inputs
+                                .write()
+                                .insert(id_url_input.clone(), evt.value());
+                        },
+                    }
                     button {
                         class: "adm-btn adm-btn-subtle adm-btn-xs",
                         "data-testid": "btn-pub-rehandoff",
@@ -304,11 +357,16 @@ fn render_publish_task_card(
                         class: "adm-btn adm-btn-primary adm-btn-xs",
                         "data-testid": "btn-pub-mark-done",
                         onclick: move |_| {
+                            let url_opt = manual_url_inputs
+                                .read()
+                                .get(&id_url_read)
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty());
                             ipc_mark_done.send(MessageBody::CompleteManualPublishTask(
                                 CompleteManualPublishRequest {
                                     publish_task_id: id_done.clone(),
                                     remote_id: None,
-                                    remote_url: None,
+                                    remote_url: url_opt,
                                     match_latest_via_cli: false,
                                 },
                             ));
@@ -372,6 +430,7 @@ fn render_publish_task_card(
                         ipc_del.send(MessageBody::DeletePublishTask {
                             publish_task_id: id_del.clone(),
                         });
+                        ipc_del.send(MessageBody::ListPublishTasks);
                     },
                     IconTrash { size: 11 }
                     span { "{c.pub_btn_delete}" }

@@ -221,11 +221,8 @@
       this.hostEl.style.right = `${Math.max(8, window.innerWidth - rect.right + 8)}px`;
 
       const values = Array.from(this.mediaItems.values());
-      const ui = globalThis.AdmPanelUiHelpers?.computeFloatingButtonAppearance(
-        values,
-        this.subtitleState,
-        t
-      ) || { allDrm: false, anyLive: false, text: `⬇ ADM (${values.length})` };
+      const ui = globalThis.AdmPanelModel?.computeFloatingButtonAppearance(values, this.subtitleState, t)
+        || { allDrm: false, anyLive: false, text: `⬇ ADM (${values.length})` };
       this.barBtn.classList.toggle("drm", ui.allDrm);
       this.barBtn.classList.toggle("live", !ui.allDrm && ui.anyLive);
       this.barBtn.textContent = ui.text;
@@ -440,25 +437,14 @@
     }
 
     appendStreamTabs(selectorItems, activeUrl) {
-      globalThis.AdmPanelUiHelpers?.appendStreamTabsToMenu(
-        this.menuEl,
-        selectorItems,
-        activeUrl,
-        t,
-        (url) => {
-          this.selectedMediaUrl = url;
-          this.renderMenu();
-        }
-      );
+      globalThis.AdmPanelModel?.appendStreamTabsToMenu(this.menuEl, selectorItems, activeUrl, t, (url) => {
+        this.selectedMediaUrl = url;
+        this.renderMenu();
+      });
     }
 
     appendMenuFooter() {
-      globalThis.AdmPanelUiHelpers?.appendPanelMenuFooter(
-        this.menuEl,
-        t,
-        () => this.hideForSession(),
-        () => this.excludeCurrentSitePermanently()
-      );
+      globalThis.AdmPanelModel?.appendPanelMenuFooter(this.menuEl, t, () => this.hideForSession(), () => this.excludeCurrentSitePermanently());
     }
 
     startDownload(entry, selection, filenameOrTitle, isLive = false, subtitleAttachments = null) {

@@ -1,6 +1,37 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
+use std::path::Path;
+
+/// Detect whether any normalized sidecar subtitle file (`.srt`, `.vtt`, `.ass`, `.ssa`)
+/// sits beside `video_path` with matching filename stem (`<stem>.*.<ext>`).
+pub fn has_sidecar_subtitles(video_path: &Path) -> bool {
+    let Some(parent) = video_path.parent() else {
+        return false;
+    };
+    let Some(stem) = video_path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let prefix = format!("{stem}.");
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".srt")
+            || lower.ends_with(".vtt")
+            || lower.ends_with(".ass")
+            || lower.ends_with(".ssa")
+        {
+            return true;
+        }
+    }
+    false
+}
 
 /// Target subtitle file output format after pure-Rust normalization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

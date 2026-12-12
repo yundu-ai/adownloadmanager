@@ -1,10 +1,29 @@
 use adm_ipc::{
-    DownSubSessionDto, DownloadSubtitlesResult, ExternalToolKindDto, ExternalToolProgressEvent,
-    ExternalToolStatusDto, MessageBody, PublishAccountAuthEvent, PublishAccountDto,
-    PublishDraftPromptEvent, PublishPlatform, PublishTaskDto, PublishTaskStatus, TaskStatusDto,
+    has_sidecar_subtitles, DownSubSessionDto, DownloadSubtitlesResult, ExternalToolKindDto,
+    ExternalToolProgressEvent, ExternalToolStatusDto, MessageBody, PublishAccountAuthEvent,
+    PublishAccountDto, PublishDraftPromptEvent, PublishPlatform, PublishTaskDto, PublishTaskStatus,
+    TaskStatusDto,
 };
 use std::collections::HashMap;
 use std::path::Path;
+
+use crate::i18n::Language;
+
+/// Returns true only for video Download Tasks (streaming media, Video category, or video file extensions).
+pub fn is_video_download_task(task: &TaskStatusDto) -> bool {
+    if task.task_kind.eq_ignore_ascii_case("media") || task.category.eq_ignore_ascii_case("video") {
+        return true;
+    }
+    let ext = Path::new(&task.filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "mp4" | "mkv" | "webm" | "flv" | "mov" | "ts" | "m2ts" | "m4v" | "avi" | "wmv"
+    )
+}
 
 /// Prefill seed passed into `ActiveDialog::PublishDraft` from either a completed Download Task,
 /// a `PublishDraftPrompt` completion event, or a fresh local-file draft.
@@ -38,7 +57,7 @@ impl PublishDraftSeed {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&task.filename)
             .to_string();
-        let has_subs = detect_sidecar_subtitles(out_path);
+        let has_subs = has_sidecar_subtitles(out_path);
         let source_url = task
             .referer
             .clone()
@@ -60,31 +79,7 @@ impl PublishDraftSeed {
 }
 
 pub fn detect_sidecar_subtitles(video_path: &Path) -> bool {
-    let Some(parent) = video_path.parent() else {
-        return false;
-    };
-    let Some(stem) = video_path.file_stem().and_then(|s| s.to_str()) else {
-        return false;
-    };
-    let prefix = format!("{stem}.");
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with(&prefix) {
-            continue;
-        }
-        let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".srt")
-            || lower.ends_with(".vtt")
-            || lower.ends_with(".ass")
-            || lower.ends_with(".ssa")
-        {
-            return true;
-        }
-    }
-    false
+    has_sidecar_subtitles(video_path)
 }
 
 /// Dedicated state slice for external CLI tools, multi-account Publish Accounts,
@@ -104,8 +99,9 @@ pub struct CreatorState {
 }
 
 impl CreatorState {
-    /// Apply any creator-domain IPC message. Returns `Some(notice)` when a user-facing toast is helpful.
-    pub fn apply_message(&mut self, msg: &MessageBody) -> Option<String> {
+    /// Apply any creator-domain IPC message. Returns `Some(notice)` localized for `lang`.
+    pub fn apply_message(&mut self, msg: &MessageBody, lang: Language) -> Option<String> {
+        let is_en = lang == Language::En;
         match msg {
             MessageBody::ExternalToolsList { tools } => {
                 self.external_tools = tools.clone();
@@ -146,16 +142,28 @@ impl CreatorState {
             MessageBody::SubtitlesDownloadResult(res) => {
                 self.last_subtitle_fetch = Some(res.clone());
                 if !res.output_paths.is_empty() {
-                    Some(format!("已下载 {} 份字幕", res.output_paths.len()))
+                    Some(if is_en {
+                        format!("Downloaded {} subtitle file(s)", res.output_paths.len())
+                    } else {
+                        format!("已下载 {} 份字幕", res.output_paths.len())
+                    })
                 } else if res.downsub_url.is_some() {
-                    Some("直连与 CLI 均未获取到字幕，已生成 DownSub 兜底链接".to_string())
+                    Some(if is_en {
+                        "Direct & CLI subtitle fetch unavailable; DownSub fallback link ready".into()
+                    } else {
+                        "直连与 CLI 均未获取到字幕，已生成 DownSub 兜底链接".into()
+                    })
                 } else {
                     None
                 }
             }
             MessageBody::DownSubSessionStarted(sess) => {
                 self.last_downsub_session = Some(sess.clone());
-                Some("已在浏览器打开 DownSub，15 分钟内自动接管字幕下载".to_string())
+                Some(if is_en {
+                    "Opened DownSub in browser; subtitle downloads captured for 15 min".into()
+                } else {
+                    "已在浏览器打开 DownSub，15 分钟内自动接管字幕下载".into()
+                })
             }
             MessageBody::PublishDraftPrompt(prompt) => {
                 self.pending_publish_prompt = Some(prompt.clone());

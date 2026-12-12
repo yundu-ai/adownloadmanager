@@ -339,6 +339,65 @@
     .adm-footer-btn.danger:hover { background: #7f1d1d; border-color: #ef4444; color: #fecaca; }
   `;
 
+  function computeFloatingButtonAppearance(values, subtitleState, t) {
+    const subCount = (subtitleState?.tracks || []).length;
+    const barState = root.AdmSubtitlePanelModel?.computeFloatingBarState(values, subtitleState);
+    const allDrm = values.length > 0 && values.every((m) => m.isDrmHint);
+    const anyLive = values.some((m) => m.isLive);
+    let text;
+    if (values.length === 0 && subCount > 0) {
+      text = barState?.buttonLabel || `💬 字幕 (${subCount})`;
+    } else if (allDrm && subCount > 0) {
+      text = barState?.buttonLabel || `🔒 DRM · 💬 字幕 (${subCount})`;
+    } else if (allDrm) {
+      text = `🔒 ${t("panel_drm_protected", "DRM Protected")}`;
+    } else if (anyLive) {
+      const liveLabel = t("panel_record_live", "Record Live");
+      text = values.length > 1 ? `🔴 ${liveLabel} (${values.length})` : `🔴 ${liveLabel}`;
+    } else {
+      text = subCount > 0 ? `⬇ ADM (${values.length} · ${subCount}字幕)` : `⬇ ADM (${values.length})`;
+    }
+    return { allDrm, anyLive, text };
+  }
+
+  function appendStreamTabsToMenu(menuEl, selectorItems, activeUrl, t, onSelect) {
+    if (!selectorItems || selectorItems.length <= 1) return;
+    const hdr = document.createElement("div");
+    hdr.className = "adm-tabs-title";
+    hdr.textContent = `${t("panel_streams_header", "Detected streams & files")} (${selectorItems.length})`;
+    menuEl.appendChild(hdr);
+    const tabs = document.createElement("div");
+    tabs.className = "adm-tabs";
+    for (const s of selectorItems) {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = `adm-tab${s.mediaUrl === activeUrl ? " active" : ""}${s.isLive ? " live" : ""}`;
+      pill.textContent = s.isLive ? `🔴 ${s.shortLabel}` : s.shortLabel;
+      pill.title = s.mediaUrl;
+      pill.addEventListener("click", () => onSelect(s.mediaUrl));
+      tabs.appendChild(pill);
+    }
+    menuEl.appendChild(tabs);
+  }
+
+  function appendPanelMenuFooter(menuEl, t, onHideOnce, onHideSite) {
+    const footer = document.createElement("div");
+    footer.className = "adm-footer";
+    const hideOnceBtn = document.createElement("button");
+    hideOnceBtn.type = "button";
+    hideOnceBtn.className = "adm-footer-btn";
+    hideOnceBtn.textContent = t("panel_hide_once", "Hide once");
+    hideOnceBtn.addEventListener("click", onHideOnce);
+    const hideSiteBtn = document.createElement("button");
+    hideSiteBtn.type = "button";
+    hideSiteBtn.className = "adm-footer-btn danger";
+    hideSiteBtn.textContent = t("panel_hide_site", "Never show on this site");
+    hideSiteBtn.addEventListener("click", onHideSite);
+    footer.appendChild(hideOnceBtn);
+    footer.appendChild(hideSiteBtn);
+    menuEl.appendChild(footer);
+  }
+
   const api = {
     SHADOW_PANEL_STYLES,
     formatBytesShort,
@@ -348,6 +407,9 @@
     collectDomMediaElements,
     buildStreamSelectorItems,
     buildPanelMenuModel,
+    computeFloatingButtonAppearance,
+    appendStreamTabsToMenu,
+    appendPanelMenuFooter,
   };
 
   root.AdmPanelModel = api;

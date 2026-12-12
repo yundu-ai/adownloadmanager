@@ -429,7 +429,7 @@ fn submit_offer(
     form: &OfferFormDraft,
 ) {
     let opt = |raw: &str| (!raw.trim().is_empty()).then(|| raw.trim().to_string());
-    let body = MessageBody::RespondDownloadOffer {
+    ipc.send_and_refresh_tasks(MessageBody::RespondDownloadOffer {
         offer_id: offer_id.to_string(),
         action,
         filename: opt(&form.filename),
@@ -439,24 +439,8 @@ fn submit_offer(
         conflict_policy: Some(form.conflict_policy),
         description: opt(&form.description),
         expected_checksum: opt(&form.expected_checksum),
-    };
-    if form.open_publish_on_complete && action != OfferAction::Reject {
-        let ipc_req = ipc.clone();
-        spawn(async move {
-            if let Ok(MessageBody::DownloadDecision {
-                task_id: Some(tid), ..
-            }) = ipc_req.request(body).await
-            {
-                ipc_req.send(MessageBody::SetTaskPublishDraftOnComplete {
-                    task_id: tid,
-                    enabled: true,
-                });
-                ipc_req.send(MessageBody::ListTasks);
-            }
-        });
-    } else {
-        ipc.send_and_refresh_tasks(body);
-    }
+        open_publish_draft_on_complete: form.open_publish_on_complete && action != OfferAction::Reject,
+    });
     if let Some(desktop) = desktop_opt.as_ref() {
         desktop.close();
     }

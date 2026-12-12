@@ -144,14 +144,19 @@ describe("ADM Subtitle Sniffer (Ticket 02)", () => {
     assert.doesNotMatch(otherVideoUrl, /LIVE_POT_TOKEN/);
     assert.match(otherVideoUrl, /tlang=zh-Hans/);
 
-    // Manifest probe subtitle tracks map cleanly into Subtitle Track DTOs.
+    // Multiple manifest probe subtitle tracks preserve distinct URLs and never collapse on merge.
     const manifestSubs = subs.mapManifestProbeSubtitles({
       manifest_url: "https://cdn.site/master.m3u8",
-      subtitle_tracks: [{ id: "s0", language: "zh", label: "Chinese", is_default: true }],
+      subtitle_tracks: [
+        { id: "s0", language: "zh", label: "Chinese", is_default: true },
+        { id: "s1", language: "en", label: "English", is_default: false },
+      ],
     });
-    assert.equal(manifestSubs.length, 1);
-    assert.equal(manifestSubs[0].source_kind, "manifest");
-    assert.equal(manifestSubs[0].language, "zh");
+    const mergedManifest = subs.mergeAndDeduplicateSubtitles([], manifestSubs, {});
+    assert.equal(mergedManifest.length, 2);
+    assert.notEqual(mergedManifest[0].url, mergedManifest[1].url);
+    assert.equal(mergedManifest[0].source_kind, "manifest");
+    assert.equal(mergedManifest[0].language, "zh");
   });
 
   it("parses Bilibili player/wbi/v2 CC and AI subtitles and replaces tracks on multi-P cid change", () => {

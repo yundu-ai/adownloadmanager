@@ -309,7 +309,7 @@ impl DownloadManager {
             return Err(format!(
                 "bilibili-cli exited {} ({})",
                 out.exit_code,
-                out.stderr.trim()
+                crate::manager::publish::redact_cli_output(out.stderr.trim())
             ));
         }
 
@@ -415,7 +415,7 @@ impl DownloadManager {
             return Err(format!(
                 "yt-dlp exited {} ({})",
                 out.exit_code,
-                out.stderr.trim()
+                crate::manager::publish::redact_cli_output(out.stderr.trim())
             ));
         }
 

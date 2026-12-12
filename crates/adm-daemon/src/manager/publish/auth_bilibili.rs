@@ -136,15 +136,21 @@ impl DownloadManager {
         let sid_cb = session_id.to_string();
         let acc_cb = acc.id.clone();
         match tokio::task::spawn_blocking(move || {
+            let qr_lines = std::sync::Mutex::new(Vec::<String>::new());
             let cb = move |line: &str| {
-                if line.contains("http") || line.contains('█') || line.contains('▀') {
+                if line.contains("http") || line.contains('█') || line.contains('▀') || line.contains('▄') {
+                    let full_qr = {
+                        let mut g = qr_lines.lock().unwrap();
+                        g.push(redact_cli_output(line));
+                        g.join("\n")
+                    };
                     let ev = PublishAccountAuthEvent {
                         session_id: sid_cb.clone(),
                         account_id: acc_cb.clone(),
                         adapter: PublishAdapterKind::Biliup,
                         state: "qr_ready".into(),
                         qr_image_path: None,
-                        qr_text: Some(redact_cli_output(line)),
+                        qr_text: Some(full_qr),
                         message: "scan QR code with Bilibili app".into(),
                         account: None,
                     };
@@ -227,15 +233,23 @@ impl DownloadManager {
         let sid_cb = session_id.to_string();
         let acc_cb = acc.id.clone();
         match tokio::task::spawn_blocking(move || {
+            let qr_lines = std::sync::Mutex::new(Vec::<String>::new());
             let cb = move |line: &str| {
-                if line.contains('█') || line.contains('▀') || line.contains("已扫码") {
+                if line.contains('█') || line.contains('▀') || line.contains('▄') || line.contains("已扫码") {
+                    let full_qr = {
+                        let mut g = qr_lines.lock().unwrap();
+                        if !line.contains("已扫码") {
+                            g.push(redact_cli_output(line));
+                        }
+                        if g.is_empty() { None } else { Some(g.join("\n")) }
+                    };
                     let ev = PublishAccountAuthEvent {
                         session_id: sid_cb.clone(),
                         account_id: acc_cb.clone(),
                         adapter: PublishAdapterKind::BilibiliCli,
                         state: if line.contains("已扫码") { "polling" } else { "qr_ready" }.into(),
                         qr_image_path: None,
-                        qr_text: Some(redact_cli_output(line)),
+                        qr_text: full_qr,
                         message: "scan QR code with Bilibili app".into(),
                         account: None,
                     };

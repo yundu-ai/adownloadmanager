@@ -2,7 +2,6 @@ use adm_ipc::{
     AppSettings, ExternalToolStatusDto, InstallExternalToolRequest, MessageBody,
     SetExternalToolPathRequest, ToolPathSourceDto,
 };
-use adm_platform::{OsPlatform, RealOsPlatform};
 use dioxus::prelude::*;
 use std::collections::HashMap;
 
@@ -10,7 +9,7 @@ use crate::app::IpcHandle;
 use crate::i18n::tr;
 use crate::icons::{IconCheckCircle, IconDownload, IconFolder, IconRefresh, IconSliders};
 use crate::state::DesktopState;
-use crate::window_ops::pick_open_file;
+use crate::window_ops::{pick_open_file, write_clipboard_text};
 
 #[component]
 pub fn ExternalToolsTab(
@@ -174,7 +173,7 @@ fn render_tool_card(
                             } else {
                                 hint_cmd.as_str()
                             };
-                            let _ = RealOsPlatform.copy_to_clipboard(cmd);
+                            let _ = write_clipboard_text(cmd);
                             state.write().ui.transient_notice = Some(c.tool_copied_toast.to_string());
                         },
                         IconCheckCircle { size: 12 }

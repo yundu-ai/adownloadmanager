@@ -172,6 +172,7 @@ pub enum MessageBody {
         #[serde(default)] conflict_policy: Option<ConflictPolicy>,
         #[serde(default)] description: Option<String>,
         #[serde(default)] expected_checksum: Option<String>,
+        #[serde(default)] open_publish_draft_on_complete: bool,
     },
     /// Broadcast by daemon once a pending Download Offer is accepted or rejected.
     DownloadOfferResolved {

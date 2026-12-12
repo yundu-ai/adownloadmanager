@@ -189,6 +189,7 @@ async fn offer_download_probes_metadata_and_start_now_applies_user_overrides() {
             conflict_policy: Some(ConflictPolicy::Overwrite),
             description: None,
             expected_checksum: None,
+            open_publish_draft_on_complete: false,
         },
     )
     .await;
@@ -269,6 +270,7 @@ async fn offer_download_later_persists_paused_task_and_cancels_browser_download(
             conflict_policy: None,
             description: None,
             expected_checksum: None,
+            open_publish_draft_on_complete: false,
         },
     )
     .await;
@@ -370,6 +372,7 @@ async fn offer_download_reject_returns_to_browser_without_persisting_task() {
             conflict_policy: None,
             description: None,
             expected_checksum: None,
+            open_publish_draft_on_complete: false,
         },
     )
     .await;

@@ -388,21 +388,26 @@
 
   function mapManifestProbeSubtitles(probeResult) {
     if (!probeResult || !Array.isArray(probeResult.subtitle_tracks)) return [];
-    return probeResult.subtitle_tracks.map((st, idx) => ({
-      id: `manifest_${st.id || idx}`,
-      url: probeResult.manifest_url || "",
-      language: st.language || "und",
-      label: st.label || st.language || `Manifest Subtitle ${idx + 1}`,
-      source_kind: "manifest",
-      format_hint: "vtt",
-      is_default: !!st.is_default,
-      is_translatable: false,
-      base_track_id: null,
-      target_language: null,
-      protocol: "generic",
-      manifest_subtitle_id: st.id || null,
-      headers: {},
-    }));
+    const baseUrl = probeResult.manifest_url || "";
+    return probeResult.subtitle_tracks.map((st, idx) => {
+      const subId = st.id || String(idx);
+      const trackUrl = st.url || (baseUrl ? `${baseUrl}#adm_sub=${encodeURIComponent(subId)}` : "");
+      return {
+        id: `manifest_${subId}`,
+        url: trackUrl,
+        language: st.language || "und",
+        label: st.label || st.language || `Manifest Subtitle ${idx + 1}`,
+        source_kind: "manifest",
+        format_hint: "vtt",
+        is_default: !!st.is_default,
+        is_translatable: false,
+        base_track_id: null,
+        target_language: null,
+        protocol: "generic",
+        manifest_subtitle_id: st.id || null,
+        headers: {},
+      };
+    });
   }
 
   const api = {

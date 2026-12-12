@@ -437,7 +437,8 @@ impl DesktopState {
                 self.ui.transient_notice = Some(message);
             }
             other => {
-                if let Some(notice) = self.creator.apply_message(&other) {
+                let lang = self.ui.language;
+                if let Some(notice) = self.creator.apply_message(&other, lang) {
                     self.ui.transient_notice = Some(notice);
                 }
             }

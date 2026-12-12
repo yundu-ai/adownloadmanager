@@ -106,6 +106,7 @@ async fn accept_offer(
             conflict_policy: None,
             description: None,
             expected_checksum: None,
+            open_publish_draft_on_complete: false,
         },
     )
     .await;

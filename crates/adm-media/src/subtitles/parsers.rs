@@ -266,6 +266,21 @@ pub fn deduplicate_rolling_cues(mut cues: Vec<SubtitleCue>) -> Vec<SubtitleCue> 
                         continue;
                     }
                     cue.text = remaining.join("\n");
+                } else if cur_lines.len() == 1
+                    && prev_lines.len() == 1
+                    && cue.text.starts_with(&prev.text)
+                {
+                    let suffix = cue.text[prev.text.len()..].trim();
+                    if suffix.is_empty() {
+                        prev.end_ms = prev.end_ms.max(cue.end_ms);
+                        continue;
+                    }
+                    if prev.end_ms.saturating_sub(prev.start_ms) <= 400 {
+                        prev.text = cue.text;
+                        prev.end_ms = prev.end_ms.max(cue.end_ms);
+                        continue;
+                    }
+                    cue.text = suffix.to_string();
                 }
             }
             if prev.end_ms > cue.start_ms && prev.start_ms < cue.start_ms {

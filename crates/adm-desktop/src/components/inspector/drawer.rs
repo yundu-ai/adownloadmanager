@@ -12,7 +12,8 @@ use crate::format::{
 use crate::i18n::{localize_status, tr};
 use crate::icons::{IconAlertTriangle, IconCopy, IconEdit, IconFilm, IconRadio, IconStop, IconX};
 use crate::state::{
-    is_completed_status, is_live_recording_task, ActiveDialog, DesktopState, PublishDraftSeed,
+    is_completed_status, is_live_recording_task, is_video_download_task, ActiveDialog,
+    DesktopState, PublishDraftSeed,
 };
 use crate::window_ops::write_clipboard_text;
 
@@ -74,7 +75,7 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
     };
 
     let tid = task.task_id.clone();
-    let is_completed = is_completed_status(&task.status);
+    let is_completed_video = is_completed_status(&task.status) && is_video_download_task(&task);
     let task_for_publish = task.clone();
     let is_live = is_live_recording_task(&task);
     let is_conflict = task.status.eq_ignore_ascii_case("conflict");
@@ -341,7 +342,7 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                     div { class: "adm-insp-section-head",
                         span { class: "adm-insp-section-title", "{insp.metadata_title}" }
                         div { class: "adm-creator-row",
-                            if is_completed {
+                            if is_completed_video {
                                 button {
                                     class: "adm-btn adm-btn-primary adm-btn-xs",
                                     "data-testid": "btn-inspector-publish",

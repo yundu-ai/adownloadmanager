@@ -1,4 +1,5 @@
 mod installer;
+mod releases;
 
 use adm_ipc::{
     ExternalToolKindDto, ExternalToolStatusDto, MessageBody, SetExternalToolPathRequest,

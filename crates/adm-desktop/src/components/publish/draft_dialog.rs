@@ -51,6 +51,7 @@ pub fn PublishDraftDialog(
     });
     let mut bili_source_url = use_signal(|| seed.source_url.clone().unwrap_or_default());
     let mut bili_dtime = use_signal(String::new);
+    let mut bili_line = use_signal(String::new);
 
     // Douyin fields
     let mut dy_hashtags = use_signal(String::new);
@@ -128,7 +129,10 @@ pub fn PublishDraftDialog(
                         copyright: *bili_copyright.read(),
                         source_url: src_opt,
                         dtime: dtime_val,
-                        upload_line: None,
+                        upload_line: {
+                            let l = bili_line.read().trim().to_string();
+                            (!l.is_empty()).then_some(l)
+                        },
                         dynamic_text: None,
                     }),
                     douyin: Some(DouyinPublishMetadata {
@@ -322,13 +326,36 @@ pub fn PublishDraftDialog(
                     if any_bili_selected {
                         section { class: "adm-settings-card", "data-testid": "draft-section-bilibili",
                             h4 { "{c.draft_bili_section}" }
-                            div { class: "adm-form-grid-2",
+                            div { class: "adm-form-grid-3",
                                 div { class: "adm-field",
                                     label { class: "adm-field-label", "{c.draft_tid_label}" }
-                                    input {
-                                        class: "adm-input num",
+                                    select {
+                                        class: "adm-select",
+                                        "data-testid": "select-bili-tid",
                                         value: "{bili_tid}",
-                                        oninput: move |evt| bili_tid.set(evt.value()),
+                                        onchange: move |evt| bili_tid.set(evt.value()),
+                                        option { value: "188", "科技 (188)" }
+                                        option { value: "36", "知识 (36)" }
+                                        option { value: "95", "数码 (95)" }
+                                        option { value: "17", "游戏 (17)" }
+                                        option { value: "160", "生活 (160)" }
+                                        option { value: "1", "动画 (1)" }
+                                        option { value: "3", "音乐 (3)" }
+                                        option { value: "5", "娱乐 (5)" }
+                                    }
+                                }
+                                div { class: "adm-field",
+                                    label { class: "adm-field-label", "Line" }
+                                    select {
+                                        class: "adm-select",
+                                        value: "{bili_line}",
+                                        onchange: move |evt| bili_line.set(evt.value()),
+                                        option { value: "", "auto" }
+                                        option { value: "bda2", "bda2" }
+                                        option { value: "ws", "ws" }
+                                        option { value: "qn", "qn" }
+                                        option { value: "tx", "tx" }
+                                        option { value: "alia", "alia" }
                                     }
                                 }
                                 div { class: "adm-field",

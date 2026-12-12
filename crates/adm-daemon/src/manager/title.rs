@@ -5,6 +5,15 @@ use std::collections::HashMap;
 use tokio::time::Duration;
 use tracing::debug;
 
+pub(crate) fn sanitize_task_filename(raw: &str) -> String {
+    let clean = adm_core::probe::sanitize_filename(raw);
+    if clean.is_empty() || clean == "." || clean == ".." {
+        "download.bin".to_string()
+    } else {
+        clean
+    }
+}
+
 pub fn is_media_manifest_url(url: &str) -> bool {
     let clean = url
         .split('?')

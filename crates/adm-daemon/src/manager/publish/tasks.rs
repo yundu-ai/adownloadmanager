@@ -1,6 +1,7 @@
 use adm_ipc::{
-    Envelope, MessageBody, PublishAdapterKind, PublishContentKind, PublishDraftPromptEvent,
-    PublishPlatform, PublishTaskDto, PublishTaskStatus, SubmitPublishDraftRequest,
+    has_sidecar_subtitles, Envelope, MessageBody, PublishAdapterKind, PublishContentKind,
+    PublishDraftPromptEvent, PublishPlatform, PublishTaskDto, PublishTaskStatus,
+    SubmitPublishDraftRequest,
 };
 use adm_store::unix_now;
 use std::path::Path;
@@ -401,32 +402,4 @@ impl DownloadManager {
             }
         }
     }
-}
-
-pub(crate) fn has_sidecar_subtitles(video_path: &Path) -> bool {
-    let Some(parent) = video_path.parent() else {
-        return false;
-    };
-    let Some(stem) = video_path.file_stem().and_then(|s| s.to_str()) else {
-        return false;
-    };
-    let prefix = format!("{stem}.");
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with(&prefix) {
-            continue;
-        }
-        let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".srt")
-            || lower.ends_with(".vtt")
-            || lower.ends_with(".ass")
-            || lower.ends_with(".ssa")
-        {
-            return true;
-        }
-    }
-    false
 }

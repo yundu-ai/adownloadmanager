@@ -146,6 +146,7 @@ pub async fn respond_offer_ws(
             conflict_policy: None,
             description: None,
             expected_checksum: None,
+            open_publish_draft_on_complete: false,
         },
     )
     .await;

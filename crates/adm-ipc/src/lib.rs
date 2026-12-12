@@ -20,7 +20,7 @@ pub use framing::{
 pub use protocol::{
     default_max_retries, default_preferred_translate_languages, default_queue_id,
     default_retry_interval_secs, default_sync_interval_mins, filter_non_sensitive_headers,
-    is_active_task_status, is_sensitive_header_name, AntivirusPresetDto, AuthStatus,
+    has_sidecar_subtitles, is_active_task_status, is_sensitive_header_name, AntivirusPresetDto, AuthStatus,
     BatchDownloadItem, BilibiliPublishMetadata, CategoryRule, CompleteManualPublishRequest,
     CreatePublishAccountRequest, DouyinPublishMetadata, DouyinVideoListResult, DownloadOfferDto,
     DownSubSessionDto, DownloadSubtitlesRequest, DownloadSubtitlesResult,

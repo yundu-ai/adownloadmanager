@@ -11,6 +11,20 @@ use adm_store::unix_now;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
+
+pub(crate) fn take_internal_save_dir_header(
+    headers: &mut HashMap<String, String>,
+) -> Option<PathBuf> {
+    let key = headers
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case("x-adm-save-dir"))?
+        .clone();
+    headers
+        .remove(&key)
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
 use std::sync::Arc;
 use uuid::Uuid;
 

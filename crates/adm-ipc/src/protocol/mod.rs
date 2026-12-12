@@ -35,7 +35,8 @@ pub use publish_task::{
     PublishTaskStatus, PublishTaskTargetDraft, SubmitPublishDraftRequest,
 };
 pub use subtitle::{
-    default_preferred_translate_languages, DownSubSessionDto, DownloadSubtitlesRequest,
+    default_preferred_translate_languages, has_sidecar_subtitles, DownSubSessionDto,
+    DownloadSubtitlesRequest,
     DownloadSubtitlesResult, DownloadVideoWithSubtitlesRequest, FetchSubtitlesFromUrlRequest,
     OpenDownSubRequest, SubtitleAttachmentsConfigDto, SubtitleDeliveryMode,
     SubtitleOutputFormatDto, SubtitlePreferences, SubtitleProtocolKind, SubtitleSourceKind,

@@ -13,6 +13,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+use super::releases::{
+    default_release_url, fetch_github_release_asset_and_sha, fetch_sha256_from_sums,
+};
 use crate::manager::DownloadManager;
 
 impl DownloadManager {
@@ -146,12 +149,23 @@ impl DownloadManager {
         let mut file = std::fs::File::create(&downloaded_path)
             .map_err(|e| ("tool_install_io".into(), e.to_string()))?;
         let mut downloaded_bytes: u64 = 0;
+        let mut last_broadcast_bytes: u64 = 0;
         let mut stream = resp.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let bytes = chunk.map_err(|e| ("tool_download_failed".into(), e.to_string()))?;
             file.write_all(&bytes)
                 .map_err(|e| ("tool_install_io".into(), e.to_string()))?;
             downloaded_bytes += bytes.len() as u64;
+            if downloaded_bytes.saturating_sub(last_broadcast_bytes) >= 131_072 {
+                last_broadcast_bytes = downloaded_bytes;
+                self.broadcast_tool_progress(
+                    tool,
+                    "downloading",
+                    downloaded_bytes,
+                    total,
+                    "downloading release",
+                );
+            }
         }
         drop(file);
         self.broadcast_tool_progress(tool, "verifying", downloaded_bytes, total, "verifying sha256");
@@ -231,6 +245,28 @@ impl DownloadManager {
             .await
             .map_err(|e| ("tool_extract_failed".into(), e.to_string()))?
             .map_err(|e| ("tool_extract_failed".into(), e.to_string()))?;
+        let out = if out.exit_code != 0 && is_zip {
+            // GNU tar on Linux cannot unpack .zip archives; fall back to `unzip`.
+            let zip_inv = ToolInvocation {
+                program: PathBuf::from("unzip"),
+                args: vec![
+                    "-o".into(),
+                    downloaded.display().to_string(),
+                    "-d".into(),
+                    unpack_dir.display().to_string(),
+                ],
+                env: HashMap::new(),
+                working_dir: None,
+                timeout_ms: 30_000,
+            };
+            let r2 = self.current_tool_runner();
+            tokio::task::spawn_blocking(move || r2.run(&zip_inv, None, None))
+                .await
+                .map_err(|e| ("tool_extract_failed".into(), e.to_string()))?
+                .map_err(|e| ("tool_extract_failed".into(), e.to_string()))?
+        } else {
+            out
+        };
         if out.exit_code != 0 {
             return Err((
                 "tool_extract_failed".into(),
@@ -304,6 +340,19 @@ impl DownloadManager {
                 return Ok((url, sha));
             }
         }
+        if tool == ExternalToolKindDto::Biliup {
+            let client = self.current_engine().await.client().clone();
+            if let Some((url, sha)) = fetch_github_release_asset_and_sha(
+                &client,
+                "biliup/biliup",
+                os,
+                arch,
+            )
+            .await
+            {
+                return Ok((url, sha));
+            }
+        }
         default_release_url(tool, os, arch)
             .map(|u| (u, None))
             .ok_or_else(|| format!("no managed release URL available for {} on {os}/{arch}", tool.as_key()))
@@ -330,30 +379,6 @@ impl DownloadManager {
     }
 }
 
-async fn fetch_sha256_from_sums(
-    client: &reqwest::Client,
-    sums_url: &str,
-    asset_name: &str,
-) -> Option<String> {
-    let resp = client.get(sums_url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let text = resp.text().await.ok()?;
-    for line in text.lines() {
-        let mut parts = line.split_whitespace();
-        let hash = parts.next()?;
-        let name = parts.next()?.trim_start_matches('*');
-        if hash.len() == 64
-            && hash.chars().all(|c| c.is_ascii_hexdigit())
-            && (name == asset_name || name.ends_with(&format!("/{asset_name}")))
-        {
-            return Some(hash.to_ascii_lowercase());
-        }
-    }
-    None
-}
-
 fn find_binary_recursive(dir: &Path, expected_name: &str) -> Option<PathBuf> {
     let entries = std::fs::read_dir(dir).ok()?;
     for entry in entries.flatten() {
@@ -373,46 +398,4 @@ fn find_binary_recursive(dir: &Path, expected_name: &str) -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn default_release_url(tool: ExternalToolKindDto, os: &str, arch: &str) -> Option<String> {
-    match tool {
-        ExternalToolKindDto::YtDlp => match (os, arch) {
-            ("macos", _) => {
-                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos".into())
-            }
-            ("windows", _) => {
-                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe".into())
-            }
-            ("linux", "aarch64" | "arm64") => Some(
-                "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64"
-                    .into(),
-            ),
-            ("linux", _) => {
-                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux".into())
-            }
-            _ => None,
-        },
-        ExternalToolKindDto::Biliup => match (os, arch) {
-            ("macos", "aarch64" | "arm64") => Some(
-                "https://github.com/biliup/biliup/releases/latest/download/biliupR-aarch64-macos.tar.xz"
-                    .into(),
-            ),
-            ("macos", _) => Some(
-                "https://github.com/biliup/biliup/releases/latest/download/biliupR-x86_64-macos.tar.xz"
-                    .into(),
-            ),
-            ("linux", _) => Some(
-                "https://github.com/biliup/biliup/releases/latest/download/biliupR-x86_64-linux.tar.xz"
-                    .into(),
-            ),
-            ("windows", _) => Some(
-                "https://github.com/biliup/biliup/releases/latest/download/biliupR-x86_64-windows.zip"
-                    .into(),
-            ),
-            _ => None,
-        },
-        ExternalToolKindDto::DouyinOpenCli => None,
-        ExternalToolKindDto::BilibiliCli => None,
-    }
 }

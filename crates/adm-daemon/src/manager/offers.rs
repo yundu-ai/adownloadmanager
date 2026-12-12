@@ -48,6 +48,7 @@ pub struct OfferResponseInput {
     pub conflict_policy: Option<ConflictPolicy>,
     pub description: Option<String>,
     pub expected_checksum: Option<String>,
+    pub open_publish_draft_on_complete: bool,
 }
 
 impl DownloadManager {
@@ -114,20 +115,8 @@ impl DownloadManager {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
-        let mut save_dir_override: Option<PathBuf> = None;
-        if let Some(k) = input
-            .headers
-            .keys()
-            .find(|k| k.eq_ignore_ascii_case("x-adm-save-dir"))
-            .cloned()
-        {
-            if let Some(v) = input.headers.remove(&k) {
-                let trimmed = v.trim();
-                if !trimmed.is_empty() {
-                    save_dir_override = Some(PathBuf::from(trimmed));
-                }
-            }
-        }
+        let save_dir_override =
+            super::offer_finalize::take_internal_save_dir_header(&mut input.headers);
 
         let explicit_offer_name = input
             .filename
@@ -452,12 +441,16 @@ impl DownloadManager {
                     }
                 }
 
+                let mut headers = pending.headers;
+                if req.open_publish_draft_on_complete {
+                    headers.insert("X-ADM-Publish-Draft-On-Complete".into(), "1".into());
+                }
                 let task_id = self
                     .spawn_file_download_params(FileDownloadParams {
                         url: pending.dto.url,
                         filename,
                         has_explicit_filename: true,
-                        headers: pending.headers,
+                        headers,
                         explicit_max_connections: None,
                         speed_limit_bps: None,
                         conflict_policy,
@@ -495,23 +488,10 @@ impl DownloadManager {
 }
 
 fn to_header_map(headers: &HashMap<String, String>) -> HeaderMap {
-    let mut map = HeaderMap::new();
-    for (k, v) in headers {
-        if let (Ok(name), Ok(val)) = (
-            HeaderName::from_bytes(k.as_bytes()),
-            HeaderValue::from_str(v),
-        ) {
-            map.insert(name, val);
-        }
-    }
-    map
+    headers
+        .iter()
+        .filter_map(|(k, v)| Some((HeaderName::from_bytes(k.as_bytes()).ok()?, HeaderValue::from_str(v).ok()?)))
+        .collect()
 }
 
-pub(crate) fn sanitize_task_filename(raw: &str) -> String {
-    let clean = adm_core::probe::sanitize_filename(raw);
-    if clean.is_empty() || clean == "." || clean == ".." {
-        "download.bin".to_string()
-    } else {
-        clean
-    }
-}
+pub(crate) use super::title::sanitize_task_filename;

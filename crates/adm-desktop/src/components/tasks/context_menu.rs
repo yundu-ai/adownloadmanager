@@ -8,7 +8,8 @@ use crate::icons::{
     IconQueueDownload, IconQueueSync, IconRefresh, IconRotateCcw, IconTrash,
 };
 use crate::state::{
-    can_move_tasks_to_queue, is_completed_status, ActiveDialog, DesktopState, PublishDraftSeed,
+    can_move_tasks_to_queue, is_completed_status, is_video_download_task, ActiveDialog,
+    DesktopState, PublishDraftSeed,
 };
 use crate::window_ops::write_clipboard_text;
 
@@ -128,7 +129,7 @@ pub fn TaskContextMenu(
                     IconCopy { size: 14 }
                     span { "{cm.copy_url}" }
                 }
-                if !primary_is_unfinished {
+                if !primary_is_unfinished && is_video_download_task(&primary_for_publish) {
                     button {
                         class: "adm-menu-item",
                         "data-testid": "ctx-publish-platform",

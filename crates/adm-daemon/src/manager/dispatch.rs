@@ -80,6 +80,7 @@ impl DownloadManager {
                 conflict_policy,
                 description,
                 expected_checksum,
+                open_publish_draft_on_complete,
             } => {
                 let ok = self
                     .respond_download_offer(OfferResponseInput {
@@ -92,6 +93,7 @@ impl DownloadManager {
                         conflict_policy,
                         description,
                         expected_checksum,
+                        open_publish_draft_on_complete,
                     })
                     .await;
                 MessageBody::Ack {

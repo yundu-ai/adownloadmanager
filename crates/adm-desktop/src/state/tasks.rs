@@ -1,4 +1,25 @@
-use adm_ipc::{is_active_task_status, QueueDto, QueueType, TaskStatusDto};
+use adm_ipc::{
+    is_active_task_status, QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType,
+    TaskStatusDto, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES,
+    DEFAULT_RETRY_INTERVAL_SECS, DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID,
+};
+
+pub fn default_main_queue() -> QueueDto {
+    QueueDto {
+        queue_id: MAIN_QUEUE_ID.into(),
+        name: "Main Queue".into(),
+        queue_type: QueueType::Download,
+        max_concurrent: DEFAULT_MAIN_QUEUE_MAX_CONCURRENT,
+        running: true,
+        sync_interval_mins: DEFAULT_SYNC_INTERVAL_MINS,
+        retry_interval_secs: DEFAULT_RETRY_INTERVAL_SECS,
+        max_retries: DEFAULT_MAX_RETRIES,
+        schedule: QueueScheduleDto::default(),
+        completion_action: QueueCompletionAction::None,
+        completion_command: None,
+        force_shutdown: false,
+    }
+}
 use std::cmp::Ordering;
 use std::collections::HashMap;
 

@@ -93,6 +93,8 @@ async fn handle_ws_connection(
         active: false,
     };
 
+    let (async_reply_tx, mut async_reply_rx) = tokio::sync::mpsc::unbounded_channel::<Envelope>();
+
     loop {
         tokio::select! {
             incoming = ws_read.next() => {
@@ -109,9 +111,25 @@ async fn handle_ws_connection(
                                         }
                                     }
                                 }
-                                let reply = manager.handle_envelope(env).await;
-                                let json = serde_json::to_string(&reply)?;
-                                ws_write.send(Message::Text(json.into())).await?;
+                                let is_long_running = matches!(
+                                    env.body,
+                                    MessageBody::StartPublishAccountLogin(_)
+                                        | MessageBody::InstallExternalTool(_)
+                                        | MessageBody::DownloadSubtitles(_)
+                                        | MessageBody::FetchSubtitlesFromUrl(_)
+                                );
+                                if is_long_running {
+                                    let mgr_bg = manager.clone();
+                                    let tx_bg = async_reply_tx.clone();
+                                    tokio::spawn(async move {
+                                        let reply = mgr_bg.handle_envelope(env).await;
+                                        let _ = tx_bg.send(reply);
+                                    });
+                                } else {
+                                    let reply = manager.handle_envelope(env).await;
+                                    let json = serde_json::to_string(&reply)?;
+                                    ws_write.send(Message::Text(json.into())).await?;
+                                }
                             }
                             Err(e) => {
                                 warn!(error = %e, "invalid JSON envelope over WebSocket");
@@ -125,6 +143,10 @@ async fn handle_ws_connection(
                     Some(Err(e)) => return Err(e.into()),
                     _ => {}
                 }
+            }
+            Some(reply) = async_reply_rx.recv() => {
+                let json = serde_json::to_string(&reply)?;
+                ws_write.send(Message::Text(json.into())).await?;
             }
             event = events_rx.recv() => {
                 if let Ok(env) = event {

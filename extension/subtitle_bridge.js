@@ -135,18 +135,21 @@ class AdmSubtitleBridge {
     }
   }
 
-  async downloadSubtitles(msg) {
-    const rawTracks = Array.isArray(msg.tracks) ? msg.tracks : [];
-    const enrichedTracks = await Promise.all(
-      rawTracks.map(async (track) => {
+  async enrichSubtitleTracks(rawTracks, pageUrl) {
+    return Promise.all(
+      (Array.isArray(rawTracks) ? rawTracks : []).map(async (track) => {
         const headers = { ...(track.headers || {}) };
-        if (msg.pageUrl && !headers.Referer) headers.Referer = msg.pageUrl;
+        if (pageUrl && !headers.Referer) headers.Referer = pageUrl;
         headers["User-Agent"] = navigator.userAgent;
         const cookies = track?.url ? await collectBrowserCookies(track.url) : null;
         if (cookies) headers.Cookie = cookies;
         return { ...track, headers };
       })
     );
+  }
+
+  async downloadSubtitles(msg) {
+    const enrichedTracks = await this.enrichSubtitleTracks(msg.tracks, msg.pageUrl);
     const baseHeaders = { "User-Agent": navigator.userAgent };
     if (msg.pageUrl) baseHeaders.Referer = msg.pageUrl;
     const proxyOverride = msg.pageUrl ? await AdmProxy.detectProxyOverrideForUrl(msg.pageUrl) : null;
@@ -166,9 +169,10 @@ class AdmSubtitleBridge {
   }
 
   async downloadDirectVideoWithSubtitles(msg) {
-    const [headers, proxyOverride] = await Promise.all([
+    const [headers, proxyOverride, enrichedTracks] = await Promise.all([
       buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
       AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
+      this.enrichSubtitleTracks(msg.subtitleAttachments?.tracks, msg.pageUrl),
     ]);
     const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "");
     const res = await this.bridge.request({
@@ -177,8 +181,26 @@ class AdmSubtitleBridge {
       filename: titleName || null,
       headers,
       proxy_override: proxyOverride,
-      subtitle_attachments: msg.subtitleAttachments,
+      subtitle_attachments: { ...msg.subtitleAttachments, tracks: enrichedTracks },
     });
+    return { ok: true, res };
+  }
+
+  async downloadManifestWithEnrichedSubtitles(msg) {
+    const [headers, proxyOverride, enrichedTracks] = await Promise.all([
+      buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
+      AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
+      this.enrichSubtitleTracks(msg.selection?.subtitle_attachments?.tracks, msg.pageUrl),
+    ]);
+    const selection = {
+      ...msg.selection,
+      subtitle_attachments: { ...msg.selection.subtitle_attachments, tracks: enrichedTracks },
+    };
+    const payload = AdmMediaFilter.buildDownloadActionPayload(
+      { mediaUrl: msg.mediaUrl, mediaKind: msg.mediaKind, pageTitle: msg.pageTitle },
+      { headers, selection, proxyOverride, filename: msg.filename || msg.pageTitle || "" }
+    );
+    const res = await this.bridge.request(payload);
     return { ok: true, res };
   }
 
@@ -203,15 +225,14 @@ class AdmSubtitleBridge {
       (async () => {
         try {
           const res = await this.downloadSubtitles(msg);
-          if (
+          const downsubRecommended =
             res.type === "subtitles_download_result" &&
-            res.downsub_url &&
-            (!res.output_paths || res.output_paths.length === 0)
-          ) {
-            await this.openDownSubFallback(msg.pageUrl, msg.pageTitle || "", null, true);
-          }
+            !!res.downsub_url &&
+            (!res.output_paths || res.output_paths.length === 0);
           sendResponse({
-            ok: res.type === "subtitles_download_result",
+            ok: res.type === "subtitles_download_result" && !downsubRecommended,
+            downsubRecommended,
+            downsubUrl: res.downsub_url || null,
             result: res,
             error: res.type === "error" ? res.message : null,
           });
@@ -227,6 +248,13 @@ class AdmSubtitleBridge {
       msg.subtitleAttachments?.tracks?.length > 0
     ) {
       this.bridge.replyAsync(this.downloadDirectVideoWithSubtitles(msg), sendResponse);
+      return { handled: true, async: true };
+    }
+    if (
+      msg.kind === "popup_download_media" &&
+      msg.selection?.subtitle_attachments?.tracks?.length > 0
+    ) {
+      this.bridge.replyAsync(this.downloadManifestWithEnrichedSubtitles(msg), sendResponse);
       return { handled: true, async: true };
     }
     return { handled: false, async: false };

@@ -234,12 +234,7 @@ pub fn AddDownloadDialog(
                             }
                         }
                         label { class: "adm-check-row", style: "margin-top: 6px;",
-                            input {
-                                r#type: "checkbox",
-                                "data-testid": "chk-open-publish-draft",
-                                checked: *open_publish_on_complete.read(),
-                                onchange: move |evt| open_publish_on_complete.set(evt.checked()),
-                            }
+                            input { r#type: "checkbox", "data-testid": "chk-open-publish-draft", checked: *open_publish_on_complete.read(), onchange: move |evt| open_publish_on_complete.set(evt.checked()) }
                             span { "{s.creator.chk_open_publish_on_complete}" }
                         }
                     }
@@ -339,7 +334,6 @@ pub fn AddDownloadDialog(
                         }
                     }
 
-                    // Inline Remote ZIP Preview Results
                     if let Some(err) = zip_error.read().as_ref() {
                         div { class: "adm-inline-error", "{err}" }
                     }
@@ -347,9 +341,7 @@ pub fn AddDownloadDialog(
                         div { class: "adm-zip-preview-box", "data-testid": "add-download-zip-preview",
                             div { class: "adm-insp-section-head",
                                 span { class: "adm-insp-section-title", "{insp.zip_title}" }
-                                span { class: "adm-insp-stat num",
-                                    "{list.len()} {insp.zip_entries_count} · {format_bytes(*zip_total_bytes.read())}"
-                                }
+                                span { class: "adm-insp-stat num", "{list.len()} {insp.zip_entries_count} · {format_bytes(*zip_total_bytes.read())}" }
                             }
                             if list.is_empty() {
                                 div { class: "adm-insp-empty", "{insp.zip_empty}" }
@@ -358,12 +350,10 @@ pub fn AddDownloadDialog(
                                     for item in list.iter().take(100) {
                                         div { key: "add-zip-{item.path}", class: "adm-zip-row",
                                             span { class: "adm-zip-path", title: "{item.path}",
-                                                if item.is_dir { "📁 " } else { "" }
+                                                if item.is_dir { "📁 " }
                                                 "{item.path}"
                                             }
-                                            span { class: "adm-zip-sizes num",
-                                                "{format_bytes(item.compressed_size)} → {format_bytes(item.uncompressed_size)}"
-                                            }
+                                            span { class: "adm-zip-sizes num", "{format_bytes(item.compressed_size)} → {format_bytes(item.uncompressed_size)}" }
                                         }
                                     }
                                 }
@@ -458,12 +448,8 @@ pub fn AddDownloadDialog(
                                     &password_input.read(),
                                 );
                                 if *open_publish_on_complete.read() {
-                                    headers.insert(
-                                        "X-ADM-Publish-Draft-On-Complete".into(),
-                                        "1".into(),
-                                    );
+                                    headers.insert("X-ADM-Publish-Draft-On-Complete".into(), "1".into());
                                 }
-
                                 let prefs = {
                                     let mut st = state.write();
                                     st.prefs.push_url_history(&url);

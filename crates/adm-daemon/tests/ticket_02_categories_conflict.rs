@@ -247,6 +247,7 @@ async fn category_crud_and_auto_subdirectory_archiving() {
             conflict_policy: None,
             description: None,
             expected_checksum: None,
+            open_publish_draft_on_complete: false,
         },
     )
     .await;
