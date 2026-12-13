@@ -47,6 +47,13 @@ pub fn ToolbarCustomizer(
 
     rsx! {
         div {
+            class: "adm-popover-backdrop",
+            onclick: move |evt| {
+                evt.stop_propagation();
+                open.set(false);
+            },
+        }
+        div {
             class: "adm-popover adm-toolbar-popover",
             "data-testid": "toolbar-customizer-popover",
             onclick: move |evt| evt.stop_propagation(),

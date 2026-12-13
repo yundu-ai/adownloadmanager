@@ -10,10 +10,10 @@ use crate::components::shell::quota_gauge::QuotaMiniGauge;
 use crate::i18n::tr;
 use crate::icons::{
     IconArrowDown, IconCalendar, IconCheckCircle, IconClock, IconFilm, IconFolder, IconGlobe,
-    IconInbox, IconKey, IconPauseCircle, IconPlay, IconQueueDownload, IconQueueSync, IconSliders,
-    IconStop,
+    IconInbox, IconKey, IconPauseCircle, IconPlay, IconPuzzle, IconQueueDownload, IconQueueSync,
+    IconSliders, IconStop,
 };
-use crate::state::{ActiveView, ConnectionStatus, DesktopState, SidebarFilter};
+use crate::state::{ActiveView, ConnectionStatus, DesktopState, SettingsTab, SidebarFilter};
 
 #[component]
 pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
@@ -21,6 +21,7 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let collapsed = snap.ui.sidebar_collapsed;
     let lang = snap.ui.language;
     let active_view = snap.ui.active_view;
+    let active_settings_tab = snap.ui.active_settings_tab;
     let filter = snap.filter.clone();
     let counts = snap.sidebar_counts();
     let categories = snap.categories.clone();
@@ -31,9 +32,11 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let grabber_count = snap.grabber_projects.len();
     let publish_count = snap.creator.publish_tasks.len();
     let account_count = snap.creator.publish_accounts.len();
+    let plugin_count = snap.plugins.plugins.len();
     let conn_status = snap.connection.status.clone();
     let portable = snap.connection.portable_mode;
     drop(snap);
+    let ipc_plugins = ipc.clone();
 
     let s = tr(lang);
     let sidebar_class = if collapsed {
@@ -356,6 +359,27 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             span { class: "adm-nav-count num", "{account_count}" }
                         }
                     }
+                    button {
+                        class: if active_view == ActiveView::Settings && active_settings_tab == SettingsTab::Plugins {
+                            "adm-nav-item is-active"
+                        } else {
+                            "adm-nav-item"
+                        },
+                        title: "{s.settings.nav_plugins}",
+                        "data-testid": "nav-plugins",
+                        onclick: move |_| {
+                            let mut st = state.write();
+                            st.ui.active_view = ActiveView::Settings;
+                            st.ui.active_settings_tab = SettingsTab::Plugins;
+                            drop(st);
+                            ipc_plugins.send(MessageBody::ListPlugins);
+                        },
+                        span { class: "adm-nav-icon", IconPuzzle {} }
+                        span { class: "adm-nav-label", "{s.settings.nav_plugins}" }
+                        if plugin_count > 0 {
+                            span { class: "adm-nav-count num", "{plugin_count}" }
+                        }
+                    }
                 }
 
                 // Saved Grabber Projects section with crawling pulse, schedule clock & right-click menu
@@ -366,10 +390,18 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             div { class: "adm-sidebar-footer",
                 QuotaMiniGauge { state, collapsed, lang }
                 button {
-                    class: if active_view == ActiveView::Settings { "adm-nav-item is-active" } else { "adm-nav-item" },
+                    class: if active_view == ActiveView::Settings && active_settings_tab != SettingsTab::Plugins {
+                        "adm-nav-item is-active"
+                    } else {
+                        "adm-nav-item"
+                    },
                     title: "{s.sidebar.nav_settings}",
                     onclick: move |_| {
-                        state.write().ui.active_view = ActiveView::Settings;
+                        let mut st = state.write();
+                        if st.ui.active_view == ActiveView::Settings && st.ui.active_settings_tab == SettingsTab::Plugins {
+                            st.ui.active_settings_tab = SettingsTab::General;
+                        }
+                        st.ui.active_view = ActiveView::Settings;
                     },
                     span { class: "adm-nav-icon", IconSliders {} }
                     span { class: "adm-nav-label", "{s.sidebar.nav_settings}" }

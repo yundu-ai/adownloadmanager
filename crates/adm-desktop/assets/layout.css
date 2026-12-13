@@ -12,6 +12,8 @@
 
 /* Top Bar */
 .adm-topbar {
+  position: relative;
+  z-index: 45;
   height: 52px;
   flex-shrink: 0;
   display: flex;
@@ -20,7 +22,7 @@
   padding: 0 12px;
   background: var(--sidebar);
   border-bottom: var(--border-width) solid var(--border);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .adm-topbar-left {
@@ -422,12 +424,12 @@
 
 /* Responsive compaction so TopBar & Sidebar never clip at 1280px or 900px viewports */
 @media (max-width: 1360px) {
-  .adm-topbar-left .adm-btn:not(.adm-btn-primary) {
+  .adm-topbar-left > .adm-btn:not(.adm-btn-primary) {
     width: 32px;
     padding: 0;
   }
 
-  .adm-topbar-left .adm-btn:not(.adm-btn-primary) span {
+  .adm-topbar-left > .adm-btn:not(.adm-btn-primary) span {
     display: none;
   }
 }
