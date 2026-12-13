@@ -37,6 +37,7 @@ class PendingOfferManager {
 
 function sanitizeTitleFilename(title) {
   const cleaned = String(title || "")
+    // oxlint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
     .replace(/\s+/g, " ")
     .trim()

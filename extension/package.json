@@ -1,0 +1,5 @@
+{
+  "name": "@adm/extension-standalone",
+  "private": true,
+  "type": "commonjs"
+}

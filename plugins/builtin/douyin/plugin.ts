@@ -70,10 +70,13 @@ function collapseWhitespace(text: unknown): string {
 }
 
 function sanitizeFilenameSegment(text: unknown): string {
-  return collapseWhitespace(text)
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/^[.\s]+|[.\s]+$/g, "")
+  return (
+    collapseWhitespace(text)
+      // oxlint-disable-next-line no-control-regex
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+      .replace(/\s+/g, " ")
+      .replace(/^[.\s]+|[.\s]+$/g, "")
+  )
 }
 
 function stripPlatformSuffix(text: string): string {

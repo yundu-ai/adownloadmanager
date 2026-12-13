@@ -316,12 +316,15 @@
   }
 
   function sanitizeBaseName(raw) {
-    return String(raw || "")
-      .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
-      .replace(/\s+/g, " ")
-      .trim()
-      .replace(/^\.+|\.+$/g, "")
-      .slice(0, 160)
+    return (
+      String(raw || "")
+        // oxlint-disable-next-line no-control-regex
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^\.+|\.+$/g, "")
+        .slice(0, 160)
+    )
   }
 
   function extractUrlFilename(urlStr) {

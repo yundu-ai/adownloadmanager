@@ -9,10 +9,13 @@ function collapseWhitespace(text) {
 }
 
 function sanitizeFilenameSegment(text) {
-  return collapseWhitespace(text)
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/^[.\s]+|[.\s]+$/g, "")
+  return (
+    collapseWhitespace(text)
+      // oxlint-disable-next-line no-control-regex
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+      .replace(/\s+/g, " ")
+      .replace(/^[.\s]+|[.\s]+$/g, "")
+  )
 }
 
 function truncateChars(text, maxLen) {
@@ -24,6 +27,7 @@ function truncateChars(text, maxLen) {
     .replace(/[.\s\-_]+$/u, "")
 }
 
+// oxlint-disable-next-line no-unused-vars -- invoked by the ADM host runtime
 function on_capture_enrich(req) {
   const settings = typeof adm !== "undefined" && typeof adm.getSettings === "function" ? adm.getSettings() : {}
   const template =
