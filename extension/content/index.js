@@ -1,64 +1,76 @@
 // Content Script: injects MAIN-world sniffer, applies host Site Rules & MediaPanelSettings,
 // inspects direct DOM <video>/<audio>/<track> elements, powers the Shadow DOM floating bar,
 // collects links for bulk capture, and handles customizable dual hotkeys.
-(() => {
-  if (window.__adm_cs_init__) return;
-  window.__adm_cs_init__ = true;
+;(() => {
+  if (window.__adm_cs_init__) return
+  window.__adm_cs_init__ = true
 
-  let matchedRules = [];
-  let forceCaptureHotkey = "Alt+Shift";
-  let bypassCaptureHotkey = "Alt";
+  let matchedRules = []
+  let forceCaptureHotkey = "Alt+Shift"
+  let bypassCaptureHotkey = "Alt"
   let mediaPanelSettings = globalThis.AdmMediaFilter
     ? globalThis.AdmMediaFilter.normalizeMediaPanelSettings(null)
-    : null;
-  let currentModifierMode = "normal";
-  let domScanTimer = null;
-  const reportedDomUrls = new Set();
-  const heldKeys = new Set();
-  let latestTimedtextContext = null;
-  let tabSubtitleState = { tracks: [], translationLanguages: [] };
-  const captureEnricher = globalThis.AdmEnrichmentView?.createCaptureEnrichCoordinator?.(extractPageTitle) || null;
-  if (captureEnricher) window.__adm_capture_enricher__ = captureEnricher;
+    : null
+  let currentModifierMode = "normal"
+  let domScanTimer = null
+  const reportedDomUrls = new Set()
+  const heldKeys = new Set()
+  let latestTimedtextContext = null
+  const tabSubtitleState = { tracks: [], translationLanguages: [] }
+  const captureEnricher = globalThis.AdmEnrichmentView?.createCaptureEnrichCoordinator?.(extractPageTitle) || null
+  if (captureEnricher) window.__adm_capture_enricher__ = captureEnricher
 
   // Inject MAIN-world MSE binder & media sniffer at document_start
   try {
     for (const rel of ["content/mse_hook.js", "content/document.js"]) {
-      const s = document.createElement("script");
-      s.src = chrome.runtime.getURL(rel);
-      s.onload = () => { s.remove(); if (rel === "content/document.js") pushRulesToMainWorld(); };
-      (document.head || document.documentElement).appendChild(s);
+      const s = document.createElement("script")
+      s.src = chrome.runtime.getURL(rel)
+      s.onload = () => {
+        s.remove()
+        if (rel === "content/document.js") pushRulesToMainWorld()
+      }
+      ;(document.head || document.documentElement).appendChild(s)
     }
   } catch {}
 
   function pushRulesToMainWorld() {
-    try { window.postMessage({ channel: "__ADM_SITE_RULES__", rules: matchedRules, captureRules: captureEnricher?.getRules() || [], mediaPanel: mediaPanelSettings }, "*"); } catch {}
+    try {
+      window.postMessage(
+        {
+          channel: "__ADM_SITE_RULES__",
+          rules: matchedRules,
+          captureRules: captureEnricher?.getRules() || [],
+          mediaPanel: mediaPanelSettings,
+        },
+        "*",
+      )
+    } catch {}
   }
 
   function extractPageTitle() {
     for (const rule of [...(captureEnricher?.getRules() || []), ...matchedRules]) {
       if (rule.title_selector) {
         try {
-          const el = document.querySelector(rule.title_selector);
-          const txt = el?.getAttribute?.("content") || el?.textContent || "";
-          if (txt.trim()) return txt.trim();
+          const el = document.querySelector(rule.title_selector)
+          const txt = el?.getAttribute?.("content") || el?.textContent || ""
+          if (txt.trim()) return txt.trim()
         } catch {}
       }
     }
-    const ogTitle =
-      document.head?.querySelector('meta[property="og:title"]')?.getAttribute("content") || "";
-    return (document.title || ogTitle || "").trim();
+    const ogTitle = document.head?.querySelector('meta[property="og:title"]')?.getAttribute("content") || ""
+    return (document.title || ogTitle || "").trim()
   }
 
   function reportSniffedMedia(entryInput, bypassFilter = false) {
-    if (!entryInput || !entryInput.mediaUrl) return;
-    let mediaUrl = entryInput.mediaUrl;
-    let mediaKind = entryInput.mediaKind || "";
-    let isDrmHint = !!entryInput.isDrmHint;
-    let isLive = !!entryInput.isLive;
-    let sizeBytes = typeof entryInput.sizeBytes === "number" ? entryInput.sizeBytes : null;
-    let mime = entryInput.mime || entryInput.contentType || null;
-    let label = entryInput.label || null;
-    let trackMeta = null;
+    if (!entryInput || !entryInput.mediaUrl) return
+    let mediaUrl = entryInput.mediaUrl
+    let mediaKind = entryInput.mediaKind || ""
+    let isDrmHint = !!entryInput.isDrmHint
+    let isLive = !!entryInput.isLive
+    let sizeBytes = typeof entryInput.sizeBytes === "number" ? entryInput.sizeBytes : null
+    const mime = entryInput.mime || entryInput.contentType || null
+    let label = entryInput.label || null
+    let trackMeta = null
 
     if (!bypassFilter && globalThis.AdmMediaFilter) {
       const classified = globalThis.AdmStreamPairing
@@ -68,25 +80,25 @@
             entryInput.preview || "",
             mediaPanelSettings,
             sizeBytes,
-            globalThis.AdmMediaFilter
+            globalThis.AdmMediaFilter,
           )
         : globalThis.AdmMediaFilter.classifyMediaWithSettings(
             mediaUrl,
             mime || "",
             entryInput.preview || "",
             mediaPanelSettings,
-            sizeBytes
-          );
-      if (!classified) return;
-      mediaUrl = classified.mediaUrl || mediaUrl;
-      mediaKind = classified.kind;
-      isDrmHint = isDrmHint || classified.isDrmHint;
-      isLive = isLive || classified.isLive;
-      if (sizeBytes == null && classified.sizeBytes != null) sizeBytes = classified.sizeBytes;
-      trackMeta = classified.trackMeta || null;
-      if (!label && trackMeta?.label) label = trackMeta.label;
+            sizeBytes,
+          )
+      if (!classified) return
+      mediaUrl = classified.mediaUrl || mediaUrl
+      mediaKind = classified.kind
+      isDrmHint = isDrmHint || classified.isDrmHint
+      isLive = isLive || classified.isLive
+      if (sizeBytes == null && classified.sizeBytes != null) sizeBytes = classified.sizeBytes
+      trackMeta = classified.trackMeta || null
+      if (!label && trackMeta?.label) label = trackMeta.label
     }
-    if (!mediaKind) return;
+    if (!mediaKind) return
 
     const entry = {
       mediaUrl,
@@ -102,21 +114,21 @@
       isDrmHint,
       isLive,
       sizeBytes,
-    };
-    window.__adm_floating_bar__?.addMedia(entry);
-    chrome.runtime.sendMessage({ kind: "media_sniffed", ...entry }).catch(() => {});
-    captureEnricher?.markTargetAndSchedule();
+    }
+    window.__adm_floating_bar__?.addMedia(entry)
+    chrome.runtime.sendMessage({ kind: "media_sniffed", ...entry }).catch(() => {})
+    captureEnricher?.markTargetAndSchedule()
   }
 
   function reportSniffedSubtitles(tracks, translationLanguages, replaceProtocol, replaceCid) {
-    if (!globalThis.AdmSubtitles) return;
+    if (!globalThis.AdmSubtitles) return
     tabSubtitleState.tracks = globalThis.AdmSubtitles.mergeAndDeduplicateSubtitles(
       tabSubtitleState.tracks,
       tracks || [],
-      { replaceProtocol, replaceCid }
-    );
+      { replaceProtocol, replaceCid },
+    )
     if (Array.isArray(translationLanguages) && translationLanguages.length > 0) {
-      tabSubtitleState.translationLanguages = translationLanguages;
+      tabSubtitleState.translationLanguages = translationLanguages
     }
     const payload = {
       kind: "subtitles_sniffed",
@@ -127,15 +139,15 @@
       replaceCid: replaceCid || null,
       pageUrl: location.href,
       pageTitle: extractPageTitle(),
-    };
-    window.__adm_floating_bar__?.setSubtitles?.(payload);
-    chrome.runtime.sendMessage(payload).catch(() => {});
-    captureEnricher?.markTargetAndSchedule();
+    }
+    window.__adm_floating_bar__?.setSubtitles?.(payload)
+    chrome.runtime.sendMessage(payload).catch(() => {})
+    captureEnricher?.markTargetAndSchedule()
   }
 
   function scanDomMedia() {
     if (globalThis.AdmSubtitles && document?.querySelectorAll) {
-      const trackEls = Array.from(document.querySelectorAll("video track[src], audio track[src]"));
+      const trackEls = Array.from(document.querySelectorAll("video track[src], audio track[src]"))
       if (trackEls.length > 0) {
         const subTracks = globalThis.AdmSubtitles.extractDomTrackSubtitles(
           trackEls.map((el) => ({
@@ -145,101 +157,99 @@
             kind: el.getAttribute("kind") || "subtitles",
             default: el.hasAttribute("default"),
           })),
-          location.href
-        );
-        if (subTracks.length > 0) reportSniffedSubtitles(subTracks, [], null, null);
+          location.href,
+        )
+        if (subTracks.length > 0) reportSniffedSubtitles(subTracks, [], null, null)
       }
     }
-    if (!globalThis.AdmPanelModel || !document?.querySelectorAll) return;
+    if (!globalThis.AdmPanelModel || !document?.querySelectorAll) return
     const found = globalThis.AdmPanelModel.collectDomMediaElements(
       document,
       location.href,
       extractPageTitle(),
-      mediaPanelSettings
-    );
+      mediaPanelSettings,
+    )
     for (const item of found) {
-      if (reportedDomUrls.has(item.mediaUrl)) continue;
-      reportedDomUrls.add(item.mediaUrl);
-      reportSniffedMedia(item, true);
+      if (reportedDomUrls.has(item.mediaUrl)) continue
+      reportedDomUrls.add(item.mediaUrl)
+      reportSniffedMedia(item, true)
     }
   }
 
   function scheduleDomMediaScan() {
-    if (domScanTimer) return;
+    if (domScanTimer) return
     domScanTimer = setTimeout(() => {
-      domScanTimer = null;
-      scanDomMedia();
-    }, 450);
+      domScanTimer = null
+      scanDomMedia()
+    }, 450)
   }
 
   function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey, mediaPanel, subtitlePreferences, captureRules) {
     if (globalThis.AdmRules) {
-      matchedRules = globalThis.AdmRules.matchSiteRulesForHost(location.hostname, allRules || []);
+      matchedRules = globalThis.AdmRules.matchSiteRulesForHost(location.hostname, allRules || [])
     }
     if (typeof autoBest === "boolean") {
-      window.__adm_floating_bar__?.setAutoBestQuality(autoBest);
+      window.__adm_floating_bar__?.setAutoBestQuality(autoBest)
     }
     if (subtitlePreferences) {
-      window.__adm_floating_bar__?.setSubtitlePreferences?.(subtitlePreferences);
+      window.__adm_floating_bar__?.setSubtitlePreferences?.(subtitlePreferences)
     }
     if (typeof forceHotkey === "string" && forceHotkey.trim()) {
-      forceCaptureHotkey = forceHotkey.trim();
+      forceCaptureHotkey = forceHotkey.trim()
     }
     if (typeof bypassHotkey === "string" && bypassHotkey.trim()) {
-      bypassCaptureHotkey = bypassHotkey.trim();
+      bypassCaptureHotkey = bypassHotkey.trim()
     }
     if (mediaPanel !== undefined && globalThis.AdmMediaFilter) {
-      mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(mediaPanel);
-      window.__adm_floating_bar__?.setMediaPanelSettings(mediaPanelSettings);
-      window.__adm_selection_bubble__?.setMediaPanelSettings(mediaPanelSettings);
-      reportedDomUrls.clear();
-      scheduleDomMediaScan();
+      mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(mediaPanel)
+      window.__adm_floating_bar__?.setMediaPanelSettings(mediaPanelSettings)
+      window.__adm_selection_bubble__?.setMediaPanelSettings(mediaPanelSettings)
+      reportedDomUrls.clear()
+      scheduleDomMediaScan()
     }
-    captureEnricher?.syncRules(captureRules, allRules, matchedRules);
-    pushRulesToMainWorld();
+    captureEnricher?.syncRules(captureRules, allRules, matchedRules)
+    pushRulesToMainWorld()
   }
 
   function collectDomLinks(scope) {
-    const raw = [];
-    const pushNodeLinks = (root) => {
-      if (!root?.querySelectorAll) return;
+    const raw = []
+    function pushNodeLinks(root) {
+      if (!root?.querySelectorAll) return
       for (const a of root.querySelectorAll("a[href]")) {
-        raw.push({ href: a.getAttribute("href"), text: a.textContent || "", kind: "link" });
+        raw.push({ href: a.getAttribute("href"), text: a.textContent || "", kind: "link" })
       }
       for (const m of root.querySelectorAll("video[src], video source[src]")) {
-        raw.push({ href: m.getAttribute("src"), text: "", kind: "video" });
+        raw.push({ href: m.getAttribute("src"), text: "", kind: "video" })
       }
       for (const m of root.querySelectorAll("audio[src], audio source[src]")) {
-        raw.push({ href: m.getAttribute("src"), text: "", kind: "audio" });
+        raw.push({ href: m.getAttribute("src"), text: "", kind: "audio" })
       }
       for (const img of root.querySelectorAll("img[src]")) {
-        raw.push({ href: img.getAttribute("src"), text: img.getAttribute("alt") || "", kind: "image" });
+        raw.push({ href: img.getAttribute("src"), text: img.getAttribute("alt") || "", kind: "image" })
       }
-    };
+    }
 
     if (scope === "selection") {
-      const sel = window.getSelection();
+      const sel = window.getSelection()
       if (sel && sel.rangeCount > 0) {
         for (let i = 0; i < sel.rangeCount; i++) {
-          const frag = sel.getRangeAt(i).cloneContents();
-          pushNodeLinks(frag);
+          const frag = sel.getRangeAt(i).cloneContents()
+          pushNodeLinks(frag)
         }
-        const text = sel.toString() || "";
+        const text = sel.toString() || ""
         for (const m of text.matchAll(/https?:\/\/[^\s"'<>()]+/gi)) {
-          raw.push({ href: m[0], text: "", kind: "link" });
+          raw.push({ href: m[0], text: "", kind: "link" })
         }
       }
     } else {
-      pushNodeLinks(document);
+      pushNodeLinks(document)
     }
 
-    return globalThis.AdmBulk
-      ? globalThis.AdmBulk.extractLinksFromEntries(raw, location.href)
-      : [];
+    return globalThis.AdmBulk ? globalThis.AdmBulk.extractLinksFromEntries(raw, location.href) : []
   }
 
-  window.__adm_collect_dom_links__ = collectDomLinks;
-  window.__adm_extract_page_title__ = extractPageTitle;
+  window.__adm_collect_dom_links__ = collectDomLinks
+  window.__adm_extract_page_title__ = extractPageTitle
 
   chrome.runtime
     .sendMessage({ kind: "get_site_rules" })
@@ -252,28 +262,28 @@
           resp.bypassCaptureHotkey,
           resp.mediaPanel,
           resp.subtitlePreferences,
-          resp.captureRules
-        );
+          resp.captureRules,
+        )
       }
     })
-    .catch(() => {});
+    .catch(() => {})
 
-  const startDomWatcher = () => {
-    scanDomMedia();
+  function startDomWatcher() {
+    scanDomMedia()
     if (document.body) {
-      const mo = new MutationObserver(() => scheduleDomMediaScan());
-      mo.observe(document.body, { childList: true, subtree: true });
+      const mo = new MutationObserver(() => scheduleDomMediaScan())
+      mo.observe(document.body, { childList: true, subtree: true })
     }
-  };
-  document.addEventListener("play", () => captureEnricher?.schedule(true), true);
+  }
+  document.addEventListener("play", () => captureEnricher?.schedule(true), true)
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", startDomWatcher, { once: true });
+    document.addEventListener("DOMContentLoaded", startDomWatcher, { once: true })
   } else {
-    startDomWatcher();
+    startDomWatcher()
   }
 
   window.addEventListener("message", (ev) => {
-    if (ev.source !== window || !ev.data) return;
+    if (ev.source !== window || !ev.data) return
     if (ev.data.channel === "__ADM_MEDIA_SNIFF__") {
       reportSniffedMedia(
         {
@@ -286,94 +296,79 @@
           isDrmHint: ev.data.isDrmHint,
           isLive: ev.data.isLive,
         },
-        false
-      );
+        false,
+      )
     } else if (ev.data.channel === "__ADM_TIMEDTEXT_CONTEXT__" && globalThis.AdmSubtitles) {
-      const ctx = globalThis.AdmSubtitles.captureTimedtextContext(ev.data.url);
+      const ctx = globalThis.AdmSubtitles.captureTimedtextContext(ev.data.url)
       if (ctx) {
-        latestTimedtextContext = ctx;
+        latestTimedtextContext = ctx
         const refreshed = tabSubtitleState.tracks.map((t) =>
           t.protocol === "youtube_timedtext"
             ? { ...t, url: globalThis.AdmSubtitles.attachTimedtextContext(t.url, ctx, t.target_language) }
-            : t
-        );
-        if (refreshed.length > 0) reportSniffedSubtitles(refreshed, [], "youtube_timedtext", null);
+            : t,
+        )
+        if (refreshed.length > 0) reportSniffedSubtitles(refreshed, [], "youtube_timedtext", null)
       }
     } else if (ev.data.channel === "__ADM_SUBTITLE_SNIFF__" && globalThis.AdmSubtitles) {
       const classified = globalThis.AdmSubtitles.classifySubtitleResponse(
         ev.data.url,
         ev.data.contentType || "",
-        ev.data.preview || ""
-      );
+        ev.data.preview || "",
+      )
       if (classified) {
         reportSniffedSubtitles(
-          [{
-            id: `sniff_${classified.formatHint}_${String(ev.data.url).slice(-24)}`,
-            url: ev.data.url,
-            language: "und",
-            label: `Subtitle (${classified.formatHint.toUpperCase()})`,
-            source_kind: "generic",
-            format_hint: classified.formatHint,
-            is_default: false,
-            is_translatable: false,
-            base_track_id: null,
-            target_language: null,
-            protocol: "generic",
-            headers: { Referer: location.href },
-          }],
+          [
+            {
+              id: `sniff_${classified.formatHint}_${String(ev.data.url).slice(-24)}`,
+              url: ev.data.url,
+              language: "und",
+              label: `Subtitle (${classified.formatHint.toUpperCase()})`,
+              source_kind: "generic",
+              format_hint: classified.formatHint,
+              is_default: false,
+              is_translatable: false,
+              base_track_id: null,
+              target_language: null,
+              protocol: "generic",
+              headers: { Referer: location.href },
+            },
+          ],
           [],
           null,
-          null
-        );
+          null,
+        )
       }
     } else if (ev.data.channel === "__ADM_SUBTITLE_PLAYER_DATA__" && globalThis.AdmSubtitles) {
       if (ev.data.protocol === "youtube_timedtext" && ev.data.data) {
-        const yt = globalThis.AdmSubtitles.extractYouTubeTracks(ev.data.data, latestTimedtextContext);
+        const yt = globalThis.AdmSubtitles.extractYouTubeTracks(ev.data.data, latestTimedtextContext)
         if (yt.tracks.length > 0) {
-          reportSniffedSubtitles(yt.tracks, yt.translationLanguages, "youtube_timedtext", null);
+          reportSniffedSubtitles(yt.tracks, yt.translationLanguages, "youtube_timedtext", null)
         }
       }
     } else if (ev.data.channel === "__ADM_BLOB_BINDING__" && ev.data.blobUrl && ev.data.mediaUrl) {
-      window.__adm_floating_bar__?.bindBlobMedia?.(ev.data.blobUrl, ev.data.mediaUrl, ev.data.mime);
+      window.__adm_floating_bar__?.bindBlobMedia?.(ev.data.blobUrl, ev.data.mediaUrl, ev.data.mime)
     } else if (ev.data.channel === "__ADM_CAPTURE_SNAPSHOT__" && ev.data.globals) {
-      captureEnricher?.onGlobalsSnapshot(ev.data.globals);
+      captureEnricher?.onGlobalsSnapshot(ev.data.globals)
     } else if (ev.data.channel === "__ADM_RULE_INSPECT__" && globalThis.AdmRules) {
-      captureEnricher?.onRuleResponse(ev.data.url, ev.data.text);
+      captureEnricher?.onRuleResponse(ev.data.url, ev.data.text)
       for (const rule of captureEnricher?.getInspectRules(matchedRules) || matchedRules) {
-        const extracted = globalThis.AdmRules.extractMediaFromSiteRule(
-          rule,
-          ev.data.url,
-          ev.data.text
-        );
+        const extracted = globalThis.AdmRules.extractMediaFromSiteRule(rule, ev.data.url, ev.data.text)
         for (const item of extracted) {
-          reportSniffedMedia(
-            { mediaUrl: item.mediaUrl, mediaKind: item.mediaKind, isDrmHint: false },
-            true
-          );
+          reportSniffedMedia({ mediaUrl: item.mediaUrl, mediaKind: item.mediaKind, isDrmHint: false }, true)
         }
         if (globalThis.AdmSubtitles) {
-          const subRes = globalThis.AdmSubtitles.extractSubtitlesFromSiteRule(
-            rule,
-            ev.data.url,
-            ev.data.text,
-            { timedtextContext: latestTimedtextContext }
-          );
+          const subRes = globalThis.AdmSubtitles.extractSubtitlesFromSiteRule(rule, ev.data.url, ev.data.text, {
+            timedtextContext: latestTimedtextContext,
+          })
           if (subRes.tracks.length > 0) {
             const replaceProto =
-              subRes.protocol === "bilibili_bcc" || subRes.protocol === "youtube_timedtext"
-                ? subRes.protocol
-                : null;
-            reportSniffedSubtitles(
-              subRes.tracks,
-              subRes.translationLanguages,
-              replaceProto,
-              subRes.cid
-            );
+              subRes.protocol === "bilibili_bcc" || subRes.protocol === "youtube_timedtext" ? subRes.protocol : null
+            reportSniffedSubtitles(subRes.tracks, subRes.translationLanguages, replaceProto, subRes.cid)
           }
         }
       }
     }
-  });
+  })
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.kind === "site_rules_updated") {
@@ -384,31 +379,31 @@
         msg.bypassCaptureHotkey,
         msg.mediaPanel,
         msg.subtitlePreferences,
-        msg.captureRules
-      );
+        msg.captureRules,
+      )
     } else if (msg?.kind === "tab_media_detected" && msg.entry) {
-      window.__adm_floating_bar__?.addMedia(msg.entry);
-      if (!msg.entry.enrichedFilename && !msg.entry.enrichedTitle) captureEnricher?.markTargetAndSchedule();
+      window.__adm_floating_bar__?.addMedia(msg.entry)
+      if (!msg.entry.enrichedFilename && !msg.entry.enrichedTitle) captureEnricher?.markTargetAndSchedule()
     } else if (msg?.kind === "tab_media_enriched") {
-      window.__adm_floating_bar__?.applyEnrichment?.(msg);
+      window.__adm_floating_bar__?.applyEnrichment?.(msg)
     } else if (msg?.kind === "tab_subtitles_detected" && msg.state) {
-      window.__adm_floating_bar__?.setSubtitles?.(msg.state);
+      window.__adm_floating_bar__?.setSubtitles?.(msg.state)
     } else if (msg?.kind === "collect_page_links") {
       sendResponse({
         links: collectDomLinks(msg.scope || "all"),
         pageUrl: location.href,
         pageTitle: extractPageTitle(),
-      });
-      return false;
+      })
+      return false
     } else if (msg?.kind === "adm_toast" && msg.message) {
-      window.__adm_selection_bubble__?.showToast(msg.message, !!msg.isError);
-      return false;
+      window.__adm_selection_bubble__?.showToast(msg.message, !!msg.isError)
+      return false
     }
-    return false;
-  });
+    return false
+  })
 
   // Cross-platform dual hotkey tracking (customizable force & bypass combos, including Ins/Del keys)
-  const computeHotkeyMode = (ev) => {
+  function computeHotkeyMode(ev) {
     const state = {
       altKey: !!ev?.altKey,
       shiftKey: !!ev?.shiftKey,
@@ -416,18 +411,18 @@
       metaKey: !!ev?.metaKey,
       key: ev?.key || null,
       pressedKeys: heldKeys,
-    };
+    }
     return globalThis.AdmBulk
       ? globalThis.AdmBulk.evaluateModifierHotkeys(state, forceCaptureHotkey, bypassCaptureHotkey)
       : state.altKey
-      ? "suppress"
-      : "normal";
-  };
+        ? "suppress"
+        : "normal"
+  }
 
-  const syncModifiers = (ev) => {
-    const mode = computeHotkeyMode(ev);
+  function syncModifiers(ev) {
+    const mode = computeHotkeyMode(ev)
     if (mode !== currentModifierMode) {
-      currentModifierMode = mode;
+      currentModifierMode = mode
       chrome.runtime
         .sendMessage({
           kind: "modifier_state",
@@ -435,62 +430,62 @@
           suppressed: mode === "suppress",
           forced: mode === "force",
         })
-        .catch(() => {});
+        .catch(() => {})
     }
-  };
+  }
   window.addEventListener(
     "keydown",
     (ev) => {
-      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key);
-      if (nk) heldKeys.add(nk);
-      syncModifiers(ev);
+      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key)
+      if (nk) heldKeys.add(nk)
+      syncModifiers(ev)
     },
-    true
-  );
+    true,
+  )
   window.addEventListener(
     "keyup",
     (ev) => {
-      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key);
-      if (nk) heldKeys.delete(nk);
+      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key)
+      if (nk) heldKeys.delete(nk)
       syncModifiers({
         altKey: ev.altKey,
         shiftKey: ev.shiftKey,
         ctrlKey: ev.ctrlKey,
         metaKey: ev.metaKey,
-      });
+      })
     },
-    true
-  );
+    true,
+  )
   window.addEventListener("blur", () => {
-    heldKeys.clear();
-    syncModifiers({ altKey: false, shiftKey: false, ctrlKey: false, metaKey: false });
-  });
+    heldKeys.clear()
+    syncModifiers({ altKey: false, shiftKey: false, ctrlKey: false, metaKey: false })
+  })
 
   // Force-capture click interception when holding configured force hotkey (default Alt+Shift / Option+Shift)
   document.addEventListener(
     "click",
     (e) => {
-      const mode = computeHotkeyMode(e);
-      if (mode !== "force") return;
-      const anchor = e.target?.closest?.("a[href]");
-      if (!anchor) return;
-      let resolved;
+      const mode = computeHotkeyMode(e)
+      if (mode !== "force") return
+      const anchor = e.target?.closest?.("a[href]")
+      if (!anchor) return
+      let resolved
       try {
-        resolved = new URL(anchor.getAttribute("href"), location.href).toString();
+        resolved = new URL(anchor.getAttribute("href"), location.href).toString()
       } catch {
-        return;
+        return
       }
-      if (!/^(https?|ftps?):\/\//i.test(resolved)) return;
-      e.preventDefault();
-      e.stopPropagation();
+      if (!/^(https?|ftps?):\/\//i.test(resolved)) return
+      e.preventDefault()
+      e.stopPropagation()
       chrome.runtime
         .sendMessage({
           kind: "force_capture_link",
           url: resolved,
           referer: location.href,
         })
-        .catch(() => {});
+        .catch(() => {})
     },
-    true
-  );
-})();
+    true,
+  )
+})()

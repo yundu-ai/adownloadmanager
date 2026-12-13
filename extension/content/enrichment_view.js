@@ -1,61 +1,61 @@
 // Plugin capture-enrichment UI helpers and content-script coordinator shared by Shadow DOM panel,
 // popup UI, panel_model, content/index, and Node tests.
-(function (root) {
+;(function (root) {
   const ENRICHMENT_PANEL_STYLES = `
     .adm-enrich-hdr { padding: 4px 6px 6px; margin-bottom: 5px; border-bottom: 1px solid #1e293b; }
     .adm-enrich-title { color: #e2e8f0; font-size: 11px; font-weight: 600; word-break: break-word; }
     .adm-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
     .adm-tag { background: #1e293b; color: #38bdf8; border: 1px solid #334155; border-radius: 999px; padding: 1px 6px; font-size: 10px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  `;
+  `
 
   function decorateMenuModel(model, entry) {
-    if (!model || typeof model !== "object") return model;
-    const enrichedName = entry?.enrichedFilename || entry?.filename || null;
+    if (!model || typeof model !== "object") return model
+    const enrichedName = entry?.enrichedFilename || entry?.filename || null
     if (enrichedName && !model.isStandalone && !model.isPairedSplit) {
-      model.suggestedTitle = enrichedName;
+      model.suggestedTitle = enrichedName
     }
-    model.enrichedTags = Array.isArray(entry?.enrichedTags) ? entry.enrichedTags : [];
-    return model;
+    model.enrichedTags = Array.isArray(entry?.enrichedTags) ? entry.enrichedTags : []
+    return model
   }
 
   function appendEnrichedHeaderToMenu(containerEl, entry) {
-    if (!containerEl || !entry) return;
-    const label = entry.enrichedFilename || entry.enrichedTitle || "";
-    const tags = Array.isArray(entry.enrichedTags) ? entry.enrichedTags.filter(Boolean).slice(0, 4) : [];
-    if (!label && tags.length === 0) return;
-    const box = document.createElement("div");
-    box.className = "adm-enrich-hdr";
+    if (!containerEl || !entry) return
+    const label = entry.enrichedFilename || entry.enrichedTitle || ""
+    const tags = Array.isArray(entry.enrichedTags) ? entry.enrichedTags.filter(Boolean).slice(0, 4) : []
+    if (!label && tags.length === 0) return
+    const box = document.createElement("div")
+    box.className = "adm-enrich-hdr"
     if (label) {
-      const titleEl = document.createElement("div");
-      titleEl.className = "adm-enrich-title";
-      titleEl.textContent = label;
-      box.appendChild(titleEl);
+      const titleEl = document.createElement("div")
+      titleEl.className = "adm-enrich-title"
+      titleEl.textContent = label
+      box.appendChild(titleEl)
     }
     if (tags.length > 0) {
-      const row = document.createElement("div");
-      row.className = "adm-tags";
+      const row = document.createElement("div")
+      row.className = "adm-tags"
       for (const tag of tags) {
-        const pill = document.createElement("span");
-        pill.className = "adm-tag";
-        pill.textContent = tag;
-        row.appendChild(pill);
+        const pill = document.createElement("span")
+        pill.className = "adm-tag"
+        pill.textContent = tag
+        row.appendChild(pill)
       }
-      box.appendChild(row);
+      box.appendChild(row)
     }
-    containerEl.appendChild(box);
+    containerEl.appendChild(box)
   }
 
   function appendPopupEnrichedTags(containerEl, entry) {
-    if (!containerEl || !Array.isArray(entry?.enrichedTags) || entry.enrichedTags.length === 0) return;
-    const row = document.createElement("div");
-    row.className = "tag-row";
+    if (!containerEl || !Array.isArray(entry?.enrichedTags) || entry.enrichedTags.length === 0) return
+    const row = document.createElement("div")
+    row.className = "tag-row"
     for (const tag of entry.enrichedTags.slice(0, 4)) {
-      const sp = document.createElement("span");
-      sp.className = "tag-pill";
-      sp.textContent = tag;
-      row.appendChild(sp);
+      const sp = document.createElement("span")
+      sp.className = "tag-pill"
+      sp.textContent = tag
+      row.appendChild(sp)
     }
-    containerEl.appendChild(row);
+    containerEl.appendChild(row)
   }
 
   function pickMediaDownloadExtras(entry, tabId) {
@@ -64,16 +64,16 @@
       enrichedCategory: entry?.enrichedCategory || null,
       enrichedSubdirectory: entry?.enrichedSubdirectory || null,
       enrichedMetadata: entry?.enrichedMetadata || null,
-    };
-    if (tabId !== undefined) extras.tabId = tabId ?? -1;
-    return extras;
+    }
+    if (tabId !== undefined) extras.tabId = tabId ?? -1
+    return extras
   }
 
   function mergeEnrichedMediaEntry(prev, entry) {
     const isDrm = Boolean(
-      prev?.isDrmHint || prev?.drmProtected || entry.isDrmHint || entry.drmProtected || entry.drm_protected
-    );
-    if (!prev) return { ...entry, isDrmHint: isDrm, drmProtected: isDrm };
+      prev?.isDrmHint || prev?.drmProtected || entry.isDrmHint || entry.drmProtected || entry.drm_protected,
+    )
+    if (!prev) return { ...entry, isDrmHint: isDrm, drmProtected: isDrm }
     return {
       ...prev,
       ...entry,
@@ -87,62 +87,62 @@
       enrichedFilename: entry.enrichedFilename || prev.enrichedFilename || null,
       enrichedTitle: entry.enrichedTitle || prev.enrichedTitle || null,
       enrichedTags: entry.enrichedTags?.length ? entry.enrichedTags : prev.enrichedTags || [],
-      enrichedMetadata: { ...(prev.enrichedMetadata || {}), ...(entry.enrichedMetadata || {}) },
-    };
+      enrichedMetadata: { ...prev.enrichedMetadata, ...entry.enrichedMetadata },
+    }
   }
 
   function applyEnrichmentToPanel(panel, payload) {
-    if (!panel || !payload) return false;
+    if (!panel || !payload) return false
     if (Array.isArray(payload.entries) && payload.entries.length > 0) {
-      const nextMap = new Map();
+      const nextMap = new Map()
       for (const item of payload.entries) {
-        if (!item?.mediaUrl) continue;
-        const prev = panel.mediaItems.get(item.mediaUrl);
+        if (!item?.mediaUrl) continue
+        const prev = panel.mediaItems.get(item.mediaUrl)
         const isDrm = Boolean(
-          prev?.isDrmHint || prev?.drmProtected || item.isDrmHint || item.drmProtected || item.drm_protected
-        );
-        nextMap.set(item.mediaUrl, { ...(prev || {}), ...item, isDrmHint: isDrm, drmProtected: isDrm });
+          prev?.isDrmHint || prev?.drmProtected || item.isDrmHint || item.drmProtected || item.drm_protected,
+        )
+        nextMap.set(item.mediaUrl, { ...prev, ...item, isDrmHint: isDrm, drmProtected: isDrm })
       }
       if (nextMap.size > 0) {
-        panel.mediaItems = nextMap;
-        globalThis.AdmStreamPairing?.pairTabMediaEntries(panel.mediaItems.values());
+        panel.mediaItems = nextMap
+        globalThis.AdmStreamPairing?.pairTabMediaEntries(panel.mediaItems.values())
       }
     }
     if (Array.isArray(payload.extraSubtitles) && payload.extraSubtitles.length > 0 && globalThis.AdmSubtitles) {
       panel.subtitleState.tracks = globalThis.AdmSubtitles.mergeAndDeduplicateSubtitles(
         panel.subtitleState.tracks,
         payload.extraSubtitles,
-        {}
-      );
+        {},
+      )
     }
-    return true;
+    return true
   }
 
   function createCaptureEnrichCoordinator(extractPageTitleFn) {
-    let matchedCaptureRules = [];
-    let enrichTimer = null;
-    let lastEnrichSig = "";
-    let hasCaptureTarget = false;
-    const captureBuf = root.AdmCapture?.createPageCaptureBuffer?.() || null;
+    let matchedCaptureRules = []
+    let enrichTimer = null
+    let lastEnrichSig = ""
+    let hasCaptureTarget = false
+    const captureBuf = root.AdmCapture?.createPageCaptureBuffer?.() || null
 
     function schedule(force = false) {
-      if (!hasCaptureTarget || !root.AdmCapture) return;
-      if (force) lastEnrichSig = "";
-      if (enrichTimer) clearTimeout(enrichTimer);
+      if (!hasCaptureTarget || !root.AdmCapture) return
+      if (force) lastEnrichSig = ""
+      if (enrichTimer) clearTimeout(enrichTimer)
       enrichTimer = setTimeout(() => {
-        enrichTimer = null;
-        const pageTitle = typeof extractPageTitleFn === "function" ? extractPageTitleFn() : document.title || "";
+        enrichTimer = null
+        const pageTitle = typeof extractPageTitleFn === "function" ? extractPageTitleFn() : document.title || ""
         const snap = root.AdmCapture.collectFieldsForRules(matchedCaptureRules, {
           document,
           pageUrl: location.href,
           pageTitle,
           globals: captureBuf?.globals,
           responses: captureBuf?.responses,
-        });
-        const activeMediaUrls = window.__adm_floating_bar__?.getActiveBoundUrls?.() || [];
-        const sig = `${location.href}|${activeMediaUrls.join(",")}|${JSON.stringify(snap.fields)}|${(captureBuf?.responses || []).length}`;
-        if (!force && sig === lastEnrichSig) return;
-        lastEnrichSig = sig;
+        })
+        const activeMediaUrls = window.__adm_floating_bar__?.getActiveBoundUrls?.() || []
+        const sig = `${location.href}|${activeMediaUrls.join(",")}|${JSON.stringify(snap.fields)}|${(captureBuf?.responses || []).length}`
+        if (!force && sig === lastEnrichSig) return
+        lastEnrichSig = sig
         chrome.runtime
           .sendMessage({
             kind: "enrich_capture_for_tab",
@@ -154,10 +154,10 @@
             activeMediaUrls,
           })
           .then((resp) => {
-            if (resp?.ok) window.__adm_floating_bar__?.applyEnrichment?.(resp);
+            if (resp?.ok) window.__adm_floating_bar__?.applyEnrichment?.(resp)
           })
-          .catch(() => {});
-      }, 220);
+          .catch(() => {})
+      }, 220)
     }
 
     return {
@@ -166,62 +166,68 @@
       syncRules(captureRules, allLegacyRules, fallbackRules) {
         matchedCaptureRules = root.AdmCapture
           ? root.AdmCapture.matchCaptureRulesForHost(location.hostname, captureRules || [], allLegacyRules || [])
-          : fallbackRules || [];
-        if (hasCaptureTarget) schedule(true);
+          : fallbackRules || []
+        if (hasCaptureTarget) schedule(true)
       },
       markTargetAndSchedule() {
-        hasCaptureTarget = true;
-        schedule(false);
+        hasCaptureTarget = true
+        schedule(false)
       },
       onGlobalsSnapshot(globals) {
-        captureBuf?.mergeGlobals(globals);
-        schedule(false);
+        captureBuf?.mergeGlobals(globals)
+        schedule(false)
       },
       onRuleResponse(url, text) {
-        captureBuf?.recordResponse(url, text);
-        schedule(false);
+        captureBuf?.recordResponse(url, text)
+        schedule(false)
       },
       schedule,
-    };
+    }
   }
 
   function syncBlobBindingToPanel(panel, blobUrl, mediaUrl, mime) {
-    if (!panel || !blobUrl || !mediaUrl || !root.AdmActiveBinding) return false;
-    if (!panel.blobTracker) panel.blobTracker = root.AdmActiveBinding.createBlobBindingTracker();
-    const added = panel.blobTracker.bind(blobUrl, mediaUrl);
-    let touched = added;
+    if (!panel || !blobUrl || !mediaUrl || !root.AdmActiveBinding) return false
+    if (!panel.blobTracker) panel.blobTracker = root.AdmActiveBinding.createBlobBindingTracker()
+    const added = panel.blobTracker.bind(blobUrl, mediaUrl)
+    let touched = added
     for (const entry of panel.mediaItems.values()) {
       if (root.AdmActiveBinding.urlsReferToSameStream(entry.mediaUrl, mediaUrl)) {
-        if (entry.boundBlobUrl !== blobUrl) { entry.boundBlobUrl = blobUrl; touched = true; }
-        if (!entry.mime && mime) entry.mime = mime;
+        if (entry.boundBlobUrl !== blobUrl) {
+          entry.boundBlobUrl = blobUrl
+          touched = true
+        }
+        if (!entry.mime && mime) entry.mime = mime
       }
     }
-    if (touched) globalThis.AdmStreamPairing?.pairTabMediaEntries(panel.mediaItems.values());
-    return touched;
+    if (touched) globalThis.AdmStreamPairing?.pairTabMediaEntries(panel.mediaItems.values())
+    return touched
   }
 
   function resolveSelectedEntryForPanel(panel) {
     const selectorItems = globalThis.AdmPanelModel
       ? globalThis.AdmPanelModel.buildStreamSelectorItems(panel.mediaItems.values())
       : Array.from(panel.mediaItems.values()).map((entry) => ({
-          mediaUrl: entry.mediaUrl, mediaKind: entry.mediaKind,
-          shortLabel: String(entry.mediaKind || "MEDIA").toUpperCase(), isLive: !!entry.isLive, entry,
-        }));
-    if (selectorItems.length === 0) return { selectorItems: [], selected: null };
+          mediaUrl: entry.mediaUrl,
+          mediaKind: entry.mediaKind,
+          shortLabel: String(entry.mediaKind || "MEDIA").toUpperCase(),
+          isLive: !!entry.isLive,
+          entry,
+        }))
+    if (selectorItems.length === 0) return { selectorItems: [], selected: null }
     const binding = root.AdmActiveBinding?.resolveActiveBoundUrls(
       panel.activeMediaEl,
       panel.blobTracker,
-      panel.mediaItems.values()
-    ) || { matchedUrls: [] };
+      panel.mediaItems.values(),
+    ) || { matchedUrls: [] }
     const current = root.AdmActiveBinding
       ? root.AdmActiveBinding.selectActiveStream(selectorItems, {
           activeBoundUrls: binding.matchedUrls,
           userPickedUrl: panel.userSelectedMediaUrl || null,
           preferredUrls: panel.preferredMediaUrls || [],
         })
-      : (selectorItems.find((s) => s.mediaUrl === panel.selectedMediaUrl) || selectorItems[0]);
-    if (current) panel.selectedMediaUrl = current.mediaUrl;
-    return { selectorItems, selected: current?.entry || null };
+      : selectorItems.find((s) => s.mediaUrl === panel.selectedMediaUrl) || selectorItems[0]
+    if (current) panel.selectedMediaUrl = current.mediaUrl
+    return { selectorItems, selected: current?.entry || null }
   }
 
   const api = {
@@ -235,10 +241,10 @@
     createCaptureEnrichCoordinator,
     syncBlobBindingToPanel,
     resolveSelectedEntryForPanel,
-  };
-
-  root.AdmEnrichmentView = api;
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
   }
-})(typeof globalThis !== "undefined" ? globalThis : self);
+
+  root.AdmEnrichmentView = api
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api
+  }
+})(typeof globalThis !== "undefined" ? globalThis : self)

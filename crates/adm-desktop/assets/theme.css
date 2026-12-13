@@ -55,8 +55,9 @@
   --row-height: 44px;
   --border-width: 1px;
   --font-ui-size: 13px;
-  --font-ui-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --font-ui-sans:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", system-ui,
+    sans-serif;
   --font-mono-stack: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   --transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
   --transition-smooth: 210ms cubic-bezier(0.2, 0, 0, 1);

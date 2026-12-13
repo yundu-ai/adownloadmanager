@@ -1,30 +1,34 @@
 // Background-side Capture Rule enrichment coordinator with graceful offline/timeout fallback.
-(function (root) {
+;(function (root) {
   function getCaptureApi() {
-    if (root.AdmCapture) return root.AdmCapture;
+    if (root.AdmCapture) return root.AdmCapture
     if (typeof require === "function") {
-      try { return require("../media/capture_engine.js"); } catch {}
+      try {
+        return require("../media/capture_engine.js")
+      } catch {}
     }
-    return null;
+    return null
   }
 
   function getPairingApi() {
-    if (root.AdmStreamPairing) return root.AdmStreamPairing;
+    if (root.AdmStreamPairing) return root.AdmStreamPairing
     if (typeof require === "function") {
-      try { return require("../media/stream_pairing.js"); } catch {}
+      try {
+        return require("../media/stream_pairing.js")
+      } catch {}
     }
-    return null;
+    return null
   }
 
   function collectCurrentTabEntries(tabMediaMap, tabId, extraMsgMedia) {
-    const map = tabMediaMap?.get(tabId);
-    const byUrl = new Map();
+    const map = tabMediaMap?.get(tabId)
+    const byUrl = new Map()
     if (map) {
-      for (const [k, v] of map.entries()) byUrl.set(k, v);
+      for (const [k, v] of map.entries()) byUrl.set(k, v)
     }
     for (const m of Array.isArray(extraMsgMedia) ? extraMsgMedia : []) {
-      const url = m?.mediaUrl || m?.url;
-      if (!url || byUrl.has(url)) continue;
+      const url = m?.mediaUrl || m?.url
+      if (!url || byUrl.has(url)) continue
       byUrl.set(url, {
         mediaUrl: url,
         mediaKind: m.mediaKind || m.kind || "mp4",
@@ -36,16 +40,16 @@
         isLive: Boolean(m.isLive),
         sizeBytes: typeof m.sizeBytes === "number" ? m.sizeBytes : null,
         detectedAt: m.detectedAt || Date.now(),
-      });
+      })
     }
-    return Array.from(byUrl.values());
+    return Array.from(byUrl.values())
   }
 
   async function enrichCaptureForTab(tabId, msg, bridge, options = {}) {
-    const captureApi = options.captureApi || getCaptureApi();
-    const pairingApi = options.pairingApi || getPairingApi();
-    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 3500;
-    const currentEntries = collectCurrentTabEntries(bridge?.tabMedia, tabId, msg?.media);
+    const captureApi = options.captureApi || getCaptureApi()
+    const pairingApi = options.pairingApi || getPairingApi()
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 3500
+    const currentEntries = collectCurrentTabEntries(bridge?.tabMedia, tabId, msg?.media)
 
     if (!captureApi || !bridge || bridge.mode === "disconnected" || typeof bridge.request !== "function") {
       return {
@@ -54,21 +58,22 @@
         reason: "disconnected",
         entries: currentEntries,
         extraSubtitles: [],
-      };
+      }
     }
 
     const activeMediaUrls = Array.isArray(msg?.activeMediaUrls)
       ? msg.activeMediaUrls.map((u) => String(u || "").trim()).filter(Boolean)
-      : [];
-    const activeSet = new Set(activeMediaUrls);
-    const orderedForPlugin = activeSet.size > 0
-      ? [
-          ...currentEntries.filter((e) => activeSet.has(e.mediaUrl)),
-          ...currentEntries.filter((e) => !activeSet.has(e.mediaUrl)),
-        ]
-      : currentEntries;
+      : []
+    const activeSet = new Set(activeMediaUrls)
+    const orderedForPlugin =
+      activeSet.size > 0
+        ? [
+            ...currentEntries.filter((e) => activeSet.has(e.mediaUrl)),
+            ...currentEntries.filter((e) => !activeSet.has(e.mediaUrl)),
+          ]
+        : currentEntries
 
-    const subState = bridge.subtitles?.getTabState?.(tabId) || { tracks: [] };
+    const subState = bridge.subtitles?.getTabState?.(tabId) || { tracks: [] }
     const enrichReq = captureApi.buildEnrichRequest({
       pageUrl: msg?.pageUrl || currentEntries[0]?.pageUrl || "",
       host: msg?.host || "",
@@ -77,11 +82,11 @@
       rawSnapshots: msg?.rawSnapshots || {},
       media: orderedForPlugin,
       subtitles: Array.isArray(msg?.subtitles) && msg.subtitles.length > 0 ? msg.subtitles : subState.tracks,
-    });
+    })
 
-    let reply;
+    let reply
     try {
-      reply = await bridge.request({ type: "enrich_capture", ...enrichReq }, timeoutMs);
+      reply = await bridge.request({ type: "enrich_capture", ...enrichReq }, timeoutMs)
     } catch (err) {
       return {
         ok: false,
@@ -89,7 +94,7 @@
         reason: String(err || "enrich_capture failed"),
         entries: currentEntries,
         extraSubtitles: [],
-      };
+      }
     }
 
     if (!reply || reply.type !== "capture_enriched") {
@@ -99,44 +104,46 @@
         reason: reply?.message || "unexpected daemon reply",
         entries: currentEntries,
         extraSubtitles: [],
-      };
+      }
     }
 
-    const applied = captureApi.applyEnrichmentToTabMedia(currentEntries, reply, activeMediaUrls);
-    const nextMap = new Map();
-    for (const item of applied.entries) nextMap.set(item.mediaUrl, item);
+    const applied = captureApi.applyEnrichmentToTabMedia(currentEntries, reply, activeMediaUrls)
+    const nextMap = new Map()
+    for (const item of applied.entries) nextMap.set(item.mediaUrl, item)
     if (bridge.tabMedia && tabId >= 0) {
-      bridge.tabMedia.set(tabId, nextMap);
-      pairingApi?.pairTabMediaEntries?.(nextMap.values());
+      bridge.tabMedia.set(tabId, nextMap)
+      pairingApi?.pairTabMediaEntries?.(nextMap.values())
     }
 
-    const finalEntries = Array.from(nextMap.values());
+    const finalEntries = Array.from(nextMap.values())
     if (applied.extraSubtitles.length > 0 && bridge.subtitles?.recordTabSubtitles && tabId >= 0) {
       bridge.subtitles.recordTabSubtitles(tabId, {
         tracks: applied.extraSubtitles,
         pageUrl: enrichReq.page_url,
         pageTitle: applied.enrichment?.title || enrichReq.page_title || "",
-      });
+      })
     }
 
-    const sendTabMsg = options.sendTabMessage || ((id, payload) => {
-      try {
-        if (typeof chrome !== "undefined" && chrome.tabs?.sendMessage) {
-          chrome.tabs.sendMessage(id, payload).catch(() => {});
-        }
-      } catch {}
-    });
+    const sendTabMsg =
+      options.sendTabMessage ||
+      ((id, payload) => {
+        try {
+          if (typeof chrome !== "undefined" && chrome.tabs?.sendMessage) {
+            chrome.tabs.sendMessage(id, payload).catch(() => {})
+          }
+        } catch {}
+      })
 
     if (tabId >= 0) {
       for (const item of finalEntries) {
-        sendTabMsg(tabId, { kind: "tab_media_detected", entry: item });
+        sendTabMsg(tabId, { kind: "tab_media_detected", entry: item })
       }
       sendTabMsg(tabId, {
         kind: "tab_media_enriched",
         entries: finalEntries,
         extraSubtitles: applied.extraSubtitles,
         enrichment: applied.enrichment,
-      });
+      })
     }
 
     return {
@@ -145,32 +152,35 @@
       entries: finalEntries,
       extraSubtitles: applied.extraSubtitles,
       enrichment: applied.enrichment,
-    };
+    }
   }
 
   function mergeStoredEnrichment(tabMediaMap, tabId, msg) {
-    if (!msg || !tabMediaMap) return msg;
-    const stored = (tabId >= 0 ? tabMediaMap.get(tabId)?.get(msg.mediaUrl) : null) ||
-      Array.from(tabMediaMap.values()).map((m) => m?.get(msg.mediaUrl)).find(Boolean);
-    if (!stored) return msg;
+    if (!msg || !tabMediaMap) return msg
+    const stored =
+      (tabId >= 0 ? tabMediaMap.get(tabId)?.get(msg.mediaUrl) : null) ||
+      Array.from(tabMediaMap.values())
+        .map((m) => m?.get(msg.mediaUrl))
+        .find(Boolean)
+    if (!stored) return msg
     return {
       ...msg,
       enrichedFilename: msg.enrichedFilename || stored.enrichedFilename || null,
       enrichedCategory: msg.enrichedCategory || msg.category || stored.enrichedCategory || null,
       enrichedSubdirectory: msg.enrichedSubdirectory || msg.subdirectory || stored.enrichedSubdirectory || null,
       enrichedMetadata: msg.enrichedMetadata || msg.metadata || stored.enrichedMetadata || null,
-    };
+    }
   }
 
   function handleMessage(msg, sender, sendResponse, bridge) {
-    if (msg?.kind !== "enrich_capture_for_tab") return false;
-    bridge.replyAsync(enrichCaptureForTab(sender?.tab?.id ?? -1, msg, bridge), sendResponse);
-    return true;
+    if (msg?.kind !== "enrich_capture_for_tab") return false
+    bridge.replyAsync(enrichCaptureForTab(sender?.tab?.id ?? -1, msg, bridge), sendResponse)
+    return true
   }
 
-  const api = { enrichCaptureForTab, mergeStoredEnrichment, handleMessage };
-  root.AdmCaptureBridge = api;
+  const api = { enrichCaptureForTab, mergeStoredEnrichment, handleMessage }
+  root.AdmCaptureBridge = api
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
+    module.exports = api
   }
-})(typeof globalThis !== "undefined" ? globalThis : self);
+})(typeof globalThis !== "undefined" ? globalThis : self)

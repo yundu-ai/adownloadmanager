@@ -1,26 +1,36 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/adm-platform",
-    "crates/adm-core",
-    "crates/adm-media",
-    "crates/adm-ipc",
-    "crates/adm-store",
-    "crates/adm-plugin",
-    "crates/adm-daemon",
-    "crates/adm-native-host",
-    "crates/adm-desktop",
+  "crates/adm-platform",
+  "crates/adm-core",
+  "crates/adm-media",
+  "crates/adm-ipc",
+  "crates/adm-store",
+  "crates/adm-plugin",
+  "crates/adm-daemon",
+  "crates/adm-native-host",
+  "crates/adm-desktop",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-authors = ["Cyrus Doyle","ADM Contributors"]
+authors = ["Cyrus Doyle", "ADM Contributors"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "http2", "stream", "gzip", "brotli", "deflate", "socks", "system-proxy"] }
+reqwest = { version = "0.12", default-features = false, features = [
+  "rustls-tls",
+  "rustls-tls-native-roots",
+  "http2",
+  "stream",
+  "gzip",
+  "brotli",
+  "deflate",
+  "socks",
+  "system-proxy",
+] }
 tokio-tungstenite = "0.26"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }

@@ -63,15 +63,6 @@
       "matches": ["*://*/*"]
     }
   ],
-  "permissions": [
-    "downloads",
-    "webRequest",
-    "cookies",
-    "contextMenus",
-    "nativeMessaging",
-    "storage",
-    "tabs",
-    "proxy"
-  ],
+  "permissions": ["downloads", "webRequest", "cookies", "contextMenus", "nativeMessaging", "storage", "tabs", "proxy"],
   "host_permissions": ["<all_urls>"]
 }

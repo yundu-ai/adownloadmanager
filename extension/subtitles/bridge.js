@@ -1,18 +1,14 @@
 // Background-side Subtitle Track state store, DownSub session manager, and IPC bridge.
 class AdmSubtitleBridge {
   constructor(admBridge) {
-    this.bridge = admBridge;
-    this.tabSubtitles = new Map();
-    const sessionStore =
-      typeof chrome !== "undefined" ? chrome.storage?.session || chrome.storage?.local : null;
-    this.downSub =
-      typeof AdmDownSub !== "undefined"
-        ? new AdmDownSub.DownSubSessionManager(sessionStore)
-        : null;
+    this.bridge = admBridge
+    this.tabSubtitles = new Map()
+    const sessionStore = typeof chrome !== "undefined" ? chrome.storage?.session || chrome.storage?.local : null
+    this.downSub = typeof AdmDownSub !== "undefined" ? new AdmDownSub.DownSubSessionManager(sessionStore) : null
   }
 
   clearTab(tabId) {
-    this.tabSubtitles.delete(tabId);
+    this.tabSubtitles.delete(tabId)
   }
 
   getTabState(tabId) {
@@ -24,17 +20,17 @@ class AdmSubtitleBridge {
         pageTitle: "",
         timedtextContext: null,
       }
-    );
+    )
   }
 
   async openDownSubFallback(pageUrl, pageTitle, saveDir, openTab = true) {
-    if (!pageUrl || !this.downSub) return null;
-    const targetUrl = AdmDownSub.buildDownSubUrl(pageUrl);
-    let tabId = null;
+    if (!pageUrl || !this.downSub) return null
+    const targetUrl = AdmDownSub.buildDownSubUrl(pageUrl)
+    let tabId = null
     if (openTab && typeof chrome !== "undefined" && chrome.tabs?.create) {
       try {
-        const created = await chrome.tabs.create({ url: targetUrl });
-        tabId = created?.id ?? null;
+        const created = await chrome.tabs.create({ url: targetUrl })
+        tabId = created?.id ?? null
       } catch {}
     }
     await this.downSub.createSession({
@@ -42,21 +38,21 @@ class AdmSubtitleBridge {
       pageUrl,
       pageTitle: pageTitle || "",
       saveDir: saveDir || null,
-    });
-    return targetUrl;
+    })
+    return targetUrl
   }
 
   async matchDownSubDownload(item) {
-    if (!this.downSub) return { matched: false };
-    return this.downSub.matchDownload(item);
+    if (!this.downSub) return { matched: false }
+    return this.downSub.matchDownload(item)
   }
 
   onHeadersReceived(details) {
-    if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return;
-    if (typeof AdmSubtitles === "undefined") return;
-    const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type");
-    const classified = AdmSubtitles.classifySubtitleResponse(details.url, ctHeader?.value || "", "");
-    if (!classified) return;
+    if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return
+    if (typeof AdmSubtitles === "undefined") return
+    const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")
+    const classified = AdmSubtitles.classifySubtitleResponse(details.url, ctHeader?.value || "", "")
+    if (!classified) return
     const track = {
       id: `net_${classified.formatHint}_${details.url.slice(-24)}`,
       url: details.url,
@@ -70,42 +66,38 @@ class AdmSubtitleBridge {
       target_language: null,
       protocol: "generic",
       headers: details.initiator ? { Referer: details.initiator } : {},
-    };
+    }
     this.recordTabSubtitles(details.tabId, {
       tracks: [track],
       pageUrl: details.initiator || "",
       pageTitle: "",
-    });
+    })
   }
 
   async recordTabSubtitles(tabId, payload) {
-    if (tabId < 0 || typeof AdmSubtitles === "undefined") return;
-    const prev = this.getTabState(tabId);
-    let pageUrl = payload.pageUrl || prev.pageUrl || "";
-    let pageTitle = payload.pageTitle || prev.pageTitle || "";
+    if (tabId < 0 || typeof AdmSubtitles === "undefined") return
+    const prev = this.getTabState(tabId)
+    let pageUrl = payload.pageUrl || prev.pageUrl || ""
+    let pageTitle = payload.pageTitle || prev.pageTitle || ""
     if (!pageTitle || !pageUrl) {
       try {
-        const tab = await chrome.tabs.get(tabId);
+        const tab = await chrome.tabs.get(tabId)
         if (tab) {
-          if (!pageTitle && tab.title) pageTitle = tab.title;
-          if (!pageUrl && tab.url) pageUrl = tab.url;
+          if (!pageTitle && tab.title) pageTitle = tab.title
+          if (!pageUrl && tab.url) pageUrl = tab.url
         }
       } catch {}
     }
 
-    const timedtextContext = payload.timedtextContext || prev.timedtextContext || null;
-    const mergedTracks = AdmSubtitles.mergeAndDeduplicateSubtitles(
-      prev.tracks,
-      payload.tracks || [],
-      {
-        replaceProtocol: payload.replaceProtocol || null,
-        replaceCid: payload.replaceCid || null,
-      }
-    );
+    const timedtextContext = payload.timedtextContext || prev.timedtextContext || null
+    const mergedTracks = AdmSubtitles.mergeAndDeduplicateSubtitles(prev.tracks, payload.tracks || [], {
+      replaceProtocol: payload.replaceProtocol || null,
+      replaceCid: payload.replaceCid || null,
+    })
     const translationLanguages =
       Array.isArray(payload.translationLanguages) && payload.translationLanguages.length > 0
         ? payload.translationLanguages
-        : prev.translationLanguages;
+        : prev.translationLanguages
 
     const next = {
       tracks: mergedTracks,
@@ -113,13 +105,11 @@ class AdmSubtitleBridge {
       pageUrl,
       pageTitle,
       timedtextContext,
-    };
-    this.tabSubtitles.set(tabId, next);
+    }
+    this.tabSubtitles.set(tabId, next)
 
     try {
-      chrome.tabs
-        .sendMessage(tabId, { kind: "tab_subtitles_detected", state: next })
-        .catch(() => {});
+      chrome.tabs.sendMessage(tabId, { kind: "tab_subtitles_detected", state: next }).catch(() => {})
     } catch {}
 
     if (mergedTracks.length > 0 && this.bridge.mode !== "disconnected") {
@@ -131,28 +121,28 @@ class AdmSubtitleBridge {
           page_title: pageTitle || null,
           tracks: mergedTracks,
         })
-        .catch(() => {});
+        .catch(() => {})
     }
   }
 
   async enrichSubtitleTracks(rawTracks, pageUrl) {
     return Promise.all(
       (Array.isArray(rawTracks) ? rawTracks : []).map(async (track) => {
-        const headers = { ...(track.headers || {}) };
-        if (pageUrl && !headers.Referer) headers.Referer = pageUrl;
-        headers["User-Agent"] = navigator.userAgent;
-        const cookies = track?.url ? await collectBrowserCookies(track.url) : null;
-        if (cookies) headers.Cookie = cookies;
-        return { ...track, headers };
-      })
-    );
+        const headers = { ...track.headers }
+        if (pageUrl && !headers.Referer) headers.Referer = pageUrl
+        headers["User-Agent"] = navigator.userAgent
+        const cookies = track?.url ? await collectBrowserCookies(track.url) : null
+        if (cookies) headers.Cookie = cookies
+        return { ...track, headers }
+      }),
+    )
   }
 
   async downloadSubtitles(msg) {
-    const enrichedTracks = await this.enrichSubtitleTracks(msg.tracks, msg.pageUrl);
-    const baseHeaders = { "User-Agent": navigator.userAgent };
-    if (msg.pageUrl) baseHeaders.Referer = msg.pageUrl;
-    const proxyOverride = msg.pageUrl ? await AdmProxy.detectProxyOverrideForUrl(msg.pageUrl) : null;
+    const enrichedTracks = await this.enrichSubtitleTracks(msg.tracks, msg.pageUrl)
+    const baseHeaders = { "User-Agent": navigator.userAgent }
+    if (msg.pageUrl) baseHeaders.Referer = msg.pageUrl
+    const proxyOverride = msg.pageUrl ? await AdmProxy.detectProxyOverrideForUrl(msg.pageUrl) : null
     return this.bridge.request(
       {
         type: "download_subtitles",
@@ -164,8 +154,8 @@ class AdmSubtitleBridge {
         headers: baseHeaders,
         proxy_override: proxyOverride,
       },
-      15000
-    );
+      15000,
+    )
   }
 
   async downloadDirectVideoWithSubtitles(msg) {
@@ -173,8 +163,8 @@ class AdmSubtitleBridge {
       buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
       AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
       this.enrichSubtitleTracks(msg.subtitleAttachments?.tracks, msg.pageUrl),
-    ]);
-    const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "");
+    ])
+    const titleName = sanitizeTitleFilename(msg.filename || msg.pageTitle || "")
     const res = await this.bridge.request({
       type: "download_video_with_subtitles",
       url: msg.mediaUrl,
@@ -182,8 +172,8 @@ class AdmSubtitleBridge {
       headers,
       proxy_override: proxyOverride,
       subtitle_attachments: { ...msg.subtitleAttachments, tracks: enrichedTracks },
-    });
-    return { ok: true, res };
+    })
+    return { ok: true, res }
   }
 
   async downloadManifestWithEnrichedSubtitles(msg) {
@@ -191,79 +181,71 @@ class AdmSubtitleBridge {
       buildMediaRequestHeaders(msg.mediaUrl, msg.pageUrl),
       AdmProxy.detectProxyOverrideForUrl(msg.mediaUrl),
       this.enrichSubtitleTracks(msg.selection?.subtitle_attachments?.tracks, msg.pageUrl),
-    ]);
+    ])
     const selection = {
       ...msg.selection,
       subtitle_attachments: { ...msg.selection.subtitle_attachments, tracks: enrichedTracks },
-    };
+    }
     const payload = AdmMediaFilter.buildDownloadActionPayload(
       { mediaUrl: msg.mediaUrl, mediaKind: msg.mediaKind, pageTitle: msg.pageTitle },
-      { headers, selection, proxyOverride, filename: msg.filename || msg.pageTitle || "" }
-    );
-    const res = await this.bridge.request(payload);
-    return { ok: true, res };
+      { headers, selection, proxyOverride, filename: msg.filename || msg.pageTitle || "" },
+    )
+    const res = await this.bridge.request(payload)
+    return { ok: true, res }
   }
 
   handleMessage(msg, sender, sendResponse) {
     if (msg.kind === "subtitles_sniffed") {
-      this.recordTabSubtitles(sender.tab?.id ?? -1, msg);
-      return { handled: true, async: false };
+      this.recordTabSubtitles(sender.tab?.id ?? -1, msg)
+      return { handled: true, async: false }
     }
     if (msg.kind === "open_downsub_session") {
-      (async () => {
-        const downsubUrl = await this.openDownSubFallback(
-          msg.pageUrl,
-          msg.pageTitle || "",
-          msg.saveDir || null,
-          true
-        );
-        sendResponse({ ok: !!downsubUrl, downsubUrl });
-      })();
-      return { handled: true, async: true };
+      ;(async () => {
+        const downsubUrl = await this.openDownSubFallback(msg.pageUrl, msg.pageTitle || "", msg.saveDir || null, true)
+        sendResponse({ ok: !!downsubUrl, downsubUrl })
+      })()
+      return { handled: true, async: true }
     }
     if (msg.kind === "download_subtitles_for_panel") {
-      (async () => {
+      ;(async () => {
         try {
-          const res = await this.downloadSubtitles(msg);
+          const res = await this.downloadSubtitles(msg)
           const downsubRecommended =
             res.type === "subtitles_download_result" &&
             !!res.downsub_url &&
-            (!res.output_paths || res.output_paths.length === 0);
+            (!res.output_paths || res.output_paths.length === 0)
           sendResponse({
             ok: res.type === "subtitles_download_result" && !downsubRecommended,
             downsubRecommended,
             downsubUrl: res.downsub_url || null,
             result: res,
             error: res.type === "error" ? res.message : null,
-          });
+          })
         } catch (err) {
-          sendResponse({ ok: false, error: String(err) });
+          sendResponse({ ok: false, error: String(err) })
         }
-      })();
-      return { handled: true, async: true };
+      })()
+      return { handled: true, async: true }
     }
     if (
       msg.kind === "popup_download_media" &&
       (msg.mediaKind === "mp4" || msg.mediaKind === "webm") &&
       msg.subtitleAttachments?.tracks?.length > 0
     ) {
-      this.bridge.replyAsync(this.downloadDirectVideoWithSubtitles(msg), sendResponse);
-      return { handled: true, async: true };
+      this.bridge.replyAsync(this.downloadDirectVideoWithSubtitles(msg), sendResponse)
+      return { handled: true, async: true }
     }
-    if (
-      msg.kind === "popup_download_media" &&
-      msg.selection?.subtitle_attachments?.tracks?.length > 0
-    ) {
-      this.bridge.replyAsync(this.downloadManifestWithEnrichedSubtitles(msg), sendResponse);
-      return { handled: true, async: true };
+    if (msg.kind === "popup_download_media" && msg.selection?.subtitle_attachments?.tracks?.length > 0) {
+      this.bridge.replyAsync(this.downloadManifestWithEnrichedSubtitles(msg), sendResponse)
+      return { handled: true, async: true }
     }
-    return { handled: false, async: false };
+    return { handled: false, async: false }
   }
 }
 
 if (typeof globalThis !== "undefined") {
-  globalThis.AdmSubtitleBridge = AdmSubtitleBridge;
+  globalThis.AdmSubtitleBridge = AdmSubtitleBridge
 }
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { AdmSubtitleBridge };
+  module.exports = { AdmSubtitleBridge }
 }

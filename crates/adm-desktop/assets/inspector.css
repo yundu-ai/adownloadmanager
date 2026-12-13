@@ -10,7 +10,10 @@
   background: var(--sidebar);
   border-left: 0 solid var(--border);
   transform: translateX(14px);
-  transition: width var(--transition-smooth), opacity var(--transition-smooth), transform var(--transition-smooth);
+  transition:
+    width var(--transition-smooth),
+    opacity var(--transition-smooth),
+    transform var(--transition-smooth);
   outline: none;
 }
 

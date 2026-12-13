@@ -61,7 +61,10 @@
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .adm-btn:hover {
@@ -115,7 +118,9 @@
   background: var(--background);
   padding: 0 8px 0 10px;
   gap: 7px;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .adm-search:focus-within {
@@ -170,7 +175,9 @@
   border: var(--border-width) solid var(--border);
   background: var(--card);
   font-size: 12px;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .adm-capsule:hover {
@@ -300,7 +307,9 @@
   background: transparent;
   color: var(--sidebar-foreground);
   text-align: left;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .adm-sidebar.is-collapsed .adm-nav-item {
@@ -409,7 +418,10 @@
   border: var(--border-width) solid var(--border);
   background: var(--card);
   color: var(--muted-foreground);
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .adm-queue-toggle:hover {

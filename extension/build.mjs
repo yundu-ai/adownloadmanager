@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Builds dual Chromium MV3 (Chrome/Edge/Brave/Opera) and Firefox MV3 extension packages from shared core files.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { compileLocaleBundles, writeCompiledLocales } from "./scripts/locales_builder.mjs";
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 
-const extDir = path.dirname(fileURLToPath(import.meta.url));
-const distDir = path.join(extDir, "dist");
-const localesSrcDir = path.join(extDir, "locales");
+import { compileLocaleBundles, writeCompiledLocales } from "./scripts/locales_builder.mjs"
+
+const extDir = path.dirname(fileURLToPath(import.meta.url))
+const distDir = path.join(extDir, "dist")
+const localesSrcDir = path.join(extDir, "locales")
 
 const SHARED_FILES = [
   "background/capture_bridge.js",
@@ -39,25 +40,25 @@ const SHARED_FILES = [
   "ui/bulk_picker.js",
   "ui/popup.html",
   "ui/popup.js",
-];
+]
 
-const localeBundles = compileLocaleBundles(localesSrcDir);
+const localeBundles = compileLocaleBundles(localesSrcDir)
 // Keep unpacked extension/_locales/ in sync for direct developer loading.
-writeCompiledLocales(localeBundles, path.join(extDir, "_locales"));
+writeCompiledLocales(localeBundles, path.join(extDir, "_locales"))
 
 function buildTarget(name, manifestFile) {
-  const outDir = path.join(distDir, name);
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
+  const outDir = path.join(distDir, name)
+  fs.rmSync(outDir, { recursive: true, force: true })
+  fs.mkdirSync(outDir, { recursive: true })
   for (const file of SHARED_FILES) {
-    const dest = path.join(outDir, file);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(extDir, file), dest);
+    const dest = path.join(outDir, file)
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.copyFileSync(path.join(extDir, file), dest)
   }
-  writeCompiledLocales(localeBundles, path.join(outDir, "_locales"));
-  fs.copyFileSync(path.join(extDir, manifestFile), path.join(outDir, "manifest.json"));
-  console.log(`Built ${name} MV3 extension -> ${outDir}`);
+  writeCompiledLocales(localeBundles, path.join(outDir, "_locales"))
+  fs.copyFileSync(path.join(extDir, manifestFile), path.join(outDir, "manifest.json"))
+  console.log(`Built ${name} MV3 extension -> ${outDir}`)
 }
 
-buildTarget("chromium", "manifest.json");
-buildTarget("firefox", "manifest.firefox.json");
+buildTarget("chromium", "manifest.json")
+buildTarget("firefox", "manifest.firefox.json")

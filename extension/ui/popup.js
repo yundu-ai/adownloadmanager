@@ -1,19 +1,22 @@
-const msg = (key, fallback) => chrome.i18n?.getMessage(key) || fallback;
+const msg = (key, fallback) => chrome.i18n?.getMessage(key) || fallback
 
-document.getElementById("title").textContent = msg("popup_title", "ADM");
-document.getElementById("capture-label").textContent = msg("label_global_capture", "Global Interception");
-document.getElementById("reconnect").textContent = msg("btn_reconnect", "Reconnect");
-document.getElementById("sync-grabber-cookie").textContent = msg("btn_sync_grabber_cookie", "Sync Site Cookie to Grabber");
-document.getElementById("sec-media").textContent = msg("sec_media", "Detected Media");
-document.getElementById("sec-tasks").textContent = msg("sec_tasks", "Active Tasks");
+document.getElementById("title").textContent = msg("popup_title", "ADM")
+document.getElementById("capture-label").textContent = msg("label_global_capture", "Global Interception")
+document.getElementById("reconnect").textContent = msg("btn_reconnect", "Reconnect")
+document.getElementById("sync-grabber-cookie").textContent = msg(
+  "btn_sync_grabber_cookie",
+  "Sync Site Cookie to Grabber",
+)
+document.getElementById("sec-media").textContent = msg("sec_media", "Detected Media")
+document.getElementById("sec-tasks").textContent = msg("sec_tasks", "Active Tasks")
 
-let currentCaptureEnabled = true;
-let lastMediaSignature = null;
-let lastState = null;
-let activeTab = null;
+let currentCaptureEnabled = true
+let lastMediaSignature = null
+let lastState = null
+let activeTab = null
 
 // Per-mediaUrl UI state preserved across 1s background polling so open <select> menus never reset.
-const mediaUiState = new Map();
+const mediaUiState = new Map()
 
 function getOrCreateMediaUi(mediaUrl) {
   if (!mediaUiState.has(mediaUrl)) {
@@ -27,473 +30,484 @@ function getOrCreateMediaUi(mediaUrl) {
       subtitleId: "",
       audioOnly: false,
       liveStarted: false,
-    });
+    })
   }
-  return mediaUiState.get(mediaUrl);
+  return mediaUiState.get(mediaUrl)
 }
 
 function renderCaptureToggle(enabled) {
-  currentCaptureEnabled = enabled !== false;
-  const bar = document.getElementById("capture-bar");
-  const stateEl = document.getElementById("capture-state");
-  const btn = document.getElementById("capture-toggle");
-  bar.classList.toggle("paused", !currentCaptureEnabled);
+  currentCaptureEnabled = enabled !== false
+  const bar = document.getElementById("capture-bar")
+  const stateEl = document.getElementById("capture-state")
+  const btn = document.getElementById("capture-toggle")
+  bar.classList.toggle("paused", !currentCaptureEnabled)
   stateEl.textContent = currentCaptureEnabled
     ? msg("capture_enabled_hint", "Intercepting matching browser downloads")
-    : msg("capture_paused_hint", "Paused — browser handles downloads natively");
-  btn.textContent = currentCaptureEnabled
-    ? msg("btn_capture_on", "Enabled")
-    : msg("btn_capture_off", "Paused");
-  btn.className = `switch-btn ${currentCaptureEnabled ? "on" : "off"}`;
-  btn.setAttribute("aria-pressed", String(currentCaptureEnabled));
+    : msg("capture_paused_hint", "Paused — browser handles downloads natively")
+  btn.textContent = currentCaptureEnabled ? msg("btn_capture_on", "Enabled") : msg("btn_capture_off", "Paused")
+  btn.className = `switch-btn ${currentCaptureEnabled ? "on" : "off"}`
+  btn.setAttribute("aria-pressed", String(currentCaptureEnabled))
 }
 
 async function probeMediaEntry(entry) {
-  const ui = getOrCreateMediaUi(entry.mediaUrl);
-  ui.expanded = true;
+  const ui = getOrCreateMediaUi(entry.mediaUrl)
+  ui.expanded = true
   if (ui.status === "loading" || ui.status === "ready") {
-    renderMediaList(lastState?.media || [], activeTab);
-    return;
+    renderMediaList(lastState?.media || [], activeTab)
+    return
   }
   if (entry.mediaKind !== "hls" && entry.mediaKind !== "dash") {
-    ui.status = "ready";
-    ui.probeResult = null;
-    renderMediaList(lastState?.media || [], activeTab);
-    return;
+    ui.status = "ready"
+    ui.probeResult = null
+    renderMediaList(lastState?.media || [], activeTab)
+    return
   }
-  ui.status = "loading";
-  ui.error = null;
-  renderMediaList(lastState?.media || [], activeTab);
+  ui.status = "loading"
+  ui.error = null
+  renderMediaList(lastState?.media || [], activeTab)
   try {
     const resp = await chrome.runtime.sendMessage({
       kind: "probe_media_for_panel",
       mediaUrl: entry.mediaUrl,
       pageUrl: entry.pageUrl || activeTab?.url || null,
       pageTitle: entry.pageTitle || activeTab?.title || null,
-    });
+    })
     if (resp?.ok && resp.result) {
-      ui.status = "ready";
-      ui.probeResult = resp.result;
-      const model = AdmRules.buildPopupMediaPickerModel(resp.result, entry);
-      ui.videoId = model.videoVariants[0]?.id || "";
-      ui.audioId = model.audioTracks[0]?.id || "";
-      ui.subtitleId = "";
-      ui.audioOnly = false;
+      ui.status = "ready"
+      ui.probeResult = resp.result
+      const model = AdmRules.buildPopupMediaPickerModel(resp.result, entry)
+      ui.videoId = model.videoVariants[0]?.id || ""
+      ui.audioId = model.audioTracks[0]?.id || ""
+      ui.subtitleId = ""
+      ui.audioOnly = false
     } else {
-      ui.status = "error";
-      ui.error = resp?.error || msg("err_probe_failed", "Probe failed");
+      ui.status = "error"
+      ui.error = resp?.error || msg("err_probe_failed", "Probe failed")
     }
   } catch (err) {
-    ui.status = "error";
-    ui.error = String(err);
+    ui.status = "error"
+    ui.error = String(err)
   }
-  renderMediaList(lastState?.media || [], activeTab);
+  renderMediaList(lastState?.media || [], activeTab)
 }
 
 function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
-  const ui = getOrCreateMediaUi(entry.mediaUrl);
-  const attachments = popupSubRenderer?.getCompanionAttachments(lastPopupSubState?.state?.subtitlePreferences) || null;
-  const pairedUrl = !selection && entry.pairedAudioUrl ? (ui.pairedAudioUrl ?? entry.pairedAudioUrl) : undefined;
-  const baseSel = selection || (pairedUrl !== undefined ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, audio_url: pairedUrl } : null);
+  const ui = getOrCreateMediaUi(entry.mediaUrl)
+  const attachments = popupSubRenderer?.getCompanionAttachments(lastPopupSubState?.state?.subtitlePreferences) || null
+  const pairedUrl = !selection && entry.pairedAudioUrl ? (ui.pairedAudioUrl ?? entry.pairedAudioUrl) : undefined
+  const baseSel =
+    selection ||
+    (pairedUrl !== undefined
+      ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, audio_url: pairedUrl }
+      : null)
   const enrichedSelection =
     baseSel && attachments && !baseSel.audio_only
       ? { ...baseSel, subtitle_attachments: attachments }
-      : baseSel || (attachments ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, subtitle_attachments: attachments } : null);
+      : baseSel ||
+        (attachments
+          ? { video_id: null, audio_id: null, subtitle_id: null, audio_only: false, subtitle_attachments: attachments }
+          : null)
   chrome.runtime
     .sendMessage({
       kind: "popup_download_media",
-      mediaUrl: entry.mediaUrl, mediaKind: entry.mediaKind, mime: entry.mime || null,
-      sizeBytes: entry.sizeBytes ?? null, isLive: Boolean(isLive),
-      pageUrl: entry.pageUrl || activeTab?.url || null, pageTitle: entry.pageTitle || activeTab?.title || null,
+      mediaUrl: entry.mediaUrl,
+      mediaKind: entry.mediaKind,
+      mime: entry.mime || null,
+      sizeBytes: entry.sizeBytes ?? null,
+      isLive: Boolean(isLive),
+      pageUrl: entry.pageUrl || activeTab?.url || null,
+      pageTitle: entry.pageTitle || activeTab?.title || null,
       filename: suggestedTitle || entry.enrichedFilename || entry.pageTitle || activeTab?.title || null,
-      ...(globalThis.AdmEnrichmentView?.pickMediaDownloadExtras(entry, activeTab?.id) || { tabId: activeTab?.id ?? -1 }),
+      ...(globalThis.AdmEnrichmentView?.pickMediaDownloadExtras(entry, activeTab?.id) || {
+        tabId: activeTab?.id ?? -1,
+      }),
       pairedAudioUrl: pairedUrl ?? entry.pairedAudioUrl ?? null,
-      selection: enrichedSelection, subtitleAttachments: attachments,
+      selection: enrichedSelection,
+      subtitleAttachments: attachments,
     })
     .then((resp) => {
-      const fb = globalThis.AdmPanelModel?.formatDownloadFeedback(resp, isLive, msg);
-      if (fb) showSyncFeedback(fb.text, fb.isError);
-      if (isLive && resp?.ok !== false) { ui.liveStarted = true; renderMediaList(lastState?.media || [], activeTab); }
-      refresh();
+      const fb = globalThis.AdmPanelModel?.formatDownloadFeedback(resp, isLive, msg)
+      if (fb) showSyncFeedback(fb.text, fb.isError)
+      if (isLive && resp?.ok !== false) {
+        ui.liveStarted = true
+        renderMediaList(lastState?.media || [], activeTab)
+      }
+      refresh()
     })
-    .catch((err) => showSyncFeedback(String(err), true));
+    .catch((err) => showSyncFeedback(String(err), true))
 }
 
 function buildPickerPanel(entry, ui) {
-  const panel = document.createElement("div");
-  panel.className = "picker";
+  const panel = document.createElement("div")
+  panel.className = "picker"
 
   if (ui.status === "loading") {
-    const note = document.createElement("div");
-    note.className = "status-note";
-    note.textContent = msg("status_probing", "Probing variants & tracks...");
-    panel.appendChild(note);
-    return panel;
+    const note = document.createElement("div")
+    note.className = "status-note"
+    note.textContent = msg("status_probing", "Probing variants & tracks...")
+    panel.appendChild(note)
+    return panel
   }
 
   if (ui.status === "error") {
-    const errDiv = document.createElement("div");
-    errDiv.className = "drm-banner";
-    errDiv.textContent = ui.error || msg("err_probe_failed", "Probe failed");
-    panel.appendChild(errDiv);
-    return panel;
+    const errDiv = document.createElement("div")
+    errDiv.className = "drm-banner"
+    errDiv.textContent = ui.error || msg("err_probe_failed", "Probe failed")
+    panel.appendChild(errDiv)
+    return panel
   }
 
-  const model = AdmRules.buildPopupMediaPickerModel(ui.probeResult, entry);
+  const model = AdmRules.buildPopupMediaPickerModel(ui.probeResult, entry)
   if (model.drmProtected) {
-    const drmDiv = document.createElement("div");
-    drmDiv.className = "drm-banner";
-    drmDiv.textContent = `🔒 ${model.drmMessage || msg("badge_drm_disabled", "DRM Protected — Download Disabled")}`;
-    panel.appendChild(drmDiv);
-    return panel;
+    const drmDiv = document.createElement("div")
+    drmDiv.className = "drm-banner"
+    drmDiv.textContent = `🔒 ${model.drmMessage || msg("badge_drm_disabled", "DRM Protected — Download Disabled")}`
+    panel.appendChild(drmDiv)
+    return panel
   }
 
-  let videoSel = null;
+  let videoSel = null
   if (model.videoVariants.length > 0) {
-    const lbl = document.createElement("label");
-    lbl.textContent = msg("label_video_variant", "Video Quality");
-    videoSel = document.createElement("select");
+    const lbl = document.createElement("label")
+    lbl.textContent = msg("label_video_variant", "Video Quality")
+    videoSel = document.createElement("select")
     for (const v of model.videoVariants) {
-      const opt = document.createElement("option");
-      opt.value = v.id;
-      opt.textContent = v.label;
-      videoSel.appendChild(opt);
+      const opt = document.createElement("option")
+      opt.value = v.id
+      opt.textContent = v.label
+      videoSel.appendChild(opt)
     }
-    if (ui.videoId) videoSel.value = ui.videoId;
-    videoSel.disabled = ui.audioOnly;
+    if (ui.videoId) videoSel.value = ui.videoId
+    videoSel.disabled = ui.audioOnly
     videoSel.onchange = () => {
-      ui.videoId = videoSel.value;
-    };
-    lbl.appendChild(videoSel);
-    panel.appendChild(lbl);
+      ui.videoId = videoSel.value
+    }
+    lbl.appendChild(videoSel)
+    panel.appendChild(lbl)
   }
 
   if (model.audioTracks.length > 0) {
-    const lbl = document.createElement("label");
-    lbl.textContent = msg("label_audio_track", "Audio Track");
-    const audioSel = document.createElement("select");
+    const lbl = document.createElement("label")
+    lbl.textContent = msg("label_audio_track", "Audio Track")
+    const audioSel = document.createElement("select")
     for (const a of model.audioTracks) {
-      const opt = document.createElement("option");
-      opt.value = a.id;
-      opt.textContent = a.label;
-      audioSel.appendChild(opt);
+      const opt = document.createElement("option")
+      opt.value = a.id
+      opt.textContent = a.label
+      audioSel.appendChild(opt)
     }
-    if (ui.audioId) audioSel.value = ui.audioId;
+    if (ui.audioId) audioSel.value = ui.audioId
     audioSel.onchange = () => {
-      ui.audioId = audioSel.value;
-    };
-    lbl.appendChild(audioSel);
-    panel.appendChild(lbl);
+      ui.audioId = audioSel.value
+    }
+    lbl.appendChild(audioSel)
+    panel.appendChild(lbl)
   }
 
-  let subSel = null;
+  let subSel = null
   if (model.subtitleTracks.length > 0) {
-    const lbl = document.createElement("label");
-    lbl.textContent = msg("label_subtitle_track", "Subtitle Track");
-    subSel = document.createElement("select");
-    const noneOpt = document.createElement("option");
-    noneOpt.value = "";
-    noneOpt.textContent = msg("opt_subtitle_none", "None");
-    subSel.appendChild(noneOpt);
+    const lbl = document.createElement("label")
+    lbl.textContent = msg("label_subtitle_track", "Subtitle Track")
+    subSel = document.createElement("select")
+    const noneOpt = document.createElement("option")
+    noneOpt.value = ""
+    noneOpt.textContent = msg("opt_subtitle_none", "None")
+    subSel.appendChild(noneOpt)
     for (const st of model.subtitleTracks) {
-      const opt = document.createElement("option");
-      opt.value = st.id;
-      opt.textContent = st.label;
-      subSel.appendChild(opt);
+      const opt = document.createElement("option")
+      opt.value = st.id
+      opt.textContent = st.label
+      subSel.appendChild(opt)
     }
-    subSel.value = ui.subtitleId || "";
-    subSel.disabled = ui.audioOnly;
+    subSel.value = ui.subtitleId || ""
+    subSel.disabled = ui.audioOnly
     subSel.onchange = () => {
-      ui.subtitleId = subSel.value;
-    };
-    lbl.appendChild(subSel);
-    panel.appendChild(lbl);
+      ui.subtitleId = subSel.value
+    }
+    lbl.appendChild(subSel)
+    panel.appendChild(lbl)
   }
 
   if (model.audioTracks.length > 0 || model.videoVariants.length > 0) {
-    const checkLbl = document.createElement("label");
-    checkLbl.className = "check-row";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = ui.audioOnly;
+    const checkLbl = document.createElement("label")
+    checkLbl.className = "check-row"
+    const cb = document.createElement("input")
+    cb.type = "checkbox"
+    cb.checked = ui.audioOnly
     cb.onchange = () => {
-      ui.audioOnly = cb.checked;
-      if (videoSel) videoSel.disabled = ui.audioOnly;
-      if (subSel) subSel.disabled = ui.audioOnly;
-    };
-    const span = document.createElement("span");
-    span.textContent = msg("label_audio_only", "Audio Only");
-    checkLbl.appendChild(cb);
-    checkLbl.appendChild(span);
-    panel.appendChild(checkLbl);
+      ui.audioOnly = cb.checked
+      if (videoSel) videoSel.disabled = ui.audioOnly
+      if (subSel) subSel.disabled = ui.audioOnly
+    }
+    const span = document.createElement("span")
+    span.textContent = msg("label_audio_only", "Audio Only")
+    checkLbl.appendChild(cb)
+    checkLbl.appendChild(span)
+    panel.appendChild(checkLbl)
   }
 
-  const dlBtn = document.createElement("button");
-  dlBtn.type = "button";
+  const dlBtn = document.createElement("button")
+  dlBtn.type = "button"
   if (model.isLive) {
-    dlBtn.className = "live-btn";
-    dlBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`;
+    dlBtn.className = "live-btn"
+    dlBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`
   } else {
-    dlBtn.textContent = msg("btn_download_selected", "Download Selected");
+    dlBtn.textContent = msg("btn_download_selected", "Download Selected")
   }
   dlBtn.onclick = () => {
-    const selection = AdmRules.buildPopupMediaSelection(model, ui);
-    submitMediaDownload(entry, selection, model.suggestedTitle, !!model.isLive);
-  };
-  panel.appendChild(dlBtn);
-  return panel;
+    const selection = AdmRules.buildPopupMediaSelection(model, ui)
+    submitMediaDownload(entry, selection, model.suggestedTitle, !!model.isLive)
+  }
+  panel.appendChild(dlBtn)
+  return panel
 }
 
 function renderMediaList(mediaItems, tab) {
-  const mediaEl = document.getElementById("media");
-  mediaEl.textContent = "";
+  const mediaEl = document.getElementById("media")
+  mediaEl.textContent = ""
   if (!mediaItems.length) {
-    const emptyEl = document.createElement("div");
-    emptyEl.className = "empty";
-    emptyEl.textContent = msg("empty_media", "No media detected.");
-    mediaEl.appendChild(emptyEl);
-    return;
+    const emptyEl = document.createElement("div")
+    emptyEl.className = "empty"
+    emptyEl.textContent = msg("empty_media", "No media detected.")
+    mediaEl.appendChild(emptyEl)
+    return
   }
 
   for (const m of mediaItems) {
-    const ui = getOrCreateMediaUi(m.mediaUrl);
+    const ui = getOrCreateMediaUi(m.mediaUrl)
     const isManifest = globalThis.AdmMediaFilter
       ? AdmMediaFilter.isManifestKind(m.mediaKind)
-      : m.mediaKind === "hls" || m.mediaKind === "dash";
-    const isLive = Boolean(m.isLive || ui.probeResult?.is_live);
-    const sizeLabel = globalThis.AdmPanelModel?.formatBytesShort(m.sizeBytes) || "";
-    const div = document.createElement("div");
-    div.className = "item";
-    const titleText = m.enrichedFilename || m.enrichedTitle || m.pageTitle || tab?.title || "";
-    const metaSuffix = [m.label, sizeLabel].filter(Boolean).join(" · ");
+      : m.mediaKind === "hls" || m.mediaKind === "dash"
+    const isLive = Boolean(m.isLive || ui.probeResult?.is_live)
+    const sizeLabel = globalThis.AdmPanelModel?.formatBytesShort(m.sizeBytes) || ""
+    const div = document.createElement("div")
+    div.className = "item"
+    const titleText = m.enrichedFilename || m.enrichedTitle || m.pageTitle || tab?.title || ""
+    const metaSuffix = [m.label, sizeLabel].filter(Boolean).join(" · ")
 
-    const headEl = document.createElement("div");
-    headEl.className = "media-head";
+    const headEl = document.createElement("div")
+    headEl.className = "media-head"
     if (isLive) {
-      const liveBadge = document.createElement("span");
-      liveBadge.className = "live-badge";
-      liveBadge.textContent = "LIVE";
-      headEl.appendChild(liveBadge);
+      const liveBadge = document.createElement("span")
+      liveBadge.className = "live-badge"
+      liveBadge.textContent = "LIVE"
+      headEl.appendChild(liveBadge)
     }
-    const kindEl = document.createElement("strong");
-    kindEl.textContent = `[${String(m.mediaKind || "MEDIA").toUpperCase()}]`;
-    headEl.appendChild(kindEl);
-    headEl.appendChild(document.createTextNode(" "));
-    const titleEl = document.createElement("span");
-    titleEl.className = "title";
-    titleEl.textContent = metaSuffix ? `${titleText} (${metaSuffix})` : titleText;
-    headEl.appendChild(titleEl);
-    div.appendChild(headEl);
-    globalThis.AdmEnrichmentView?.appendPopupEnrichedTags(div, m);
+    const kindEl = document.createElement("strong")
+    kindEl.textContent = `[${String(m.mediaKind || "MEDIA").toUpperCase()}]`
+    headEl.appendChild(kindEl)
+    headEl.appendChild(document.createTextNode(" "))
+    const titleEl = document.createElement("span")
+    titleEl.className = "title"
+    titleEl.textContent = metaSuffix ? `${titleText} (${metaSuffix})` : titleText
+    headEl.appendChild(titleEl)
+    div.appendChild(headEl)
+    globalThis.AdmEnrichmentView?.appendPopupEnrichedTags(div, m)
 
-    const urlEl = document.createElement("div");
-    urlEl.className = "url";
-    urlEl.textContent = m.mediaUrl;
-    div.appendChild(urlEl);
+    const urlEl = document.createElement("div")
+    urlEl.className = "url"
+    urlEl.textContent = m.mediaUrl
+    div.appendChild(urlEl)
 
     if (isManifest) {
-      headEl.style.cursor = "pointer";
+      headEl.style.cursor = "pointer"
       headEl.onclick = () => {
         if (ui.expanded) {
-          ui.expanded = false;
-          renderMediaList(mediaItems, tab);
+          ui.expanded = false
+          renderMediaList(mediaItems, tab)
         } else {
-          probeMediaEntry(m);
+          probeMediaEntry(m)
         }
-      };
+      }
     }
 
-    const actions = document.createElement("div");
-    actions.className = "actions";
+    const actions = document.createElement("div")
+    actions.className = "actions"
 
     if (isManifest) {
-      const probeBtn = document.createElement("button");
-      probeBtn.type = "button";
-      probeBtn.className = "secondary";
+      const probeBtn = document.createElement("button")
+      probeBtn.type = "button"
+      probeBtn.className = "secondary"
       probeBtn.textContent = ui.expanded
         ? msg("btn_hide_quality", "Hide Options")
-        : msg("btn_select_quality", "Select Quality");
+        : msg("btn_select_quality", "Select Quality")
       probeBtn.onclick = () => {
         if (ui.expanded) {
-          ui.expanded = false;
-          renderMediaList(mediaItems, tab);
+          ui.expanded = false
+          renderMediaList(mediaItems, tab)
         } else {
-          probeMediaEntry(m);
+          probeMediaEntry(m)
         }
-      };
-      actions.appendChild(probeBtn);
+      }
+      actions.appendChild(probeBtn)
     }
 
-    const quickBtn = document.createElement("button");
-    quickBtn.type = "button";
+    const quickBtn = document.createElement("button")
+    quickBtn.type = "button"
     if (isLive) {
-      quickBtn.className = "live-btn";
-      quickBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`;
+      quickBtn.className = "live-btn"
+      quickBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`
     } else if (isManifest || m.pairedAudioUrl) {
-      quickBtn.textContent = msg("btn_download_remux", "Download & Remux");
+      quickBtn.textContent = msg("btn_download_remux", "Download & Remux")
     } else {
-      quickBtn.textContent = msg("btn_download_file", "Download File");
+      quickBtn.textContent = msg("btn_download_file", "Download File")
     }
-    quickBtn.disabled = !!m.isDrmHint || !!ui.probeResult?.is_drm_protected;
+    quickBtn.disabled = !!m.isDrmHint || !!ui.probeResult?.is_drm_protected
     quickBtn.onclick = () => {
-      const targetName = !isManifest && globalThis.AdmMediaFilter
-        ? AdmMediaFilter.buildMediaFilename(m, titleText)
-        : titleText;
-      submitMediaDownload(m, null, targetName, isLive);
-    };
-    actions.appendChild(quickBtn);
-    div.appendChild(actions);
-    if (!isManifest && m.pairedAudioUrl) globalThis.AdmPanelModel?.appendPopupPairedAudioRow(div, m, ui, msg);
+      const targetName =
+        !isManifest && globalThis.AdmMediaFilter ? AdmMediaFilter.buildMediaFilename(m, titleText) : titleText
+      submitMediaDownload(m, null, targetName, isLive)
+    }
+    actions.appendChild(quickBtn)
+    div.appendChild(actions)
+    if (!isManifest && m.pairedAudioUrl) globalThis.AdmPanelModel?.appendPopupPairedAudioRow(div, m, ui, msg)
 
     if (ui.liveStarted) {
-      const note = document.createElement("div");
-      note.className = "live-note";
-      note.textContent = `🔴 ${msg("status_live_started", "Live recording started in ADM")}`;
-      div.appendChild(note);
+      const note = document.createElement("div")
+      note.className = "live-note"
+      note.textContent = `🔴 ${msg("status_live_started", "Live recording started in ADM")}`
+      div.appendChild(note)
     }
 
     if (ui.expanded && isManifest) {
-      div.appendChild(buildPickerPanel(m, ui));
+      div.appendChild(buildPickerPanel(m, ui))
     }
-    mediaEl.appendChild(div);
+    mediaEl.appendChild(div)
   }
 }
 
 function renderTasks(tasks) {
-  const tasksEl = document.getElementById("tasks");
-  tasksEl.textContent = "";
+  const tasksEl = document.getElementById("tasks")
+  tasksEl.textContent = ""
   if (!tasks.length) {
-    const emptyEl = document.createElement("div");
-    emptyEl.className = "empty";
-    emptyEl.textContent = msg("empty_tasks", "No downloads yet.");
-    tasksEl.appendChild(emptyEl);
-    return;
+    const emptyEl = document.createElement("div")
+    emptyEl.className = "empty"
+    emptyEl.textContent = msg("empty_tasks", "No downloads yet.")
+    tasksEl.appendChild(emptyEl)
+    return
   }
   for (const t of tasks) {
     const pct = t.total_bytes
       ? `${((t.downloaded_bytes * 100) / t.total_bytes).toFixed(1)}%`
-      : `${t.downloaded_bytes} B`;
-    const div = document.createElement("div");
-    div.className = "item";
-    div.textContent = `${t.filename} — ${t.status} (${pct}, ${Math.round(t.speed_bps / 1024)} KB/s)`;
-    tasksEl.appendChild(div);
+      : `${t.downloaded_bytes} B`
+    const div = document.createElement("div")
+    div.className = "item"
+    div.textContent = `${t.filename} — ${t.status} (${pct}, ${Math.round(t.speed_bps / 1024)} KB/s)`
+    tasksEl.appendChild(div)
   }
 }
 
 async function refresh() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  activeTab = tab || null;
-  const state = await chrome.runtime.sendMessage({ kind: "popup_state", tabId: tab?.id ?? -1 });
-  if (!state) return;
-  lastState = state;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  activeTab = tab || null
+  const state = await chrome.runtime.sendMessage({ kind: "popup_state", tabId: tab?.id ?? -1 })
+  if (!state) return
+  lastState = state
 
-  const badge = document.getElementById("status");
-  badge.textContent = msg(`status_${state.mode}`, state.mode);
-  badge.className = `badge ${state.mode}`;
+  const badge = document.getElementById("status")
+  badge.textContent = msg(`status_${state.mode}`, state.mode)
+  badge.className = `badge ${state.mode}`
 
-  renderCaptureToggle(state.captureEnabled);
+  renderCaptureToggle(state.captureEnabled)
 
   const sig = (state.media || [])
-    .map((m) => `${m.mediaUrl}|${m.enrichedFilename || m.pageTitle || ""}|${(m.enrichedTags || []).join(",")}|${m.isDrmHint ? 1 : 0}|${m.isLive ? 1 : 0}|${m.sizeBytes ?? ""}|${m.pairedAudioUrl || ""}|${(m.candidateAudioTracks || []).length}`)
-    .join("\n");
+    .map(
+      (m) =>
+        `${m.mediaUrl}|${m.enrichedFilename || m.pageTitle || ""}|${(m.enrichedTags || []).join(",")}|${m.isDrmHint ? 1 : 0}|${m.isLive ? 1 : 0}|${m.sizeBytes ?? ""}|${m.pairedAudioUrl || ""}|${(m.candidateAudioTracks || []).length}`,
+    )
+    .join("\n")
   if (sig !== lastMediaSignature) {
-    lastMediaSignature = sig;
-    renderMediaList(state.media || [], tab);
+    lastMediaSignature = sig
+    renderMediaList(state.media || [], tab)
   }
-  renderPopupSubtitles(state, tab);
+  renderPopupSubtitles(state, tab)
 
-  renderTasks(state.tasks || []);
+  renderTasks(state.tasks || [])
 }
 
-let popupSubRenderer = null;
-let lastPopupSubState = null;
+let popupSubRenderer = null
+let lastPopupSubState = null
 function renderPopupSubtitles(state, tab) {
-  const el = document.getElementById("subtitles");
-  if (!el || !globalThis.AdmSubtitlePanelRenderer) return;
-  lastPopupSubState = { state, tab };
+  const el = document.getElementById("subtitles")
+  if (!el || !globalThis.AdmSubtitlePanelRenderer) return
+  lastPopupSubState = { state, tab }
   if (!popupSubRenderer) {
     popupSubRenderer = new globalThis.AdmSubtitlePanelRenderer({
       onStateChange: () => lastPopupSubState && renderPopupSubtitles(lastPopupSubState.state, lastPopupSubState.tab),
-    });
+    })
   }
-  popupSubRenderer.applyPreferences(state.subtitlePreferences);
-  el.replaceChildren();
+  popupSubRenderer.applyPreferences(state.subtitlePreferences)
+  el.replaceChildren()
   popupSubRenderer.renderInto(el, {
     subtitleState: state.subtitles || { tracks: [], translationLanguages: [] },
     subtitlePreferences: state.subtitlePreferences || null,
     hasVideo: (state.media || []).length > 0,
     pageUrl: state.subtitles?.pageUrl || tab?.url || "",
     pageTitle: state.subtitles?.pageTitle || tab?.title || "",
-  });
+  })
 }
 
 document.getElementById("capture-toggle").onclick = async () => {
-  const next = !currentCaptureEnabled;
-  const resp = await chrome.runtime.sendMessage({ kind: "popup_set_capture_enabled", enabled: next });
-  renderCaptureToggle(resp?.captureEnabled ?? next);
-};
+  const next = !currentCaptureEnabled
+  const resp = await chrome.runtime.sendMessage({ kind: "popup_set_capture_enabled", enabled: next })
+  renderCaptureToggle(resp?.captureEnabled ?? next)
+}
 
 document.getElementById("reconnect").onclick = async () => {
-  await chrome.runtime.sendMessage({ kind: "popup_reconnect" });
-  setTimeout(refresh, 400);
-};
+  await chrome.runtime.sendMessage({ kind: "popup_reconnect" })
+  setTimeout(refresh, 400)
+}
 
-let syncFeedbackTimer = null;
+let syncFeedbackTimer = null
 function showSyncFeedback(text, isError = false) {
-  const el = document.getElementById("sync-feedback");
-  if (!el) return;
-  el.textContent = text;
-  el.classList.toggle("error", !!isError);
-  el.hidden = false;
-  if (syncFeedbackTimer) clearTimeout(syncFeedbackTimer);
+  const el = document.getElementById("sync-feedback")
+  if (!el) return
+  el.textContent = text
+  el.classList.toggle("error", !!isError)
+  el.hidden = false
+  if (syncFeedbackTimer) clearTimeout(syncFeedbackTimer)
   syncFeedbackTimer = setTimeout(() => {
-    el.hidden = true;
-  }, 5000);
+    el.hidden = true
+  }, 5000)
 }
 
 document.getElementById("sync-grabber-cookie").onclick = async () => {
-  const btn = document.getElementById("sync-grabber-cookie");
-  const prevText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = msg("status_syncing_cookie", "Syncing cookie...");
+  const btn = document.getElementById("sync-grabber-cookie")
+  const prevText = btn.textContent
+  btn.disabled = true
+  btn.textContent = msg("status_syncing_cookie", "Syncing cookie...")
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const target = tab || activeTab;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    const target = tab || activeTab
     const resp = await chrome.runtime.sendMessage({
       kind: "popup_sync_grabber_cookie",
       tabId: target?.id ?? null,
       url: target?.url || null,
       cookieStoreId: target?.cookieStoreId || null,
-    });
+    })
     if (resp?.ok) {
       const text = msg("status_cookie_synced", "Synced cookie for {host} to Site Grabber").replace(
         "{host}",
-        resp.host || ""
-      );
-      showSyncFeedback(text, false);
+        resp.host || "",
+      )
+      showSyncFeedback(text, false)
     } else if (resp?.errorCode === "disconnected") {
-      showSyncFeedback(msg("err_cookie_sync_disconnected", "ADM daemon is not connected"), true);
+      showSyncFeedback(msg("err_cookie_sync_disconnected", "ADM daemon is not connected"), true)
     } else if (resp?.errorCode === "unsupported") {
-      showSyncFeedback(
-        msg("err_cookie_sync_unsupported", "Current page does not support site cookies"),
-        true
-      );
+      showSyncFeedback(msg("err_cookie_sync_unsupported", "Current page does not support site cookies"), true)
     } else if (resp?.errorCode === "empty") {
-      const text = msg("err_cookie_sync_empty", "No cookies found for {host}").replace(
-        "{host}",
-        resp.host || ""
-      );
-      showSyncFeedback(text, true);
+      const text = msg("err_cookie_sync_empty", "No cookies found for {host}").replace("{host}", resp.host || "")
+      showSyncFeedback(text, true)
     } else {
-      showSyncFeedback(resp?.error || msg("err_cookie_sync_failed", "Failed to sync site cookie"), true);
+      showSyncFeedback(resp?.error || msg("err_cookie_sync_failed", "Failed to sync site cookie"), true)
     }
   } catch (err) {
-    showSyncFeedback(String(err), true);
+    showSyncFeedback(String(err), true)
   } finally {
-    btn.disabled = false;
-    btn.textContent = prevText;
+    btn.disabled = false
+    btn.textContent = prevText
   }
-};
+}
 
-refresh();
-setInterval(refresh, 1000);
+refresh()
+setInterval(refresh, 1000)

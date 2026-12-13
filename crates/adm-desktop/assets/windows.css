@@ -221,7 +221,9 @@
   flex-shrink: 0;
 }
 
-.adm-drop-topbar:active { cursor: grabbing; }
+.adm-drop-topbar:active {
+  cursor: grabbing;
+}
 
 .adm-drop-brand {
   display: inline-flex;
@@ -252,8 +254,11 @@
   justify-content: center;
   gap: 4px;
   text-align: center;
-  transition: border-color var(--transition-fast), background var(--transition-fast),
-    transform var(--transition-fast), box-shadow var(--transition-fast);
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast),
+    transform var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .adm-drop-zone.is-drag-over {
@@ -286,7 +291,9 @@
   color: var(--status-success);
 }
 
-.adm-drop-feedback.is-warn { color: var(--status-warning); }
+.adm-drop-feedback.is-warn {
+  color: var(--status-warning);
+}
 
 .adm-drop-quickbar {
   flex-shrink: 0;
@@ -328,7 +335,9 @@
   flex-shrink: 0;
 }
 
-.adm-drop-mini-btn:hover { background: var(--accent); }
+.adm-drop-mini-btn:hover {
+  background: var(--accent);
+}
 
 .adm-drop-mini-btn.is-primary {
   background: var(--accent-brand);
@@ -366,7 +375,9 @@
   gap: 6px;
 }
 
-.adm-drop-ctx-item:hover { background: var(--accent); }
+.adm-drop-ctx-item:hover {
+  background: var(--accent);
+}
 
 /* Task Progress Window */
 .adm-prog-bar-track {
@@ -447,7 +458,9 @@
   justify-content: space-between;
   gap: 8px;
   cursor: grab;
-  transition: transform var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    transform var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .adm-drag-file-chip:hover {
@@ -455,7 +468,9 @@
   transform: translateY(-1px);
 }
 
-.adm-drag-file-chip:active { cursor: grabbing; }
+.adm-drag-file-chip:active {
+  cursor: grabbing;
+}
 
 .adm-drag-file-left {
   min-width: 0;
@@ -470,12 +485,23 @@
 }
 
 @keyframes adm-drop-pulse {
-  0%, 100% { box-shadow: 0 0 0 2px var(--accent-soft); }
-  50% { box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent-brand) 26%, transparent); }
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent-brand) 26%, transparent);
+  }
 }
 
 @keyframes adm-capture-pop {
-  0% { transform: scale(0.97); }
-  50% { transform: scale(1.015); }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(0.97);
+  }
+  50% {
+    transform: scale(1.015);
+  }
+  100% {
+    transform: scale(1);
+  }
 }

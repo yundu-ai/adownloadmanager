@@ -23,11 +23,7 @@
         "[data-e2e='video-detail']",
         "[data-e2e='detail-video-info']"
       ],
-      "modal_selectors": [
-        "[data-e2e='video-modal']",
-        "[role='dialog']",
-        ".modal-video-container"
-      ],
+      "modal_selectors": ["[data-e2e='video-modal']", "[role='dialog']", ".modal-video-container"],
       "prefer_playing_video": true
     },
     "fields": {
@@ -142,20 +138,12 @@
         {
           "kind": "dom",
           "scope": "modal",
-          "selectors": [
-            "[data-e2e='detail-video-desc']",
-            "[data-e2e='video-desc']",
-            ".video-info-detail .title"
-          ]
+          "selectors": ["[data-e2e='detail-video-desc']", "[data-e2e='video-desc']", ".video-info-detail .title"]
         },
         {
           "kind": "dom",
           "scope": "document",
-          "selectors": [
-            "[data-e2e='detail-video-desc']",
-            "[data-e2e='video-desc']",
-            "[data-e2e='feed-video-desc']"
-          ]
+          "selectors": ["[data-e2e='detail-video-desc']", "[data-e2e='video-desc']", "[data-e2e='feed-video-desc']"]
         },
         {
           "kind": "response_json",
