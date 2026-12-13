@@ -64,6 +64,27 @@ fn count_entries_recursive(dir: &Path) -> usize {
         .sum()
 }
 
+fn list_entries_recursive(dir: &Path) -> Vec<String> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Ok(rel) = path.strip_prefix(base) {
+                out.push(rel.display().to_string());
+            }
+            if path.is_dir() {
+                walk(base, &path, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
 fn ensure_adm_daemon_bin() -> PathBuf {
     DAEMON_BIN_PATH
         .get_or_init(|| {
@@ -232,7 +253,12 @@ async fn portable_data_dir_e2e_isolates_files_runs_download_and_persists_across_
     assert!(prefs_path.exists());
     #[cfg(unix)]
     assert!(portable_dir.join("adm-ipc-v1.sock").exists());
-    assert_eq!(count_entries_recursive(&fake_home), 0);
+    assert_eq!(
+        count_entries_recursive(&fake_home),
+        0,
+        "Portable Mode leaked entries into HOME: {:?}",
+        list_entries_recursive(&fake_home)
+    );
 
     // 2. Connect AdmWsClient via portable ipc_token & run a real download
     let payload: Vec<u8> = (0..(64 * 1024)).map(|i| ((i * 17 + 7) & 0xFF) as u8).collect();
@@ -334,7 +360,12 @@ async fn portable_data_dir_e2e_isolates_files_runs_download_and_persists_across_
     };
     assert_eq!(settings.quick_update_interval_days, 14);
     assert_eq!(settings.proxy_mode, "direct");
-    assert_eq!(count_entries_recursive(&fake_home), 0);
+    assert_eq!(
+        count_entries_recursive(&fake_home),
+        0,
+        "Portable Mode leaked entries into HOME: {:?}",
+        list_entries_recursive(&fake_home)
+    );
 
     client2.shutdown();
     daemon2.stop();
@@ -380,7 +411,12 @@ async fn portable_flag_e2e_auto_creates_data_subdir_without_data_dir_flag() {
         diag,
         MessageBody::DiagnosticsReport { ref report } if report.daemon_ok && report.ws_ok
     ));
-    assert_eq!(count_entries_recursive(&fake_home), 0);
+    assert_eq!(
+        count_entries_recursive(&fake_home),
+        0,
+        "Portable Mode leaked entries into HOME: {:?}",
+        list_entries_recursive(&fake_home)
+    );
 
     client.shutdown();
     daemon.stop();
