@@ -16,6 +16,7 @@
       "matches": ["*://*/*"],
       "js": [
         "media/rules_engine.js",
+        "media/active_binding.js",
         "media/capture_engine.js",
         "subtitles/sniffer.js",
         "subtitles/panel_model.js",
@@ -35,7 +36,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["content/document.js"],
+      "resources": ["content/mse_hook.js", "content/document.js"],
       "matches": ["*://*/*"]
     }
   ],

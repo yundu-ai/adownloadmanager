@@ -257,10 +257,16 @@
                 .then((txt) => classifyAndEmit(finalUrl, ct, txt, sizeBytes))
                 .catch(() => {});
             } else if (looksBinaryMedia(finalUrl, ct)) {
-              notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, {
-                contentType: ct,
-                sizeBytes,
-              });
+              notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, { contentType: ct, sizeBytes });
+              try {
+                const reader = resp.clone().body?.getReader?.();
+                if (reader) {
+                  reader.read().then(({ value }) => {
+                    if (value) window.__adm_mse_hook__?.recordChunk(finalUrl, ct, value);
+                    return reader.cancel().catch(() => {});
+                  }).catch(() => {});
+                }
+              } catch {}
             }
           }
         } catch {}
@@ -311,10 +317,10 @@
               : "";
           classifyAndEmit(finalUrl, ct, txt, sizeBytes);
         } else if (looksBinaryMedia(finalUrl, ct)) {
-          notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, {
-            contentType: ct,
-            sizeBytes,
-          });
+          notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, { contentType: ct, sizeBytes });
+          if (this.responseType === "arraybuffer" && this.response instanceof ArrayBuffer) {
+            window.__adm_mse_hook__?.recordChunk(finalUrl, ct, this.response);
+          }
         }
       } catch {}
     });

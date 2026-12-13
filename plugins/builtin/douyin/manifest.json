@@ -176,6 +176,20 @@
           "url_decode": true,
           "parse_json": true
         }
+      ],
+      "video_uri": [
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/aweme/detail"],
+          "json_path": "aweme_detail.video.play_addr.uri",
+          "match_key_path": "aweme_detail.aweme_id"
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post", "/aweme/v1/web/general/search"],
+          "json_path": "aweme_list.*.video.play_addr.uri",
+          "match_key_path": "aweme_list.*.aweme_id"
+        }
       ]
     }
   },

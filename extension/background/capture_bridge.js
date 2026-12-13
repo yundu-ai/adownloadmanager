@@ -57,6 +57,17 @@
       };
     }
 
+    const activeMediaUrls = Array.isArray(msg?.activeMediaUrls)
+      ? msg.activeMediaUrls.map((u) => String(u || "").trim()).filter(Boolean)
+      : [];
+    const activeSet = new Set(activeMediaUrls);
+    const orderedForPlugin = activeSet.size > 0
+      ? [
+          ...currentEntries.filter((e) => activeSet.has(e.mediaUrl)),
+          ...currentEntries.filter((e) => !activeSet.has(e.mediaUrl)),
+        ]
+      : currentEntries;
+
     const subState = bridge.subtitles?.getTabState?.(tabId) || { tracks: [] };
     const enrichReq = captureApi.buildEnrichRequest({
       pageUrl: msg?.pageUrl || currentEntries[0]?.pageUrl || "",
@@ -64,7 +75,7 @@
       pageTitle: msg?.pageTitle || currentEntries[0]?.pageTitle || null,
       fields: msg?.fields || {},
       rawSnapshots: msg?.rawSnapshots || {},
-      media: currentEntries,
+      media: orderedForPlugin,
       subtitles: Array.isArray(msg?.subtitles) && msg.subtitles.length > 0 ? msg.subtitles : subState.tracks,
     });
 
@@ -91,7 +102,7 @@
       };
     }
 
-    const applied = captureApi.applyEnrichmentToTabMedia(currentEntries, reply);
+    const applied = captureApi.applyEnrichmentToTabMedia(currentEntries, reply, activeMediaUrls);
     const nextMap = new Map();
     for (const item of applied.entries) nextMap.set(item.mediaUrl, item);
     if (bridge.tabMedia && tabId >= 0) {

@@ -415,8 +415,9 @@
 
   const isDrm = (e) => Boolean(e && (e.isDrmHint || e.drmProtected || e.drm_protected));
 
-  function applyEnrichmentToTabMedia(entriesInput, resp) {
+  function applyEnrichmentToTabMedia(entriesInput, resp, activeMediaUrls = null) {
     const knownDrm = new Set();
+    const activeSet = new Set((Array.isArray(activeMediaUrls) ? activeMediaUrls : []).map((u) => String(u || "").trim()).filter(Boolean));
     const base = Array.from(entriesInput || []).filter((e) => e && (e.mediaUrl || e.url)).map((e) => {
       const url = e.mediaUrl || e.url, drm = isDrm(e);
       if (drm) knownDrm.add(url);
@@ -451,11 +452,11 @@
     }
     const entries = Array.from(byUrl.values()).map((e) => {
       const drm = Boolean(knownDrm.has(e.mediaUrl) || isDrm(e));
+      if (activeSet.size > 0 && !activeSet.has(e.mediaUrl) && !prefIdx.has(e.mediaUrl)) return { ...e, isDrmHint: drm, drmProtected: drm, drm_protected: drm };
       const stem = title || (filename ? filename.replace(/\.[a-z0-9]{2,5}$/i, "").trim() : null);
       const filterApi = root.AdmMediaFilter || (typeof require === "function" ? (() => { try { return require("./filter.js"); } catch { return null; } })() : null);
-      const perStreamFilename = stem && filterApi?.buildMediaFilename
-        ? filterApi.buildMediaFilename(e, stem)
-        : (filename || e.filename || null);
+      const perStreamFilename = stem && filterApi?.buildMediaFilename ? filterApi.buildMediaFilename(e, stem) : (filename || e.filename || null);
+      const rank = activeSet.has(e.mediaUrl) ? -1000 : (prefIdx.has(e.mediaUrl) ? prefIdx.get(e.mediaUrl) : null);
       return {
         ...e, rawPageTitle: e.rawPageTitle || e.pageTitle || "", pageTitle: stem || e.pageTitle || "",
         filename: perStreamFilename, enrichedFilename: perStreamFilename || e.enrichedFilename || null,
@@ -464,8 +465,7 @@
         enrichedTags: tags.length ? tags : Array.from(new Set(e.enrichedTags || [])),
         enrichedMetadata: { ...(e.enrichedMetadata || {}), ...metadata },
         matchedPluginIds: matchedPluginIds.length ? matchedPluginIds : e.matchedPluginIds || [],
-        preferredRank: prefIdx.has(e.mediaUrl) ? prefIdx.get(e.mediaUrl) : null,
-        isDrmHint: drm, drmProtected: drm, drm_protected: drm,
+        preferredRank: rank, isDrmHint: drm, drmProtected: drm, drm_protected: drm,
       };
     });
     entries.sort((a, b) => (a.preferredRank ?? Number.MAX_SAFE_INTEGER) - (b.preferredRank ?? Number.MAX_SAFE_INTEGER));

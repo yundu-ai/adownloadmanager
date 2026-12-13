@@ -94,11 +94,7 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     const matched = capture.matchCaptureRulesForHost("www.douyin.com", [douyinRule], []);
     assert.equal(matched.length, 1);
     const { fields } = capture.collectFieldsForRule(matched[0], { document: doc, pageUrl });
-    assert.deepEqual(fields, {
-      video_id: "7400123456789012345",
-      author: "@极客小明",
-      description: "海边日落实拍 #风景 #日常",
-    });
+    assert.deepEqual(fields, { video_id: "7400123456789012345", author: "@极客小明", description: "海边日落实拍 #风景 #日常", video_uri: null });
 
     const req = capture.buildEnrichRequest({
       pageUrl,

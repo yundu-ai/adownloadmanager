@@ -18,25 +18,20 @@
   let latestTimedtextContext = null;
   let tabSubtitleState = { tracks: [], translationLanguages: [] };
   const captureEnricher = globalThis.AdmEnrichmentView?.createCaptureEnrichCoordinator?.(extractPageTitle) || null;
+  if (captureEnricher) window.__adm_capture_enricher__ = captureEnricher;
 
-  // Inject MAIN-world script at document_start
+  // Inject MAIN-world MSE binder & media sniffer at document_start
   try {
-    const s = document.createElement("script");
-    s.src = chrome.runtime.getURL("content/document.js");
-    s.onload = () => {
-      s.remove();
-      pushRulesToMainWorld();
-    };
-    (document.head || document.documentElement).appendChild(s);
+    for (const rel of ["content/mse_hook.js", "content/document.js"]) {
+      const s = document.createElement("script");
+      s.src = chrome.runtime.getURL(rel);
+      s.onload = () => { s.remove(); if (rel === "content/document.js") pushRulesToMainWorld(); };
+      (document.head || document.documentElement).appendChild(s);
+    }
   } catch {}
 
   function pushRulesToMainWorld() {
-    try {
-      window.postMessage(
-        { channel: "__ADM_SITE_RULES__", rules: matchedRules, captureRules: captureEnricher?.getRules() || [], mediaPanel: mediaPanelSettings },
-        "*"
-      );
-    } catch {}
+    try { window.postMessage({ channel: "__ADM_SITE_RULES__", rules: matchedRules, captureRules: captureEnricher?.getRules() || [], mediaPanel: mediaPanelSettings }, "*"); } catch {}
   }
 
   function extractPageTitle() {
@@ -338,6 +333,8 @@
           reportSniffedSubtitles(yt.tracks, yt.translationLanguages, "youtube_timedtext", null);
         }
       }
+    } else if (ev.data.channel === "__ADM_BLOB_BINDING__" && ev.data.blobUrl && ev.data.mediaUrl) {
+      window.__adm_floating_bar__?.bindBlobMedia?.(ev.data.blobUrl, ev.data.mediaUrl, ev.data.mime);
     } else if (ev.data.channel === "__ADM_CAPTURE_SNAPSHOT__" && ev.data.globals) {
       captureEnricher?.onGlobalsSnapshot(ev.data.globals);
     } else if (ev.data.channel === "__ADM_RULE_INSPECT__" && globalThis.AdmRules) {

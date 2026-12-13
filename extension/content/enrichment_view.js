@@ -139,7 +139,8 @@
           globals: captureBuf?.globals,
           responses: captureBuf?.responses,
         });
-        const sig = `${location.href}|${pageTitle}|${JSON.stringify(snap.fields)}|${(captureBuf?.responses || []).length}`;
+        const activeMediaUrls = window.__adm_floating_bar__?.getActiveBoundUrls?.() || [];
+        const sig = `${location.href}|${activeMediaUrls.join(",")}|${JSON.stringify(snap.fields)}|${(captureBuf?.responses || []).length}`;
         if (!force && sig === lastEnrichSig) return;
         lastEnrichSig = sig;
         chrome.runtime
@@ -150,6 +151,7 @@
             pageTitle,
             fields: snap.fields,
             rawSnapshots: snap.rawSnapshots,
+            activeMediaUrls,
           })
           .then((resp) => {
             if (resp?.ok) window.__adm_floating_bar__?.applyEnrichment?.(resp);
@@ -183,6 +185,45 @@
     };
   }
 
+  function syncBlobBindingToPanel(panel, blobUrl, mediaUrl, mime) {
+    if (!panel || !blobUrl || !mediaUrl || !root.AdmActiveBinding) return false;
+    if (!panel.blobTracker) panel.blobTracker = root.AdmActiveBinding.createBlobBindingTracker();
+    const added = panel.blobTracker.bind(blobUrl, mediaUrl);
+    let touched = added;
+    for (const entry of panel.mediaItems.values()) {
+      if (root.AdmActiveBinding.urlsReferToSameStream(entry.mediaUrl, mediaUrl)) {
+        if (entry.boundBlobUrl !== blobUrl) { entry.boundBlobUrl = blobUrl; touched = true; }
+        if (!entry.mime && mime) entry.mime = mime;
+      }
+    }
+    if (touched) globalThis.AdmStreamPairing?.pairTabMediaEntries(panel.mediaItems.values());
+    return touched;
+  }
+
+  function resolveSelectedEntryForPanel(panel) {
+    const selectorItems = globalThis.AdmPanelModel
+      ? globalThis.AdmPanelModel.buildStreamSelectorItems(panel.mediaItems.values())
+      : Array.from(panel.mediaItems.values()).map((entry) => ({
+          mediaUrl: entry.mediaUrl, mediaKind: entry.mediaKind,
+          shortLabel: String(entry.mediaKind || "MEDIA").toUpperCase(), isLive: !!entry.isLive, entry,
+        }));
+    if (selectorItems.length === 0) return { selectorItems: [], selected: null };
+    const binding = root.AdmActiveBinding?.resolveActiveBoundUrls(
+      panel.activeMediaEl,
+      panel.blobTracker,
+      panel.mediaItems.values()
+    ) || { matchedUrls: [] };
+    const current = root.AdmActiveBinding
+      ? root.AdmActiveBinding.selectActiveStream(selectorItems, {
+          activeBoundUrls: binding.matchedUrls,
+          userPickedUrl: panel.userSelectedMediaUrl || null,
+          preferredUrls: panel.preferredMediaUrls || [],
+        })
+      : (selectorItems.find((s) => s.mediaUrl === panel.selectedMediaUrl) || selectorItems[0]);
+    if (current) panel.selectedMediaUrl = current.mediaUrl;
+    return { selectorItems, selected: current?.entry || null };
+  }
+
   const api = {
     ENRICHMENT_PANEL_STYLES,
     decorateMenuModel,
@@ -192,6 +233,8 @@
     mergeEnrichedMediaEntry,
     applyEnrichmentToPanel,
     createCaptureEnrichCoordinator,
+    syncBlobBindingToPanel,
+    resolveSelectedEntryForPanel,
   };
 
   root.AdmEnrichmentView = api;

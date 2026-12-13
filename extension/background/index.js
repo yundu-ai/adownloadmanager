@@ -5,6 +5,7 @@ if (typeof importScripts === "function") {
     "/background/offer_manager.js",
     "/background/refresh_session.js",
     "/media/rules_engine.js",
+    "/media/active_binding.js",
     "/media/capture_engine.js",
     "/background/capture_bridge.js",
     "/subtitles/sniffer.js",

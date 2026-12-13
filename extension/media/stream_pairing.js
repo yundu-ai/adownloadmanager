@@ -342,6 +342,13 @@
     if (sameGroup) score += 1000;
     if (vMeta.platform !== "generic" && vMeta.platform === aMeta.platform) score += 250;
 
+    const vBlob = videoEntry.boundBlobUrl || null;
+    const aBlob = audioEntry.boundBlobUrl || null;
+    if (vBlob && aBlob) {
+      if (vBlob !== aBlob) return -1;
+      score += 10000;
+    }
+
     const vUrl = safeParseUrl(videoEntry.mediaUrl);
     const aUrl = safeParseUrl(audioEntry.mediaUrl);
     const sameRoot = Boolean(vUrl && aUrl && extractRegistrableDomain(vUrl.hostname) === extractRegistrableDomain(aUrl.hostname));

@@ -91,26 +91,35 @@
     addMedia(entry) {
       if (!entry || !entry.mediaUrl) return;
       const prev = this.mediaItems.get(entry.mediaUrl);
-      const merged = globalThis.AdmEnrichmentView
-        ? globalThis.AdmEnrichmentView.mergeEnrichedMediaEntry(prev, entry)
-        : prev
-        ? { ...prev, ...entry }
-        : entry;
+      const merged = globalThis.AdmEnrichmentView ? globalThis.AdmEnrichmentView.mergeEnrichedMediaEntry(prev, entry) : prev ? { ...prev, ...entry } : entry;
+      const knownBlob = this.blobTracker?.getBlobForMediaUrl?.(merged.mediaUrl);
+      if (knownBlob && !merged.boundBlobUrl) merged.boundBlobUrl = knownBlob;
       this.mediaItems.set(entry.mediaUrl, merged);
       globalThis.AdmStreamPairing?.pairTabMediaEntries(this.mediaItems.values());
       this.refreshPosition();
       if (this.menuOpen) this.renderMenu();
     }
 
+    bindBlobMedia(blobUrl, mediaUrl, mime) {
+      if (!globalThis.AdmEnrichmentView?.syncBlobBindingToPanel(this, blobUrl, mediaUrl, mime)) return;
+      this.refreshPosition();
+      if (this.activeMediaEl?.currentSrc === blobUrl) window.__adm_capture_enricher__?.schedule?.(true);
+      if (this.menuOpen) this.renderMenu();
+    }
+
+    getActiveBoundUrls() {
+      const target = this.activeMediaEl || this.findTargetMediaElement(this.mediaPanelSettings);
+      return globalThis.AdmActiveBinding?.resolveActiveBoundUrls(target, this.blobTracker, this.mediaItems.values())?.matchedUrls || [];
+    }
+
     applyEnrichment(payload) {
       if (!globalThis.AdmEnrichmentView?.applyEnrichmentToPanel(this, payload)) return;
+      if (Array.isArray(payload?.enrichment?.preferredMediaUrls)) this.preferredMediaUrls = payload.enrichment.preferredMediaUrls;
       this.refreshPosition();
       if (this.menuOpen) this.renderMenu();
     }
 
-    setAutoBestQuality(val) {
-      this.autoBestQuality = !!val;
-    }
+    setAutoBestQuality(val) { this.autoBestQuality = !!val; }
 
     setSubtitles(state) {
       if (!state) return;
@@ -125,10 +134,7 @@
       if (this.menuOpen) this.renderMenu();
     }
 
-    setSubtitlePreferences(prefs) {
-      this.subtitlePreferences = prefs || null;
-      this.subRenderer?.applyPreferences(prefs);
-    }
+    setSubtitlePreferences(prefs) { this.subtitlePreferences = prefs || null; this.subRenderer?.applyPreferences(prefs); }
 
     setMediaPanelSettings(settings) {
       if (globalThis.AdmMediaFilter) {
@@ -196,7 +202,15 @@
     refreshPosition() {
       if (!this.hostEl) return;
       const target = this.findTargetMediaElement(this.mediaPanelSettings);
+      const nextKey = target ? `${target.currentSrc || target.src || ""}` : "";
+      const activeChanged = target !== this.activeMediaEl || (nextKey && nextKey !== this.activeVideoKey);
       this.activeMediaEl = target;
+      if (activeChanged) {
+        this.activeVideoKey = nextKey;
+        this.userSelectedMediaUrl = null;
+        this.selectedMediaUrl = null;
+        if (target) window.__adm_capture_enricher__?.schedule?.(true);
+      }
       const subCount = (this.subtitleState.tracks || []).length;
       const visible = globalThis.AdmPanelModel
         ? globalThis.AdmPanelModel.shouldShowPanel({
@@ -228,22 +242,9 @@
     }
 
     resolveSelectedEntry() {
-      const selectorItems = globalThis.AdmPanelModel
-        ? globalThis.AdmPanelModel.buildStreamSelectorItems(this.mediaItems.values())
-        : Array.from(this.mediaItems.values()).map((entry) => ({
-            mediaUrl: entry.mediaUrl,
-            mediaKind: entry.mediaKind,
-            shortLabel: String(entry.mediaKind || "MEDIA").toUpperCase(),
-            isLive: !!entry.isLive,
-            entry,
-          }));
-      if (selectorItems.length === 0) return { selectorItems: [], selected: null };
-      let current = selectorItems.find((s) => s.mediaUrl === this.selectedMediaUrl);
-      if (!current) {
-        current = selectorItems[0];
-        this.selectedMediaUrl = current.mediaUrl;
-      }
-      return { selectorItems, selected: current.entry };
+      return globalThis.AdmEnrichmentView?.resolveSelectedEntryForPanel
+        ? globalThis.AdmEnrichmentView.resolveSelectedEntryForPanel(this)
+        : { selectorItems: [], selected: null };
     }
 
     async onButtonClick() {
@@ -251,6 +252,7 @@
         this.closeMenu();
         return;
       }
+      this.refreshPosition();
       const { selected } = this.resolveSelectedEntry();
       const hasSubs = (this.subtitleState.tracks || []).length > 0;
       if (!selected && !hasSubs) return;
@@ -440,6 +442,7 @@
 
     appendStreamTabs(selectorItems, activeUrl) {
       globalThis.AdmPanelModel?.appendStreamTabsToMenu(this.menuEl, selectorItems, activeUrl, t, (url) => {
+        this.userSelectedMediaUrl = url;
         this.selectedMediaUrl = url;
         this.renderMenu();
       });
@@ -476,6 +479,8 @@
       window.addEventListener("resize", update, { passive: true });
       document.addEventListener("fullscreenchange", update);
       document.addEventListener("play", update, true);
+      document.addEventListener("playing", update, true);
+      document.addEventListener("loadedmetadata", update, true);
       document.addEventListener("pause", update, true);
       const mo = new MutationObserver(() => this.refreshPosition());
       const startObserve = () => {

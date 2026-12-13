@@ -85,6 +85,7 @@ function cleanDescription(raw, stripHashtags) {
   if (stripHashtags) {
     text = text.replace(/#[^\s#]+/gu, " ");
   }
+  text = text.replace(/(?:\.\.\.|…)?\s*(?:展开|收起)\s*$/u, "");
   text = stripPlatformSuffix(text);
   return sanitizeFilenameSegment(text);
 }
@@ -203,11 +204,26 @@ function on_capture_enrich(req) {
   var tags = ["douyin"];
   if (author) tags.push(author);
 
+  var preferredMediaUrls = [];
+  var videoUri = collapseWhitespace(fields.video_uri);
+  if (videoUri && Array.isArray(req && req.media)) {
+    for (var j = 0; j < req.media.length; j++) {
+      var mUrl = String(req.media[j] && req.media[j].url || "");
+      if (mUrl && mUrl.indexOf(videoUri) !== -1) {
+        preferredMediaUrls.push(mUrl);
+      }
+    }
+  }
+
   var detectedExt = detectExtensionFromMedia(req && req.media);
-  return {
+  var out = {
     filename: detectedExt ? (stem + "." + detectedExt) : stem,
     title: stem,
     tags: tags,
     metadata: metadata
   };
+  if (preferredMediaUrls.length > 0) {
+    out.preferred_media_urls = preferredMediaUrls;
+  }
+  return out;
 }

@@ -46,7 +46,8 @@ async fn priority_ranking_prefers_high_priority_exact_builtin_over_low_priority_
 
     let mut fields = BTreeMap::new();
     fields.insert("author".into(), Some("@Alice".into()));
-    fields.insert("description".into(), Some("Sunset dance".into()));
+    fields.insert("description".into(), Some("Sunset dance展开".into()));
+    fields.insert("video_uri".into(), Some("tos-cn-vd-basketball".into()));
     let resp = enrich_capture_ws(
         &mut ws,
         &mut seq,
@@ -54,18 +55,30 @@ async fn priority_ranking_prefers_high_priority_exact_builtin_over_low_priority_
             page_url: "https://www.douyin.com/video/123456".into(),
             host: "www.douyin.com".into(),
             fields,
-            media: vec![adm_ipc::CaptureMediaCandidateDto {
-                url: "https://v26.douyinvod.com/sunset.mp4".into(),
-                kind: Some("mp4".into()),
-                mime: Some("video/mp4".into()),
-                ..Default::default()
-            }],
+            media: vec![
+                adm_ipc::CaptureMediaCandidateDto {
+                    url: "https://v26.douyinvod.com/video/tos-cn-vd-other/stream.mp4".into(),
+                    kind: Some("mp4".into()),
+                    mime: Some("video/mp4".into()),
+                    ..Default::default()
+                },
+                adm_ipc::CaptureMediaCandidateDto {
+                    url: "https://v26.douyinvod.com/video/tos-cn-vd-basketball/stream.mp4".into(),
+                    kind: Some("mp4".into()),
+                    mime: Some("video/mp4".into()),
+                    ..Default::default()
+                },
+            ],
             ..Default::default()
         },
     )
     .await;
 
     assert_eq!(resp.filename.as_deref(), Some("Alice - Sunset dance.mp4"));
+    assert_eq!(
+        resp.preferred_media_urls,
+        vec!["https://v26.douyinvod.com/video/tos-cn-vd-basketball/stream.mp4"]
+    );
     assert_eq!(
         resp.matched_plugin_ids,
         vec!["builtin.douyin", "community.low-wildcard"]
