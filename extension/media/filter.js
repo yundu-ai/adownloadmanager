@@ -339,30 +339,36 @@
     }
   }
 
+  const KNOWN_MEDIA_EXT_RE = /\.(mp4|m4v|m4s|mkv|webm|weba|flv|ts|m2ts|mov|avi|ogv|3gp|m4a|mp3|aac|ogg|oga|opus|flac|wav|m3u8|mpd)$/i;
+
+  function detectNativeExtension(entry) {
+    const mime = String(entry?.mime || "").split(";")[0].trim().toLowerCase();
+    const mimeKind = mime ? MIME_TO_KIND[mime] || null : null;
+    if (mime === "video/x-m4v") return "m4v";
+    if (mime === "video/ogg") return "ogv";
+    if (mimeKind && !isManifestKind(mimeKind)) return mimeKind;
+    const urlExt = extractUrlExtension(entry?.mediaUrl || "");
+    if (urlExt === "m4s") return isAudioKind(String(entry?.mediaKind || "").toLowerCase(), mime) ? "m4a" : "mp4";
+    if (urlExt && EXT_TO_KIND[urlExt] && !isManifestKind(EXT_TO_KIND[urlExt])) return urlExt === "weba" ? "webm" : urlExt === "m2ts" ? "ts" : urlExt;
+    const kind = String(entry?.mediaKind || "").toLowerCase();
+    return kind && !isManifestKind(kind) ? kind : "";
+  }
+
   function buildMediaFilename(entry, preferredTitle) {
     const kind = String(entry?.mediaKind || "").toLowerCase();
-    const cleaned = sanitizeBaseName(preferredTitle || entry?.enrichedFilename || entry?.filename || "");
+    const rawPreferred = sanitizeBaseName(preferredTitle || entry?.enrichedTitle || entry?.enrichedFilename || entry?.filename || "");
     if (isManifestKind(kind)) {
-      if (!cleaned) return "video.mp4";
-      return /\.(mp4|mkv)$/i.test(cleaned) ? cleaned : `${cleaned}.mp4`;
+      if (!rawPreferred) return "video.mp4";
+      return /\.(mp4|mkv|webm|ts|mov|flv)$/i.test(rawPreferred) ? rawPreferred : `${rawPreferred}.mp4`;
     }
-
-    const urlExt = extractUrlExtension(entry?.mediaUrl || "");
-    const cleanUrlExt = urlExt === "m4s" ? "mp4" : urlExt;
-    const targetExt =
-      (cleanUrlExt && (EXT_TO_KIND[cleanUrlExt] || cleanUrlExt === kind) ? cleanUrlExt : kind) || "bin";
+    const targetExt = detectNativeExtension(entry) || "bin";
     const extSuffix = `.${targetExt}`;
-
-    if (cleaned) {
-      if (cleaned.toLowerCase().endsWith(extSuffix.toLowerCase())) return cleaned;
-      return `${cleaned}${extSuffix}`;
+    if (rawPreferred) {
+      const stripped = rawPreferred.replace(KNOWN_MEDIA_EXT_RE, "").trim() || rawPreferred;
+      return rawPreferred.toLowerCase().endsWith(extSuffix.toLowerCase()) ? rawPreferred : `${stripped}${extSuffix}`;
     }
-
     const fromUrl = extractUrlFilename(entry?.mediaUrl || "").replace(/\.m4s$/i, "");
-    if (fromUrl) {
-      if (fromUrl.toLowerCase().endsWith(extSuffix.toLowerCase())) return fromUrl;
-      return `${fromUrl}${extSuffix}`;
-    }
+    if (fromUrl) return fromUrl.toLowerCase().endsWith(extSuffix.toLowerCase()) ? fromUrl : `${fromUrl}${extSuffix}`;
     return `media${extSuffix}`;
   }
 

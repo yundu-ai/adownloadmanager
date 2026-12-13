@@ -451,11 +451,15 @@
     }
     const entries = Array.from(byUrl.values()).map((e) => {
       const drm = Boolean(knownDrm.has(e.mediaUrl) || isDrm(e));
-      const stem = filename ? filename.replace(/\.[a-z0-9]{2,5}$/i, "").trim() : null;
+      const stem = title || (filename ? filename.replace(/\.[a-z0-9]{2,5}$/i, "").trim() : null);
+      const filterApi = root.AdmMediaFilter || (typeof require === "function" ? (() => { try { return require("./filter.js"); } catch { return null; } })() : null);
+      const perStreamFilename = stem && filterApi?.buildMediaFilename
+        ? filterApi.buildMediaFilename(e, stem)
+        : (filename || e.filename || null);
       return {
-        ...e, rawPageTitle: e.rawPageTitle || e.pageTitle || "", pageTitle: title || stem || e.pageTitle || "",
-        filename: filename || e.filename || null, enrichedFilename: filename || e.enrichedFilename || null,
-        enrichedTitle: title || e.enrichedTitle || null, enrichedCategory: category || e.enrichedCategory || null,
+        ...e, rawPageTitle: e.rawPageTitle || e.pageTitle || "", pageTitle: stem || e.pageTitle || "",
+        filename: perStreamFilename, enrichedFilename: perStreamFilename || e.enrichedFilename || null,
+        enrichedTitle: stem || e.enrichedTitle || null, enrichedCategory: category || e.enrichedCategory || null,
         enrichedSubdirectory: subdirectory || e.enrichedSubdirectory || null,
         enrichedTags: tags.length ? tags : Array.from(new Set(e.enrichedTags || [])),
         enrichedMetadata: { ...(e.enrichedMetadata || {}), ...metadata },

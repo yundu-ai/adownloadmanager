@@ -3,8 +3,8 @@
   "schema_version": 1,
   "id": "builtin.douyin",
   "name": "Douyin Smart Naming",
-  "version": "1.0.0",
-  "description": "Extracts the active Douyin video's author, caption, and video ID to generate clean customizable filenames instead of generic HTML titles.",
+  "version": "1.1.0",
+  "description": "Extracts the active Douyin video's author, caption, and video ID to generate clean customizable filenames preserving the actual media format instead of HTML head title.",
   "author": "ADM Contributors",
   "runtime": "js",
   "entry": "plugin.js",
@@ -17,6 +17,9 @@
       "container_selectors": [
         "[data-e2e='feed-active-video']",
         ".swiper-slide-active",
+        "[data-e2e='feed-video']",
+        ".slider-video",
+        "[class*='slider-video']",
         "[data-e2e='video-detail']",
         "[data-e2e='detail-video-info']"
       ],
@@ -28,94 +31,6 @@
       "prefer_playing_video": true
     },
     "fields": {
-      "author": [
-        {
-          "kind": "dom",
-          "scope": "active_media",
-          "selectors": [
-            "[data-e2e='feed-video-nickname']",
-            "[data-e2e='video-author-nickname']",
-            ".account-name",
-            "a[href*='/user/'] span"
-          ]
-        },
-        {
-          "kind": "dom",
-          "scope": "modal",
-          "selectors": [
-            "[data-e2e='user-info-nickname']",
-            "[data-e2e='video-author-nickname']",
-            ".account-name"
-          ]
-        },
-        {
-          "kind": "dom",
-          "scope": "document",
-          "selectors": [
-            "[data-e2e='video-author-nickname']",
-            "[data-e2e='user-info-nickname']"
-          ]
-        },
-        {
-          "kind": "response_json",
-          "url_patterns": ["/aweme/v1/web/aweme/detail", "/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post"],
-          "json_path": "aweme_detail.author.nickname",
-          "match_key_path": "aweme_detail.aweme_id"
-        },
-        {
-          "kind": "global",
-          "path": "RENDER_DATA",
-          "json_path": "*.aweme.detail.authorInfo.nickname",
-          "url_decode": true,
-          "parse_json": true
-        }
-      ],
-      "description": [
-        {
-          "kind": "dom",
-          "scope": "active_media",
-          "selectors": [
-            "[data-e2e='video-desc']",
-            "[data-e2e='detail-video-desc']",
-            ".video-info-detail .title",
-            "[data-e2e='feed-video-desc']"
-          ]
-        },
-        {
-          "kind": "dom",
-          "scope": "modal",
-          "selectors": [
-            "[data-e2e='detail-video-desc']",
-            "[data-e2e='video-desc']"
-          ]
-        },
-        {
-          "kind": "dom",
-          "scope": "document",
-          "selectors": [
-            "[data-e2e='detail-video-desc']",
-            "[data-e2e='video-desc']"
-          ]
-        },
-        {
-          "kind": "response_json",
-          "url_patterns": ["/aweme/v1/web/aweme/detail", "/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post"],
-          "json_path": "aweme_detail.desc",
-          "match_key_path": "aweme_detail.aweme_id"
-        },
-        {
-          "kind": "global",
-          "path": "RENDER_DATA",
-          "json_path": "*.aweme.detail.desc",
-          "url_decode": true,
-          "parse_json": true
-        },
-        {
-          "kind": "meta",
-          "selectors": ["meta[name='description']", "meta[property='og:description']"],
-          "attribute": "content"
-        }
-      ],
       "video_id": [
         {
           "kind": "url_param",
@@ -133,15 +48,131 @@
           "attribute": "data-e2e-vid"
         },
         {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": ["[data-aweme-id]"],
+          "attribute": "data-aweme-id"
+        },
+        {
           "kind": "response_json",
-          "url_patterns": ["/aweme/v1/web/aweme/detail", "/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post"],
+          "url_patterns": ["/aweme/v1/web/aweme/detail"],
           "json_path": "aweme_detail.aweme_id",
           "match_key_path": "aweme_detail.aweme_id"
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post", "/aweme/v1/web/general/search"],
+          "json_path": "aweme_list.*.aweme_id",
+          "match_key_path": "aweme_list.*.aweme_id"
         },
         {
           "kind": "global",
           "path": "RENDER_DATA",
           "json_path": "*.aweme.detail.awemeId",
+          "url_decode": true,
+          "parse_json": true
+        }
+      ],
+      "author": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [
+            "[data-e2e='feed-video-nickname']",
+            "[data-e2e='video-author-nickname']",
+            "[class*='account-name']",
+            ".account-name",
+            "a[href*='/user/'] span",
+            "a[href*='/user/']"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "modal",
+          "selectors": [
+            "[data-e2e='user-info-nickname']",
+            "[data-e2e='video-author-nickname']",
+            "[class*='account-name']",
+            ".account-name",
+            "a[href*='/user/'] span"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "[data-e2e='video-author-nickname']",
+            "[data-e2e='user-info-nickname']",
+            "[data-e2e='feed-video-nickname']"
+          ]
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/aweme/detail"],
+          "json_path": "aweme_detail.author.nickname",
+          "match_key_path": "aweme_detail.aweme_id"
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post", "/aweme/v1/web/general/search"],
+          "json_path": "aweme_list.*.author.nickname",
+          "match_key_path": "aweme_list.*.aweme_id"
+        },
+        {
+          "kind": "global",
+          "path": "RENDER_DATA",
+          "json_path": "*.aweme.detail.authorInfo.nickname",
+          "url_decode": true,
+          "parse_json": true
+        }
+      ],
+      "description": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [
+            "[data-e2e='video-desc']",
+            "[data-e2e='detail-video-desc']",
+            "[data-e2e='feed-video-desc']",
+            ".video-info-detail .title",
+            "[class*='video-info-detail'] [class*='title']",
+            "[class*='videoInfo'] [class*='desc']"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "modal",
+          "selectors": [
+            "[data-e2e='detail-video-desc']",
+            "[data-e2e='video-desc']",
+            ".video-info-detail .title"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "[data-e2e='detail-video-desc']",
+            "[data-e2e='video-desc']",
+            "[data-e2e='feed-video-desc']"
+          ]
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/aweme/detail"],
+          "json_path": "aweme_detail.desc",
+          "match_key_path": "aweme_detail.aweme_id"
+        },
+        {
+          "kind": "response_json",
+          "url_patterns": ["/aweme/v1/web/tab/feed", "/aweme/v1/web/aweme/post", "/aweme/v1/web/general/search"],
+          "json_path": "aweme_list.*.desc",
+          "match_key_path": "aweme_list.*.aweme_id"
+        },
+        {
+          "kind": "global",
+          "path": "RENDER_DATA",
+          "json_path": "*.aweme.detail.desc",
           "url_decode": true,
           "parse_json": true
         }

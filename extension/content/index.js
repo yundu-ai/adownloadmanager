@@ -391,6 +391,7 @@
       );
     } else if (msg?.kind === "tab_media_detected" && msg.entry) {
       window.__adm_floating_bar__?.addMedia(msg.entry);
+      if (!msg.entry.enrichedFilename && !msg.entry.enrichedTitle) captureEnricher?.markTargetAndSchedule();
     } else if (msg?.kind === "tab_media_enriched") {
       window.__adm_floating_bar__?.applyEnrichment?.(msg);
     } else if (msg?.kind === "tab_subtitles_detected" && msg.state) {

@@ -28,8 +28,8 @@ pub fn is_media_manifest_url(url: &str) -> bool {
 
 fn has_explicit_media_container_ext(lower: &str) -> bool {
     [
-        ".mp4", ".m4v", ".m4a", ".mkv", ".webm", ".flv", ".ts", ".m2ts", ".mp3", ".ogg", ".opus",
-        ".aac", ".flac",
+        ".mp4", ".m4v", ".m4a", ".mkv", ".webm", ".flv", ".mov", ".avi", ".ogv", ".wmv", ".3gp",
+        ".ts", ".m2ts", ".mp3", ".ogg", ".opus", ".aac", ".flac", ".wav",
     ]
     .iter()
     .any(|ext| lower.ends_with(ext))

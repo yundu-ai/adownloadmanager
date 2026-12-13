@@ -123,6 +123,12 @@ async fn dual_source_discovery_user_override_and_restore_builtin() {
             ("author".into(), Some("@Alice".into())),
             ("description".into(), Some("Sunset Clip".into())),
         ]),
+        media: vec![adm_ipc::CaptureMediaCandidateDto {
+            url: "https://v26.douyinvod.com/sunset.mp4".into(),
+            kind: Some("mp4".into()),
+            mime: Some("video/mp4".into()),
+            ..Default::default()
+        }],
         ..Default::default()
     };
 

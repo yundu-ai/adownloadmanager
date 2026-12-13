@@ -54,6 +54,12 @@ async fn priority_ranking_prefers_high_priority_exact_builtin_over_low_priority_
             page_url: "https://www.douyin.com/video/123456".into(),
             host: "www.douyin.com".into(),
             fields,
+            media: vec![adm_ipc::CaptureMediaCandidateDto {
+                url: "https://v26.douyinvod.com/sunset.mp4".into(),
+                kind: Some("mp4".into()),
+                mime: Some("video/mp4".into()),
+                ..Default::default()
+            }],
             ..Default::default()
         },
     )
@@ -110,6 +116,12 @@ async fn douyin_append_video_id_survives_max_filename_length_truncation() {
             page_url: "https://www.douyin.com/video/739912345".into(),
             host: "www.douyin.com".into(),
             fields,
+            media: vec![adm_ipc::CaptureMediaCandidateDto {
+                url: "https://v26.douyinvod.com/video.webm".into(),
+                kind: Some("webm".into()),
+                mime: Some("video/webm".into()),
+                ..Default::default()
+            }],
             ..Default::default()
         },
     )
@@ -117,10 +129,10 @@ async fn douyin_append_video_id_survives_max_filename_length_truncation() {
 
     let filename = resp.filename.expect("expected filename");
     assert!(
-        filename.ends_with("[739912345].mp4"),
-        "video_id suffix must survive truncation, got {filename}"
+        filename.ends_with("[739912345].webm"),
+        "video_id suffix and native .webm extension must survive truncation, got {filename}"
     );
-    let stem_len = filename.strip_suffix(".mp4").unwrap().chars().count();
+    let stem_len = filename.strip_suffix(".webm").unwrap().chars().count();
     assert!(
         stem_len <= 36,
         "stem length {stem_len} exceeded max_filename_length 36: {filename}"

@@ -454,6 +454,17 @@ describe("ADM Declarative Capture Rule Engine & Real-Time Enrichment (Tickets 03
     });
     assert.equal(mergedMsg.enrichedFilename, "小明 - 日落.mp4");
     assert.deepEqual(mergedMsg.enrichedMetadata, { platform: "douyin", author: "小明" });
+
+    // Multi-format streams on the same page preserve their own native container extensions (no .mp4.webm)
+    const multiApplied = capture.applyEnrichmentToTabMedia(
+      [
+        { mediaUrl: "https://cdn.test/v.webm", mediaKind: "webm", mime: "video/webm" },
+        { mediaUrl: "https://cdn.test/v.flv", mediaKind: "flv", mime: "video/x-flv" },
+        { mediaUrl: "https://cdn.test/a.m4a", mediaKind: "m4a", mime: "audio/mp4" },
+      ],
+      { filename: "作者A - 视频简介.mp4", title: "作者A - 视频简介" }
+    );
+    assert.deepEqual(multiApplied.entries.map((e) => e.enrichedFilename), ["作者A - 视频简介.webm", "作者A - 视频简介.flv", "作者A - 视频简介.m4a"]);
   });
 
   it("enforces MV3 CSP compliance, zero site hardcoding in capture_engine, and consistent Chromium/Firefox wiring", () => {

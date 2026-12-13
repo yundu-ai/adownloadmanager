@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use adm_ipc::{CaptureEnrichRequestDto, OfferAction};
+use adm_ipc::{CaptureEnrichRequestDto, CaptureMediaCandidateDto, OfferAction};
 use serde_json::json;
 use tokio::time::{sleep, timeout, Duration};
 
@@ -32,6 +32,12 @@ async fn builtin_douyin_enrich_cleaning_settings_and_schema_validation() {
             ),
             ("video_id".into(), Some("7412345678901234567".into())),
         ]),
+        media: vec![CaptureMediaCandidateDto {
+            url: "https://v26.douyinvod.com/stream/abc?mime_type=video_mp4".into(),
+            kind: Some("mp4".into()),
+            mime: Some("video/mp4".into()),
+            ..Default::default()
+        }],
         ..Default::default()
     };
 
@@ -49,6 +55,27 @@ async fn builtin_douyin_enrich_cleaning_settings_and_schema_validation() {
     );
     assert!(default_out.tags.contains(&"douyin".to_string()));
     assert!(default_out.tags.contains(&"摄影师 小王".to_string()));
+
+    // Non-mp4 native formats (.webm, .flv, .mov) must preserve their actual container extension!
+    for (mime, url, expected_ext) in [
+        ("video/webm", "https://v26.douyinvod.com/stream/v1.webm", ".webm"),
+        ("video/x-flv", "https://v26.douyinvod.com/stream/v2.flv", ".flv"),
+        ("video/quicktime", "https://v26.douyinvod.com/stream/v3.mov", ".mov"),
+    ] {
+        let mut fmt_req = req.clone();
+        fmt_req.media = vec![CaptureMediaCandidateDto {
+            url: url.into(),
+            kind: None,
+            mime: Some(mime.into()),
+            ..Default::default()
+        }];
+        let out = enrich_capture_ws(&mut ws, &mut seq, fmt_req).await;
+        assert!(
+            out.filename.as_deref().is_some_and(|n| n.ends_with(expected_ext)),
+            "expected extension {expected_ext} for {mime}, got {:?}",
+            out.filename
+        );
+    }
 
     // Customize settings -> immediate effect on next capture
     let updated = update_plugin_settings_ws(
@@ -72,12 +99,18 @@ async fn builtin_douyin_enrich_cleaning_settings_and_schema_validation() {
             ("author".into(), Some("@Alice".into())),
             ("description".into(), Some("Sunset Walk #beach #vlog".into())),
         ]),
+        media: vec![CaptureMediaCandidateDto {
+            url: "https://v26.douyinvod.com/clip.webm".into(),
+            kind: Some("webm".into()),
+            mime: Some("video/webm".into()),
+            ..Default::default()
+        }],
         ..Default::default()
     };
     let custom_out = enrich_capture_ws(&mut ws, &mut seq, short_req).await;
     assert_eq!(
         custom_out.filename.as_deref(),
-        Some("[Alice] Sunset Walk [99887766].mp4")
+        Some("[Alice] Sunset Walk [99887766].webm")
     );
 
     // Long description respects max_filename_length = 40
@@ -118,7 +151,7 @@ async fn builtin_douyin_degradation_chain_handles_missing_fields_cleanly() {
     let mut ws = connect_ws(ctx.addr, TEST_TOKEN).await;
     let mut seq = 0u64;
 
-    // 1. Author + video_id (no description)
+    // 1. Author + video_id (no description, no media -> stem without forcing .mp4)
     let author_vid = enrich_capture_ws(
         &mut ws,
         &mut seq,
@@ -132,10 +165,10 @@ async fn builtin_douyin_degradation_chain_handles_missing_fields_cleanly() {
     .await;
     assert_eq!(
         author_vid.filename.as_deref(),
-        Some("CreatorA - 749900112233.mp4")
+        Some("CreatorA - 749900112233")
     );
 
-    // 2. Description only (no author)
+    // 2. Description only with webm media -> keeps .webm extension
     let desc_only = enrich_capture_ws(
         &mut ws,
         &mut seq,
@@ -143,14 +176,20 @@ async fn builtin_douyin_degradation_chain_handles_missing_fields_cleanly() {
             page_url: "https://www.douyin.com/".into(),
             host: "www.douyin.com".into(),
             fields: BTreeMap::from([("description".into(), Some("Only Caption Here".into()))]),
+            media: vec![CaptureMediaCandidateDto {
+                url: "https://v26.douyinvod.com/clip.webm".into(),
+                kind: Some("webm".into()),
+                mime: Some("video/webm".into()),
+                ..Default::default()
+            }],
             ..Default::default()
         },
     )
     .await;
-    assert_eq!(desc_only.filename.as_deref(), Some("Only Caption Here.mp4"));
+    assert_eq!(desc_only.filename.as_deref(), Some("Only Caption Here.webm"));
 
-    // 3. Page title fallback stripping `- 抖音`
-    let title_fallback = enrich_capture_ws(
+    // 3. Douyin NEVER falls back to HTML <head><title> when author/description/video_id are absent
+    let no_html_title_fallback = enrich_capture_ws(
         &mut ws,
         &mut seq,
         CaptureEnrichRequestDto {
@@ -161,9 +200,10 @@ async fn builtin_douyin_degradation_chain_handles_missing_fields_cleanly() {
         },
     )
     .await;
-    assert_eq!(
-        title_fallback.filename.as_deref(),
-        Some("深夜街头美食实拍.mp4")
+    assert!(
+        no_html_title_fallback.filename.is_none(),
+        "Douyin plugin must NOT use HTML <title> as filename, got {:?}",
+        no_html_title_fallback.filename
     );
 
     // 4. Total empty + generic platform title -> None
@@ -205,6 +245,12 @@ async fn builtin_douyin_enriched_filename_lands_on_disk_via_offer_download_flow(
                 ("author".into(), Some("@海风日记".into())),
                 ("description".into(), Some("青岛栈桥日出 - 抖音".into())),
             ]),
+            media: vec![CaptureMediaCandidateDto {
+                url: media_url.clone(),
+                kind: Some("mp4".into()),
+                mime: Some("video/mp4".into()),
+                ..Default::default()
+            }],
             ..Default::default()
         },
     )
