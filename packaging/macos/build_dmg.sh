@@ -165,9 +165,15 @@ if [[ "${SKIP_DMG}" -eq 0 ]]; then
 
   rm -f "${DMG_PATH}"
   echo "[ADM] Creating DMG -> ${DMG_PATH}"
+  # hdiutil's own size estimate for `-srcfolder` is too small on CI runners and
+  # fails mid-copy with "No space left on device"; size the image from the payload.
+  PAYLOAD_KB="$(du -sk "${DMG_STAGE}" | awk '{print $1}')"
+  IMAGE_KB=$(( PAYLOAD_KB + PAYLOAD_KB / 5 + 32768 ))
   hdiutil create \
     -volname "ADM ${VERSION}" \
     -srcfolder "${DMG_STAGE}" \
+    -size "${IMAGE_KB}k" \
+    -fs HFS+ \
     -ov \
     -format UDZO \
     "${DMG_PATH}" >/dev/null
