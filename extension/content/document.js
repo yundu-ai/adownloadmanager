@@ -269,6 +269,21 @@
     };
   }
 
+  function readXhrHeaders(xhr) {
+    const map = {};
+    try {
+      const raw = xhr.getAllResponseHeaders() || "";
+      for (const line of raw.split(/\r?\n/)) {
+        const idx = line.indexOf(":");
+        if (idx <= 0) continue;
+        const name = line.slice(0, idx).trim().toLowerCase();
+        const val = line.slice(idx + 1).trim();
+        if (name && !(name in map)) map[name] = val;
+      }
+    } catch {}
+    return map;
+  }
+
   // 2. Hook XMLHttpRequest.prototype.open/send
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
@@ -282,11 +297,11 @@
       try {
         if (this.status !== 200 && this.status !== 206) return;
         const finalUrl = this.responseURL || url;
-        const ct = this.getResponseHeader("content-type") || "";
-        const sizeBytes = parseTotalSize(
-          this.getResponseHeader("content-range"),
-          this.getResponseHeader("content-length")
-        );
+        // Parse from getAllResponseHeaders() so unexposed CORS headers never emit
+        // Chromium's "Refused to get unsafe header" console error.
+        const hdrs = readXhrHeaders(this);
+        const ct = hdrs["content-type"] || "";
+        const sizeBytes = parseTotalSize(hdrs["content-range"], hdrs["content-length"]);
         if (looksInspectableText(finalUrl, ct)) {
           const txt =
             this.responseType === "" || this.responseType === "text"
