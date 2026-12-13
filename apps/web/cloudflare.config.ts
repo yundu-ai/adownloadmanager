@@ -5,7 +5,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     worker: {
-      name: "adm-web",
+      name: "adownloadmanager",
       entrypoint: "@tanstack/react-start/server-entry",
       compatibilityDate: "2026-12-08",
       compatibilityFlags: ["nodejs_compat"],

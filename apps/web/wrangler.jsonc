@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "adm-web",
+  "name": "adownloadmanager",
   "main": "@tanstack/react-start/server-entry",
   "compatibility_date": "2026-12-08",
   "compatibility_flags": ["nodejs_compat"],
