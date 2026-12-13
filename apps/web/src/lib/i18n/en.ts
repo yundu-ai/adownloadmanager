@@ -156,7 +156,7 @@ export const enMessages = {
     signInGitHub: "Sign in with GitHub",
     devLoginBtn: "Local dev sign-in (localhost only)",
     oauthNotConfigured:
-      "GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are not set in this environment. Set them with wrangler secret put in production or apps/web/.dev.vars locally.",
+      "GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are not set in this environment. Set them as Worker secrets in production (cf workers secrets update GITHUB_CLIENT_ID --worker adownloadmanager) or in apps/web/.dev.vars locally.",
     uploadCardTitle: "Upload plugin archive (.zip)",
     uploadCardDesc:
       "Include manifest.json at archive root or inside one top-level folder (max 10 MiB). Zero-permission packages publish immediately; sensitive permissions enter moderation.",

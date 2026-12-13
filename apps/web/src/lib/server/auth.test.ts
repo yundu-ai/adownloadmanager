@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { SITE_ORIGIN } from "@adm/plugin-contract"
+
 import {
   buildClearSessionCookieHeader,
   buildSessionCookieHeader,
@@ -17,7 +19,7 @@ describe("@adm/web auth helpers", () => {
   })
 
   it("sets HttpOnly, SameSite=Lax, and conditional Secure flag on session cookies", () => {
-    const httpsCookie = buildSessionCookieHeader("tok123", "https://adm.dev/api/auth/callback")
+    const httpsCookie = buildSessionCookieHeader("tok123", `${SITE_ORIGIN}/api/auth/callback`)
     expect(httpsCookie).toContain("HttpOnly")
     expect(httpsCookie).toContain("SameSite=Lax")
     expect(httpsCookie).toContain("Secure")
@@ -26,7 +28,7 @@ describe("@adm/web auth helpers", () => {
     expect(httpLocalCookie).toContain("HttpOnly")
     expect(httpLocalCookie).not.toContain("Secure")
 
-    const cleared = buildClearSessionCookieHeader("https://adm.dev/api/auth/logout")
+    const cleared = buildClearSessionCookieHeader(`${SITE_ORIGIN}/api/auth/logout`)
     expect(cleared).toContain("Max-Age=0")
     expect(cleared).toContain("Secure")
   })
@@ -34,7 +36,7 @@ describe("@adm/web auth helpers", () => {
   it("strictly identifies localhost origins for dev auth guard", () => {
     expect(isLocalhostUrl("http://localhost:3000/submit")).toBe(true)
     expect(isLocalhostUrl("http://127.0.0.1:8787/api/auth/dev-login")).toBe(true)
-    expect(isLocalhostUrl("https://adm.dev/submit")).toBe(false)
+    expect(isLocalhostUrl(`${SITE_ORIGIN}/submit`)).toBe(false)
     expect(isLocalhostUrl("https://localhost.evil.com/submit")).toBe(false)
     expect(isLocalhostUrl("not-a-url")).toBe(false)
   })

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adm.dev/schemas/plugin/manifest.schema.json",
+  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/manifest.schema.json",
   "title": "ADM Plugin Manifest",
   "description": "Manifest schema for an ADM unified plugin package (declarative, JS, TS, or WebAssembly Component Model WIT).",
   "type": "object",

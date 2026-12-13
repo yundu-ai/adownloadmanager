@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adm.dev/schemas/plugin/after_download.response.schema.json",
+  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/after_download.response.schema.json",
   "title": "after_download Response",
   "type": "object",
   "additionalProperties": false,

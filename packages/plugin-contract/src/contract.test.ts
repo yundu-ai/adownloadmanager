@@ -13,6 +13,7 @@ import {
   PluginArchiveError,
   validatePluginManifest,
 } from "./index.js"
+import { MANIFEST_SCHEMA_URL } from "./site.js"
 
 const testDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(testDir, "../../..")
@@ -21,7 +22,7 @@ describe("@adm/plugin-contract", () => {
   it("bundles all root /schemas/plugin/*.schema.json files", () => {
     expect(PLUGIN_SCHEMA_NAMES).toContain("manifest.schema.json")
     expect(PLUGIN_SCHEMAS["manifest.schema.json"]).toBeDefined()
-    expect(PLUGIN_SCHEMAS["manifest.schema.json"].$id).toBe("https://adm.dev/schemas/plugin/manifest.schema.json")
+    expect(PLUGIN_SCHEMAS["manifest.schema.json"].$id).toBe(MANIFEST_SCHEMA_URL)
   })
 
   it("validates the real builtin.douyin manifest under Draft 2020-12", () => {

@@ -154,7 +154,7 @@ export const zhMessages = {
     signInGitHub: "使用 GitHub 登录",
     devLoginBtn: "本地开发测试登录（仅 localhost）",
     oauthNotConfigured:
-      "当前环境未配置 GITHUB_CLIENT_ID 与 GITHUB_CLIENT_SECRET。生产环境请运行 wrangler secret put，本地请在 apps/web/.dev.vars 中配置。",
+      "当前环境未配置 GITHUB_CLIENT_ID 与 GITHUB_CLIENT_SECRET。生产环境请将其设为 Worker Secret（cf workers secrets update <名称> --worker adownloadmanager），本地请在 apps/web/.dev.vars 中配置。",
     uploadCardTitle: "上传插件压缩包 (.zip)",
     uploadCardDesc:
       "支持根目录或单层目录包含 manifest.json（最大 10 MiB）。零敏感权限自动发布，含敏感权限进入审核队列。",

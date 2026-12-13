@@ -1,5 +1,10 @@
 import { bindings, defineConfig } from "cf/config"
 
+import { SITE_ORIGIN } from "@adm/plugin-contract/site"
+
+const PRODUCTION_DOMAIN = new URL(SITE_ORIGIN).host
+const LOCAL_SITE_URL = "http://localhost:3000"
+
 export default defineConfig(({ mode }) => {
   const isProd = mode === "production"
 
@@ -9,6 +14,8 @@ export default defineConfig(({ mode }) => {
       entrypoint: "@tanstack/react-start/server-entry",
       compatibilityDate: "2026-12-08",
       compatibilityFlags: ["nodejs_compat"],
+      // Custom domain binding; `cf deploy` provisions the DNS record and certificate.
+      domains: isProd ? [PRODUCTION_DOMAIN] : undefined,
       observability: {
         enabled: true,
         logs: {
@@ -23,16 +30,20 @@ export default defineConfig(({ mode }) => {
       env: {
         DB: bindings.d1({
           name: "adm-plugin-hub",
-          id: "00000000-0000-0000-0000-000000000000",
+          id: "f4b6effe-6740-48f8-93fa-1a8955acac8b",
         }),
         PLUGINS_BUCKET: bindings.r2({
           name: "adm-plugin-packages",
         }),
-        SITE_URL: bindings.text(process.env.SITE_URL ?? "http://localhost:3000"),
+        // Production OAuth redirects must target the public domain, never localhost.
+        SITE_URL: bindings.text(process.env.SITE_URL ?? (isProd ? SITE_ORIGIN : LOCAL_SITE_URL)),
         GITHUB_REPO: bindings.text(process.env.GITHUB_REPO ?? "adm-project/adownloadmanager"),
         ADMIN_GITHUB_LOGINS: bindings.text(process.env.ADMIN_GITHUB_LOGINS ?? ""),
-        GITHUB_CLIENT_ID: isProd ? bindings.secret() : bindings.text(process.env.GITHUB_CLIENT_ID ?? ""),
-        GITHUB_CLIENT_SECRET: isProd ? bindings.secret() : bindings.text(process.env.GITHUB_CLIENT_SECRET ?? ""),
+        // OAuth secrets are managed out-of-band with `cf workers secrets update`
+        // (see README): they are not declared here so deploys never require them,
+        // and existing secrets survive redeploys. Local dev injects `.dev.vars`.
+        GITHUB_CLIENT_ID: isProd ? undefined : bindings.text(process.env.GITHUB_CLIENT_ID ?? ""),
+        GITHUB_CLIENT_SECRET: isProd ? undefined : bindings.text(process.env.GITHUB_CLIENT_SECRET ?? ""),
         ALLOW_LOCAL_DEV_AUTH: isProd ? false : bindings.text(process.env.ALLOW_LOCAL_DEV_AUTH ?? "false"),
       },
     },

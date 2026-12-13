@@ -60,7 +60,7 @@ adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
 
 ### Cross-Language Contract Boundary
 
-- **Single source of truth**: `/schemas/plugin/*.schema.json` (JSON Schema Draft 2020-12, including `manifest.schema.json` with `$id: https://adm.dev/schemas/plugin/manifest.schema.json`).
+- **Single source of truth**: `/schemas/plugin/*.schema.json` (JSON Schema Draft 2020-12). Schema `$id`s are generated from `SITE_ORIGIN` in `packages/plugin-contract/src/site.ts`; run `pnpm run schemas:sync` after changing the domain.
 - **Rust consumer**: `crates/adm-plugin` embeds and validates against `/schemas/plugin/`.
 - **JS/TS consumer**: `packages/plugin-contract` generates `src/generated/schemas.ts` from `/schemas/plugin/` via `pnpm run schemas:sync` and enforces byte-exact consistency in CI via `pnpm run schemas:check`. `apps/web` serves these schemas publicly at `/schemas/plugin/:name`.
 
@@ -128,7 +128,18 @@ cp apps/web/.dev.vars.example apps/web/.dev.vars
 pnpm run dev
 ```
 
-Production deployment uses Cloudflare Workers (`apps/web/cloudflare.config.ts`) with secrets configured via `wrangler secret put GITHUB_CLIENT_ID` and `wrangler secret put GITHUB_CLIENT_SECRET`, and remote D1 migrations via `pnpm --filter @adm/web run db:migrate:remote`.
+Production deployment serves the site at the origin defined once in `packages/plugin-contract/src/site.ts` (`https://adownloadmanager.yunduapi.dev` today), which also drives the Worker custom domain, `SITE_URL`, the OAuth callback, and the schema `$id`s. The Worker and its bindings are configured solely by `apps/web/cloudflare.config.ts` (the `cf` CLI reads it, so no `wrangler.jsonc` is kept); deploying runs `pnpm --filter @adm/web run deploy` (`vite build` + `cf deploy --prebuilt`), which also provisions the DNS record and TLS certificate for the domain.
+
+Configure GitHub OAuth with `cf workers secrets update GITHUB_CLIENT_ID --worker adownloadmanager` and `cf workers secrets update GITHUB_CLIENT_SECRET --worker adownloadmanager`, and register `<SITE_ORIGIN>/api/auth/github/callback` as the callback URL of the GitHub OAuth app. Remote D1 migrations run via `pnpm --filter @adm/web run db:migrate:remote`, which resolves the D1 database ID from `cloudflare.config.ts` instead of duplicating it.
+
+#### Changing the public domain
+
+Every absolute URL follows `SITE_ORIGIN` in `packages/plugin-contract/src/site.ts`:
+
+1. Edit `SITE_ORIGIN`.
+2. Run `pnpm run schemas:sync` (rewrites the schema `$id`s and the generated contract).
+3. Add a D1 migration that `replace()`s the old origin in `plugins.homepage` and `plugin_versions.manifest_json` (see `packages/db/migrations/0002_hub_site_origin.sql`), then run `pnpm --filter @adm/web run db:migrate:remote`.
+4. Run `pnpm --filter @adm/web run deploy`; the custom domain, `SITE_URL`, OAuth callback, and schema URLs all follow the constant.
 
 ## Portable Mode
 

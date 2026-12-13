@@ -1,3 +1,5 @@
+import { MANIFEST_SCHEMA_URL } from "@adm/plugin-contract"
+
 import type { Locale } from "../i18n/context"
 
 export interface DocSection {
@@ -216,7 +218,7 @@ cargo run -p adm-daemon -- install-native-host --browser all --extension-id "<YO
           code: {
             language: "json",
             content: `{
-  "$schema": "https://adm.dev/schemas/plugin/manifest.schema.json",
+  "$schema": "${MANIFEST_SCHEMA_URL}",
   "schema_version": 1,
   "id": "community.example-naming",
   "name": "Example Smart Naming",
@@ -250,7 +252,7 @@ cargo run -p adm-daemon -- install-native-host --browser all --extension-id "<YO
           code: {
             language: "json",
             content: `{
-  "$schema": "https://adm.dev/schemas/plugin/manifest.schema.json",
+  "$schema": "${MANIFEST_SCHEMA_URL}",
   "schema_version": 1,
   "id": "community.example-naming",
   "name": "Example Smart Naming",

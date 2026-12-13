@@ -3,7 +3,7 @@ import { env as cfEnv } from "cloudflare:workers"
 import { type AdmDatabase, createDb } from "@adm/db"
 
 // Secrets injected via `.dev.vars` (local) or `wrangler secret put` (production)
-// are not declared in wrangler.jsonc `vars`, so read them safely at runtime.
+// may be absent from the generated Env type, so read them safely at runtime.
 export interface WorkerSecretValues {
   githubClientId: string | undefined
   githubClientSecret: string | undefined

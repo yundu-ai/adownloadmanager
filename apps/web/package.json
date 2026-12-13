@@ -8,10 +8,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "pnpm run build && cf deploy --prebuilt",
-    "cf-typegen": "wrangler types",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "typecheck": "tsc --noEmit",
+    "cf-typegen": "cf workers types",
+    "db:migrate:local": "node scripts/migrate-d1.mjs --local",
+    "db:migrate:remote": "node scripts/migrate-d1.mjs",
+    "typecheck": "cf workers types && tsc --noEmit",
     "test": "vitest run",
     "fmt": "oxfmt --write .",
     "lint": "oxlint --fix",
@@ -49,7 +49,6 @@
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:",
-    "wrangler": "catalog:"
+    "vitest": "catalog:"
   }
 }

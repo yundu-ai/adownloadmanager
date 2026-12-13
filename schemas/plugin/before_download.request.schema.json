@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adm.dev/schemas/plugin/before_download.request.schema.json",
+  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/before_download.request.schema.json",
   "title": "before_download Request",
   "type": "object",
   "additionalProperties": false,

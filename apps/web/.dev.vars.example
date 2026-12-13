@@ -1,6 +1,6 @@
 # Local Cloudflare Workers secrets for development (`apps/web/.dev.vars`).
 # Never commit `.dev.vars` to version control.
-# For production, configure via `wrangler secret put <NAME>`.
+# For production, configure via `cf workers secrets update <NAME> --worker adownloadmanager`.
 
 GITHUB_CLIENT_ID=replace-with-your-github-oauth-client-id
 GITHUB_CLIENT_SECRET=replace-with-your-github-oauth-client-secret

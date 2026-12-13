@@ -12,7 +12,7 @@ import { strToU8, zipSync } from "fflate"
 import { useState } from "react"
 import { z } from "zod"
 
-import { inspectPluginArchive, PluginArchiveError } from "@adm/plugin-contract"
+import { inspectPluginArchive, MANIFEST_SCHEMA_URL, PluginArchiveError } from "@adm/plugin-contract"
 import type { PluginArchiveInspection } from "@adm/plugin-contract"
 
 import { PermissionDetailsList, RiskBadge, RuntimeBadge } from "../components/plugins/PermissionBadges"
@@ -46,7 +46,7 @@ function createSampleZipFile(sensitive: boolean): File {
   const version = `1.0.${stamp}`
   const manifest = sensitive
     ? {
-        $schema: "https://adm.dev/schemas/plugin/manifest.schema.json",
+        $schema: MANIFEST_SCHEMA_URL,
         schema_version: 1,
         id: "community.demo-resolver",
         name: "Community Media Resolver Demo",
@@ -62,7 +62,7 @@ function createSampleZipFile(sensitive: boolean): File {
         },
       }
     : {
-        $schema: "https://adm.dev/schemas/plugin/manifest.schema.json",
+        $schema: MANIFEST_SCHEMA_URL,
         schema_version: 1,
         id: "community.demo-naming",
         name: "Community Smart Naming Demo",
