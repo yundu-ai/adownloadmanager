@@ -32,7 +32,7 @@
     if (!rawUrl) return null
     const s = String(rawUrl).trim()
     if (!s) return null
-    if (s.startsWith("//")) return `https:${  s}`
+    if (s.startsWith("//")) return `https:${s}`
     try {
       return new URL(s, baseUrl || undefined).toString()
     } catch {

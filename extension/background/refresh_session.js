@@ -84,7 +84,7 @@
     if (!a || !b) return false
     if (a === b) return true
     if (isIpAddress(a) || isIpAddress(b)) return false
-    if (a.endsWith(`.${  b}`) || b.endsWith(`.${  a}`)) return true
+    if (a.endsWith(`.${b}`) || b.endsWith(`.${a}`)) return true
     const regA = extractRegistrableDomain(a)
     const regB = extractRegistrableDomain(b)
     return Boolean(regA && regB && regA.includes(".") && regA === regB)

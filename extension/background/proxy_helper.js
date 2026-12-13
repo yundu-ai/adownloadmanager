@@ -3,7 +3,7 @@
 ;(function (root) {
   function globToRegExp(pattern) {
     const escaped = String(pattern || "").replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    return new RegExp(`^${  escaped.replace(/\*/g, ".*").replace(/\?/g, ".")  }$`, "i")
+    return new RegExp(`^${escaped.replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "i")
   }
 
   function isLocalHost(host) {
@@ -60,11 +60,11 @@
 
     if (ruleHost.startsWith(".")) {
       const suffix = ruleHost.slice(1)
-      return !!suffix && (host === suffix || host.endsWith(`.${  suffix}`))
+      return !!suffix && (host === suffix || host.endsWith(`.${suffix}`))
     }
     if (ruleHost.startsWith("*.")) {
       const suffix = ruleHost.slice(2)
-      return !!suffix && host.length > suffix.length && host.endsWith(`.${  suffix}`)
+      return !!suffix && host.length > suffix.length && host.endsWith(`.${suffix}`)
     }
     if (ruleHost.includes("*") || ruleHost.includes("?")) {
       return globToRegExp(ruleHost).test(host)

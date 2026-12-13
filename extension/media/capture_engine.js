@@ -30,7 +30,7 @@
     if (p === "*") return true
     if (p.startsWith("*.")) {
       const s = p.slice(2)
-      return Boolean(s && h.length > s.length && h.endsWith(`.${  s}`))
+      return Boolean(s && h.length > s.length && h.endsWith(`.${s}`))
     }
     return h === p
   }

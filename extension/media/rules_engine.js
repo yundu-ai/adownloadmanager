@@ -21,7 +21,7 @@
 
   function globToRegExp(pattern, flags = "") {
     const escaped = String(pattern || "").replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    return new RegExp(`^${  escaped.replace(/\*/g, ".*").replace(/\?/g, ".")  }$`, flags)
+    return new RegExp(`^${escaped.replace(/\*/g, ".*").replace(/\?/g, ".")}$`, flags)
   }
 
   function matchesDomainPattern(host, pattern) {
@@ -38,7 +38,7 @@
     if (p.startsWith("*.")) {
       const suffix = p.slice(2)
       if (!suffix) return false
-      return h.length > suffix.length && h.endsWith(`.${  suffix}`)
+      return h.length > suffix.length && h.endsWith(`.${suffix}`)
     }
     return h === p
   }

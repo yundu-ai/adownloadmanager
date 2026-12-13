@@ -115,7 +115,7 @@
 
   function wildcardToRegExp(pattern) {
     const escaped = String(pattern || "").replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    return new RegExp(`^${  escaped.replace(/\*/g, ".*").replace(/\?/g, ".")  }$`, "i")
+    return new RegExp(`^${escaped.replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "i")
   }
 
   function matchesWildcardPattern(item, rawPattern) {
