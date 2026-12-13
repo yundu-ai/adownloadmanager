@@ -23,6 +23,7 @@ pub struct PluginsStrings {
     // Runtime badges
     pub runtime_declarative: &'static str,
     pub runtime_js: &'static str,
+    pub runtime_ts: &'static str,
     pub runtime_wasm: &'static str,
 
     // Status pills
@@ -119,6 +120,7 @@ pub static ZH_CN_PLUGINS: PluginsStrings = PluginsStrings {
 
     runtime_declarative: "声明式",
     runtime_js: "JS",
+    runtime_ts: "TS",
     runtime_wasm: "Wasm",
 
     status_active: "已激活",
@@ -209,6 +211,7 @@ pub static EN_PLUGINS: PluginsStrings = PluginsStrings {
 
     runtime_declarative: "Declarative",
     runtime_js: "JS",
+    runtime_ts: "TS",
     runtime_wasm: "Wasm",
 
     status_active: "Active",

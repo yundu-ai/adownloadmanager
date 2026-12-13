@@ -1,4 +1,5 @@
 pub mod js;
+pub mod ts;
 pub mod wasm;
 
 use serde_json::Value;

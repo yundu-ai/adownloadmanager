@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/adm-platform",
     "crates/adm-core",
@@ -16,7 +16,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-authors = ["ADM Contributors"]
+authors = ["Cyrus Doyle","ADM Contributors"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -39,6 +39,13 @@ rand = "0.9"
 hex = "0.4"
 rusqlite = { version = "0.32", features = ["bundled"] }
 boa_engine = { version = "0.22", default-features = false }
+oxc_allocator = "0.162"
+oxc_ast = "0.162"
+oxc_codegen = { version = "0.162", default-features = false }
+oxc_parser = "0.162"
+oxc_semantic = "0.162"
+oxc_span = "0.162"
+oxc_transformer = "0.162"
 jsonschema = { version = "0.66", default-features = false }
 sha2 = "0.10"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }

@@ -7,6 +7,7 @@ pub mod permissions;
 pub mod pipeline;
 pub mod runtime;
 pub mod schema;
+pub mod tooling;
 
 use adm_ipc::{
     CaptureEnrichRequestDto, CaptureEnrichResponseDto, CaptureRuleDto,

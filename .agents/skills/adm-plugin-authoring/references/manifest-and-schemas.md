@@ -25,7 +25,7 @@ Every plugin directory must contain `manifest.json` at its root. The manifest sc
 | `id` | string, len `3..128`, pattern `^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$` | Globally unique dot-separated ID (e.g. `builtin.douyin`, `community.bilibili`). Folder name in `<data_dir>/plugins/<id>/` should match `id`. |
 | `name` | string, len `1..120` | Human-readable display name shown in ADM Desktop. |
 | `version` | string, semver `^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$` | Semantic version (e.g. `1.0.0`, `0.2.0-beta.1`). |
-| `runtime` | enum: `"declarative"` \| `"js"` \| `"wasm"` | Execution runtime. |
+| `runtime` | enum: `"declarative"` \| `"js"` \| `"ts"` \| `"wasm"` | Execution runtime (`ts` is transpiled eagerly on load by pure-Rust `oxc` and runs in `boa_engine`). |
 | `capabilities` | unique array, `minItems: 1`, items: `"capture"` \| `"resolve_url"` \| `"download_hooks"` \| `"publish"` \| `"ui"` | Extension points implemented by this plugin. `publish` and `ui` are reserved for future milestones. |
 
 ### Conditional & Optional Top-Level Fields
@@ -33,7 +33,7 @@ Every plugin directory must contain `manifest.json` at its root. The manifest sc
 | Field | Type / Constraint | Default / Notes |
 | --- | --- | --- |
 | `$schema` | string | Optional IDE autocompletion URI (e.g. relative path to `schemas/plugin/manifest.schema.json`). |
-| `entry` | string, len `1..256`, pattern `^(?!/)(?!.*\.\.).+$` | **Required when `runtime` is `"js"` or `"wasm"`.** Relative path inside the plugin directory (e.g. `"plugin.js"`, `"plugin.wasm"`). Omit for `"declarative"`. |
+| `entry` | string, len `1..256`, pattern `^(?!/)(?!.*\.\.).+$` | **Required when `runtime` is `"js"`, `"ts"`, or `"wasm"`.** Relative path inside the plugin directory (e.g. `"plugin.ts"`, `"plugin.js"`, `"plugin.wasm"`). Omit for `"declarative"`. |
 | `description` | string, `maxLength: 1000` | `""` |
 | `author` | string, `maxLength: 160` | `""` |
 | `homepage` | string, `maxLength: 512` | Optional documentation or source URL. |
@@ -55,7 +55,7 @@ When importing a folder or `.zip` archive into ADM:
 
 ## 2. Multi-Plugin Pipeline Priority & Merge Semantics
 
-Active programmable (`js` / `wasm`) plugins matching a request's `host` and required capability are sorted deterministically (`pipeline.rs`):
+Active programmable (`ts` / `js` / `wasm`) plugins matching a request's `host` and required capability are sorted deterministically (`pipeline.rs`):
 
 1. **Source tier** (descending): `UserOverride` (2) > `User` (1) > `Builtin` (0)
 2. **`manifest.priority`** (descending)
@@ -224,9 +224,9 @@ All 8 hook schemas enforce **`additionalProperties: false`**. Returning an unkno
 
 ---
 
-## 6. JavaScript Sandbox Host API (`adm.*`) & Execution Budgets
+## 6. TypeScript / JavaScript Sandbox Host API (`adm.*`) & Execution Budgets
 
-In `js` plugins (`boa_engine`), define top-level global functions (`function on_capture_enrich(req) { ... }`, etc.). Every invocation runs in a fresh isolated `Context` with a read-only global `adm` object:
+In `ts` (`oxc` -> `boa_engine`) and `js` (`boa_engine`) plugins, define top-level hook functions (`export function on_capture_enrich(req: CaptureEnrichRequest) { ... }` or `function on_capture_enrich(req) { ... }`; `const`/`let` arrow functions are also supported). Single-file `ts` plugins support `import type` (refer to `schemas/plugin/adm-plugin.d.ts`) and reject cross-file runtime `import`s at load time. Every invocation runs in a fresh isolated `Context` with a read-only global `adm` object:
 
 | Method | Signature | Permission Required |
 | --- | --- | --- |

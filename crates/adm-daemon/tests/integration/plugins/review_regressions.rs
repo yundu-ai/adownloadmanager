@@ -331,9 +331,9 @@ async fn download_file_automatically_resolves_page_url_via_approved_plugin() {
             "plugin.js",
             r#"
 function on_resolve_url(req) {
-  if (req.url.indexOf('/watch/') === -1) return null;
-  var resp = adm.httpRequest({ method: 'GET', url: req.url });
-  var data = JSON.parse(resp.body);
+  if (!req.url.includes('/watch/')) return null;
+  const resp = adm.httpRequest({ method: 'GET', url: req.url });
+  const data = JSON.parse(resp.body);
   return {
     download_url: data.download_url,
     filename: data.filename,

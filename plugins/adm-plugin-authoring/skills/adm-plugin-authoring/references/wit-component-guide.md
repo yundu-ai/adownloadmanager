@@ -110,10 +110,10 @@ Payload & return semantics:
 
 ## 4. Building a Rust Wasm Component (`wit-bindgen` + `wasm32-wasip2`)
 
-Use the bundled scaffold to create a complete Rust-WIT project (including a local copy of `wit/world.wit`):
+Use ADM's native Rust CLI to scaffold a complete Rust-WIT project (including a local copy of `wit/world.wit`):
 
 ```bash
-python3 .agents/skills/adm-plugin-authoring/scripts/init_plugin.py \
+cargo run -p adm-plugin -- init \
   --id community.fast-site \
   --name "Fast Site Wasm Plugin" \
   --runtime wasm \
@@ -252,6 +252,6 @@ Before installing or zipping your Wasm plugin for distribution:
 2. Distribute **only** `manifest.json` and `plugin.wasm` (plus optional icons/locales) — **exclude `target/`** so your package stays well under ADM's 256-file / 32 MiB limits.
 3. Run strict offline validation:
    ```bash
-   python3 .agents/skills/adm-plugin-authoring/scripts/validate_plugin.py --strict ./dist/community.fast-site
+   cargo run -p adm-plugin -- validate --strict ./dist/community.fast-site
    ```
 4. Copy the clean directory into `<data_dir>/plugins/<plugin-id>/` and trigger **Reload Plugins** in ADM Desktop. Confirm status is `Active` (or `PendingApproval` if sensitive permissions are requested) with zero diagnostics.

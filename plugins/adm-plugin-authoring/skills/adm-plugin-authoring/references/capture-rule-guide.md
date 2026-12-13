@@ -20,7 +20,7 @@ Chromium and Firefox Manifest V3 prohibit `eval`, `new Function`, and remote scr
 
 1. `adm-daemon` compiles all active plugins' `capture` blocks (plus legacy **Site Rules** at priority `-500`) and hot-pushes them to connected browser extensions over IPC.
 2. The browser extension executes each **Capture Rule** purely declaratively to extract named `fields` (e.g. `author`, `description`, `video_id`), **Media Stream** URLs, and **Subtitle Track** hints.
-3. For `js` or `wasm` plugins declaring `"capture"` in `capabilities`, the extension sends the structured snapshot (`page_url`, `host`, `page_title`, `fields`, `media`, `subtitles`) to `adm-daemon`'s `on_capture_enrich` pipeline and fills the returned filename, title, tags, and filtered/reordered candidates directly into the Shadow DOM media panel, Popup, and **Download Offer** confirmation dialog.
+3. For `ts`, `js`, or `wasm` plugins declaring `"capture"` in `capabilities`, the extension sends the structured snapshot (`page_url`, `host`, `page_title`, `fields`, `media`, `subtitles`) to `adm-daemon`'s `on_capture_enrich` pipeline and fills the returned filename, title, tags, and filtered/reordered candidates directly into the Shadow DOM media panel, Popup, and **Download Offer** confirmation dialog.
 
 If `adm-daemon` is unreachable or a hook times out, the extension falls back gracefully to default page title naming.
 
@@ -185,7 +185,7 @@ For sites where video or subtitle URLs live inside JSON API payloads instead of 
 
 ## 6. Annotated Walkthrough: `plugins/builtin/douyin/`
 
-Inspect `plugins/builtin/douyin/manifest.json` and `plugins/builtin/douyin/plugin.js` as the gold-standard ADM plugin:
+Inspect `plugins/builtin/douyin/manifest.json` and `plugins/builtin/douyin/plugin.ts` as the gold-standard ADM plugin:
 
 1. **Zero sensitive permissions**: No `permissions` block is declared, so it runs purely on browser-collected context and activates immediately (`PluginStatus::Active`).
 2. **Multi-context `active_media_scope`**: Covers recommendation feeds (`[data-e2e='feed-active-video']`, `.swiper-slide-active`), detail pages (`[data-e2e='video-detail']`), and profile modal players (`[data-e2e='video-modal']`, `[role='dialog']`) with `prefer_playing_video: true`.
@@ -194,7 +194,7 @@ Inspect `plugins/builtin/douyin/manifest.json` and `plugins/builtin/douyin/plugi
    - `description`: `dom(active_media)` -> `dom(modal)` -> `dom(document)` -> `response_json` -> `meta(description / og:description)`.
    - `video_id`: `url_param(modal_id)` -> `url_regex(/(?:video|note)/(\d+))` -> `dom(active_media, data-e2e-vid)` -> `response_json`.
 4. **Configurable Draft 2020-12 `settings_schema`**: Exposes `filename_template`, `strip_hashtags`, `strip_at_prefix`, `append_video_id`, and `max_filename_length` (`24..200`, default `120`).
-5. **Deterministic cleaning & fallback chain in `plugin.js`**:
+5. **Deterministic cleaning & fallback chain in `plugin.ts`**:
    - Reads `adm.getSettings()` with safe fallbacks and clamps `max_filename_length`.
    - Strips leading `@`/`＠` from author, optionally removes `#topic` hashtags, strips noisy site suffixes (`- 抖音`, `抖音-记录美好生活`), removes cross-OS illegal filename chars (`<>:"/\|?*` + control chars), and truncates by Unicode code points (`Array.from`) so CJK/emoji characters are never split mid-surrogate.
    - Fallback order:
@@ -215,4 +215,4 @@ Inspect `plugins/builtin/douyin/manifest.json` and `plugins/builtin/douyin/plugi
 | **Short-video SPA feeds** (Douyin, TikTok, Shorts, Reels) | Always configure `active_media_scope` + `dom(active_media)` -> `dom(modal)` -> `response_json(match_key_path)` + `url_regex`/`url_param` for ID. | Prefer `data-*` semantic attributes over hashed CSS utility classes. |
 | **Long-form video pages** (Bilibili, YouTube, Vimeo) | Combine `url_regex` / `url_param` (`BV[0-9A-Za-z]+`, `v`) with `global` SSR state (`__INITIAL_STATE__`, `ytInitialPlayerResponse`), `dom(document)`, and `meta(og:title)`. | Include part/episode numbers (`p` query param) in `fields` when multi-part videos exist; set `subtitle_protocol` (`bilibili_bcc` / `youtube_timedtext`) if extracting native subtitles. |
 | **Image/note + video platforms** (Xiaohongshu, Weibo) | Include modal selectors (`[role='dialog']`) for feed detail overlays + `dom` author/title + `meta(og:title)` fallback. | Strip trailing platform brand suffixes in `on_capture_enrich` and deduplicate hashtags. |
-| **Direct API / niche media portals** | Start with `"runtime": "declarative"` + `response_url_patterns` + `media_json_paths`; upgrade to `"js"` only when you need custom naming, stream preference, or header patching. | Keep `on_capture_enrich` free of network calls; use `on_resolve_url` + minimal `permissions.network.domains` only for pasted URLs. |
+| **Direct API / niche media portals** | Start with `"runtime": "declarative"` + `response_url_patterns` + `media_json_paths`; upgrade to `"ts"` (or `"js"`) only when you need custom naming, stream preference, or header patching. | Keep `on_capture_enrich` free of network calls; use `on_resolve_url` + minimal `permissions.network.domains` only for pasted URLs. |

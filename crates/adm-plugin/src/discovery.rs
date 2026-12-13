@@ -8,11 +8,12 @@ use zip::ZipArchive;
 
 use crate::builtins::builtin_packages;
 use crate::manifest::{is_valid_plugin_id, PluginManifest};
+use crate::runtime::ts::transpile_typescript;
 use crate::schema::SchemaSuite;
 use crate::{PluginError, Result};
 
-const MAX_IMPORT_FILES: usize = 256;
-const MAX_IMPORT_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_IMPORT_FILES: usize = 256;
+pub(crate) const MAX_IMPORT_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub enum EntryPayload {
@@ -177,6 +178,30 @@ where
                             source,
                             root_dir,
                             format!("JS entry '{entry}' is not valid UTF-8: {e}"),
+                        );
+                    }
+                },
+                Err(e) => {
+                    return invalid_package(manifest.id, source, root_dir, e.to_string());
+                }
+            }
+        }
+        PluginRuntimeKind::Ts => {
+            let entry = manifest.entry.as_deref().unwrap_or("");
+            match read_entry(entry) {
+                Ok(bytes) => match String::from_utf8(bytes) {
+                    Ok(src) => match transpile_typescript(entry, &src) {
+                        Ok(js) => EntryPayload::JsSource(js),
+                        Err(e) => {
+                            return invalid_package(manifest.id, source, root_dir, e.to_string());
+                        }
+                    },
+                    Err(e) => {
+                        return invalid_package(
+                            manifest.id,
+                            source,
+                            root_dir,
+                            format!("TS entry '{entry}' is not valid UTF-8: {e}"),
                         );
                     }
                 },

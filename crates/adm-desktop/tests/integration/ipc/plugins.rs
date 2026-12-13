@@ -73,7 +73,7 @@ async fn ws_e2e_hydrates_douyin_plugin_validates_settings_and_runs_permission_ap
         .find(|p| p.id == "builtin.douyin")
         .expect("builtin.douyin should be hydrated");
     assert_eq!(douyin.source, PluginSourceKind::Builtin);
-    assert_eq!(douyin.runtime, PluginRuntimeKind::Js);
+    assert_eq!(douyin.runtime, PluginRuntimeKind::Ts);
     assert_eq!(douyin.status, PluginStatus::Active);
     assert!(douyin.enabled);
     assert!(douyin.settings_schema.is_some());

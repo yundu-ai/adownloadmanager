@@ -2,7 +2,7 @@
 
 为支持用户围绕下载捕获、命名与资源解析、下载后处理、**Publish Adapter** 及桌面端配置面板共建生态，同时严守浏览器 Manifest V3 CSP 禁止动态执行脚本的安全约束与 ADR-0006 确立的热更新与拒绝 DRM 绕过原则，我们将 **Site Rule** 向上兼容收敛进统一的 **Plugin** 平台，采用「浏览器纯声明式 **Capture Rule** + `adm-daemon` 沙箱双轨执行」的混合架构。
 
-每个目录式 **Plugin** 包由元数据清单、面向扩展的纯声明式 **Capture Rule**（支持活跃媒体容器作用域与多源字段采集降级链）以及运行在 `adm-daemon` 沙箱内的可选可编程逻辑组成：零门槛脚本插件运行在复用的纯 Rust JS 引擎 `boa_engine` 中，高性能与多语言编译插件严格遵循 WebAssembly Component Model（WIT）规范并运行在精简裁剪的 `wasmtime` 引擎中；两类运行时共享一致的最小默认权限模型、敏感能力白名单审批（`network` / `fs` / `process` / `publish`）与指令步数/燃料及时间熔断保护。所有清单结构、动态配置表单（驱动 Dioxus 0.7 桌面端渲染）与跨边界契约统一采用 **JSON Schema Draft 2020-12** 作为单一事实来源，并配套符合 `agentskills.io` 规范的仓库级开发 Skill 降低社区与 AI 编写插件的门槛。
+每个目录式 **Plugin** 包由元数据清单、面向扩展的纯声明式 **Capture Rule**（支持活跃媒体容器作用域与多源字段采集降级链）以及运行在 `adm-daemon` 沙箱内的可选可编程逻辑组成：零门槛脚本插件同时支持 JavaScript（`js`）与 TypeScript（`ts`，加载期经纯 Rust **Oxc** 编译器完成解析与类型擦除后缓存）并运行在复用的纯 Rust JS 引擎 `boa_engine` 中，高性能与多语言编译插件严格遵循 WebAssembly Component Model（WIT）规范并运行在精简裁剪的 `wasmtime` 引擎中；两类运行时共享一致的最小默认权限模型、敏感能力白名单审批（`network` / `fs` / `process` / `publish`）与指令步数/燃料及时间熔断保护。所有清单结构、动态配置表单（驱动 Dioxus 0.7 桌面端渲染）与跨边界契约统一采用 **JSON Schema Draft 2020-12** 作为单一事实来源，并配套符合 `agentskills.io` 规范的仓库级开发 Skill 降低社区与 AI 编写插件的门槛。
 
 ## Considered Options
 

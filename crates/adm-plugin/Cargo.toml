@@ -9,8 +9,16 @@ adm-ipc = { path = "../adm-ipc" }
 adm-platform = { path = "../adm-platform" }
 adm-store = { path = "../adm-store" }
 boa_engine = { workspace = true }
+clap = { workspace = true }
 hex = { workspace = true }
 jsonschema = { workspace = true }
+oxc_allocator = { workspace = true }
+oxc_ast = { workspace = true }
+oxc_codegen = { workspace = true }
+oxc_parser = { workspace = true }
+oxc_semantic = { workspace = true }
+oxc_span = { workspace = true }
+oxc_transformer = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

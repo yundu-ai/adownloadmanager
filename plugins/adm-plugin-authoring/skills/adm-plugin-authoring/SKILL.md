@@ -1,15 +1,15 @@
 ---
 name: adm-plugin-authoring
-description: Author, modify, debug, and validate ADM (A Download Manager) plugins for any website (Douyin/抖音, Bilibili/B站, YouTube, Xiaohongshu/小红书, or niche media sites) across declarative Capture Rules, sandboxed JavaScript (boa_engine), and WebAssembly Component Model (WIT / wasmtime) runtimes. Use this skill whenever the user asks to create a site plugin, write or migrate a Capture Rule or Site Rule, customize video filename enrichment, resolve page URLs, patch download headers, add post-download hooks, define a Draft 2020-12 settings_schema form, scaffold a JS or Rust-WIT plugin, or validate an ADM plugin package — even if they do not explicitly mention adm-plugin-authoring.
+description: Author, modify, debug, and validate ADM (A Download Manager) plugins for any website (Douyin/抖音, Bilibili/B站, YouTube, Xiaohongshu/小红书, or niche media sites) across declarative Capture Rules, sandboxed TypeScript/JavaScript (oxc + boa_engine), and WebAssembly Component Model (WIT / wasmtime) runtimes. Use this skill whenever the user asks to create a site plugin, write or migrate a Capture Rule or Site Rule, customize video filename enrichment, resolve page URLs, patch download headers, add post-download hooks, define a Draft 2020-12 settings_schema form, scaffold a TS, JS, or Rust-WIT plugin, or validate an ADM plugin package — even if they do not explicitly mention adm-plugin-authoring.
 license: MIT
-compatibility: Designed for ADM (A Download Manager) plugin authoring. Bundled scripts require Python 3.9+ (optional jsonschema package enables full Draft 2020-12 meta-validation alongside the built-in stdlib validator); Rust with the wasm32-wasip2 target and wit-bindgen is only needed when compiling Wasm Component plugins.
+compatibility: Designed for ADM (A Download Manager) plugin authoring. Scaffolding and offline validation run via ADM's native Rust `adm-plugin` CLI (`cargo run -p adm-plugin -- init|validate`), powered directly by Draft 2020-12 `jsonschema`, pure-Rust Oxc, and Wasmtime; Rust with the `wasm32-wasip2` target and `wit-bindgen` is only needed when compiling Wasm Component plugins.
 ---
 
 # ADM Plugin Authoring
 
 Build valid, least-privilege, drop-in plugins for **ADM (A Download Manager)**. ADM uses a **hybrid dual-side architecture** (ADR-0012):
 - **Browser Extension (MV3)**: Executes only pure declarative JSON **Capture Rules** (zero `eval`, zero dynamic script injection) to collect page metadata, active-media fields, **Media Stream** URLs, and **Subtitle Track** hints.
-- **`adm-daemon` Sandbox**: Runs optional programmable lifecycle hooks in isolated **JavaScript (`boa_engine`)** or **WebAssembly Component Model (`wasmtime` WIT `adm:plugin@0.1.0`)** runtimes, governed by JSON Schema Draft 2020-12 contracts and capability-gated permissions.
+- **`adm-daemon` Sandbox**: Runs optional programmable lifecycle hooks in isolated **TypeScript / JavaScript (`oxc` + `boa_engine`)** or **WebAssembly Component Model (`wasmtime` WIT `adm:plugin@0.1.0`)** runtimes, governed by JSON Schema Draft 2020-12 contracts and capability-gated permissions.
 
 ## 1. Choose the Right Runtime
 
@@ -18,7 +18,8 @@ Pick the simplest runtime that satisfies the site's needs:
 | Need | Runtime | Entry | When to choose |
 | --- | --- | --- | --- |
 | CSS title selector, JSON/regex media or subtitle sniffing, or migrating a legacy **Site Rule** | `declarative` | _(none)_ | Zero code required; runs purely as a browser **Capture Rule** with zero sandbox overhead. |
-| Smart filename cleaning/templates, SPA fallback naming, stream filtering/reordering, URL resolution, header patching, or post-download scripts | `js` | `plugin.js` | **Default choice for ~90% of plugins.** Zero build toolchain; runs in `boa_engine`. See `plugins/builtin/douyin/` for the canonical reference. |
+| Smart filename cleaning/templates, SPA fallback naming, stream filtering/reordering, URL resolution, header patching, or post-download scripts | `ts` | `plugin.ts` | **Default choice for ~90% of plugins.** Zero external build toolchain; eagerly transpiled by pure-Rust `oxc` on load and executed in `boa_engine` with bundled `adm-plugin.d.ts` types. See `plugins/builtin/douyin/` for the canonical reference. |
+| Plain ECMAScript scripts without type annotations | `js` | `plugin.js` | Zero build toolchain; runs directly in `boa_engine` (use modern `const`/`let`, avoid `var`). |
 | Compute-heavy parsing, binary protocol/non-DRM decoding, or static-language tooling (Rust, Go, etc.) | `wasm` | `plugin.wasm` | Compiles against `wit/adm-plugin/world.wit` (`adm:plugin@0.1.0`); runs in `wasmtime` with identical hooks, permissions, and fuel/timeout guards. |
 
 ## 2. Step-by-Step Authoring Workflow
@@ -27,20 +28,20 @@ Follow this end-to-end loop so every plugin package loads cleanly on the first r
 
 ### Step 1: Scaffold the Plugin Package
 
-Run the bundled scaffolder instead of hand-writing boilerplate:
+Run ADM's native Rust `adm-plugin` CLI instead of hand-writing boilerplate:
 
 ```bash
-python3 .agents/skills/adm-plugin-authoring/scripts/init_plugin.py \
+cargo run -p adm-plugin -- init \
   --id community.my-site \
   --name "My Site Smart Naming" \
-  --runtime js \
+  --runtime ts \
   --hosts "example.com,*.example.com" \
   --capabilities capture \
   --out ./out-plugins
 ```
 
 - `--id` must be dot-separated lowercase kebab-case matching `^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$` (e.g. `community.bilibili`, `community.xiaohongshu`).
-- `--runtime` accepts `declarative`, `js`, or `wasm`.
+- `--runtime` accepts `declarative`, `ts`, `js`, or `wasm`.
 - `--capabilities` accepts a comma-separated subset of `capture`, `resolve_url`, `download_hooks`, `publish`, `ui` (note: `publish` and `ui` are reserved for future milestones).
 
 ### Step 2: Configure `manifest.json`, Capture Rule, and `settings_schema`
@@ -51,9 +52,9 @@ python3 .agents/skills/adm-plugin-authoring/scripts/init_plugin.py \
 3. Expose user-configurable options via Draft 2020-12 `settings_schema` (top-level `"type": "object"`). ADM Desktop automatically renders native toggles, text/template inputs, numeric steppers, and enum dropdowns in **Settings -> Plugins** with zero UI code.
    - Read [`references/manifest-and-schemas.md`](references/manifest-and-schemas.md) for every manifest constraint, `settings_schema` form control, permission block, and all 4 Hook schemas.
 
-### Step 3: Implement Lifecycle Hooks (`js` or `wasm`)
+### Step 3: Implement Lifecycle Hooks (`ts`, `js`, or `wasm`)
 
-Only implement hooks matching your declared `capabilities`. Return `null` (JS) or `Ok(None)` (Wasm) to abstain and pass control to lower-priority plugins in the pipeline.
+Only implement hooks matching your declared `capabilities`. Use modern `const`/`let` declarations (never `var`) in TS/JS scripts. Single-file `ts` plugins support `import type` and `export function` / `export const` declarations (transpiled eagerly by `oxc` on load). Return `null` (TS/JS) or `Ok(None)` (Wasm) to abstain and pass control to lower-priority plugins in the pipeline.
 
 - **`capture` -> `on_capture_enrich(req)`** (budget: 500 ms): Clean and format `filename`/`title`, suggest `category`/`subdirectory`, attach `tags`/`metadata`, reorder/filter media (`preferred_media_urls`, `exclude_media_urls`), or append `extra_media`/`extra_subtitles`. Keep this hook pure and fast — avoid network calls during capture enrichment.
 - **`resolve_url` -> `on_resolve_url(req)`** (budget: 10 s): Resolve a pasted page URL into a direct `download_url`, optional `filename`, `headers`, `category`, `subdirectory`, and `metadata`. First non-null winner terminates the chain.
@@ -74,13 +75,13 @@ cargo build --target wasm32-wasip2 --release
 cp target/wasm32-wasip2/release/<crate_lib_name>.wasm plugin.wasm
 ```
 
-Always run the offline package validator (uses repo `schemas/plugin/manifest.schema.json` with Draft 2020-12 `jsonschema` when installed plus a full stdlib fallback):
+Always run ADM's native Rust offline package validator (reuses the exact `adm-daemon` Draft 2020-12 `SchemaSuite`, Oxc TS/JS parser & transpiler, and Wasmtime Component validator):
 
 ```bash
-python3 .agents/skills/adm-plugin-authoring/scripts/validate_plugin.py <path/to/plugin-dir>
+cargo run -p adm-plugin -- validate <path/to/plugin-dir>
 ```
 
-Pass `--strict` to require a built `plugin.wasm` binary even inside a Rust source directory. Fix every reported path error until exit code is `0`.
+Pass `--strict` to require a built `plugin.wasm` binary even inside a Rust source directory. Fix every reported error until exit code is `0`.
 
 ### Step 5: Install, Override, and Hot-Reload in ADM
 
@@ -110,6 +111,5 @@ Read only the references needed for your current task:
 - [`references/manifest-and-schemas.md`](references/manifest-and-schemas.md) — Complete Draft 2020-12 `manifest.schema.json` reference, pipeline priority/merge rules, `settings_schema` Desktop form mapping, permission scopes, JS `adm.*` host API, and all 4 Hook request/response schemas.
 - [`references/capture-rule-guide.md`](references/capture-rule-guide.md) — Declarative **Capture Rule** authoring, `active_media_scope` for SPA feeds/modals, all 6 `fields` source kinds, annotated `plugins/builtin/douyin/` walkthrough, and multi-site patterns.
 - [`references/wit-component-guide.md`](references/wit-component-guide.md) — Canonical `wit/adm-plugin/world.wit` (`adm:plugin@0.1.0`) contract, Rust `wit-bindgen` + `wasm32-wasip2` build steps, fuel/epoch budgets, and capability-gated host imports.
-- `scripts/init_plugin.py` — Zero-dependency Python 3 CLI to scaffold `declarative`, `js`, or `wasm` plugin directories.
-- `scripts/validate_plugin.py` — Offline Draft 2020-12 + stdlib fallback validator for plugin manifests, `settings_schema`, and entry artifacts.
-- `assets/templates/` — Ready-to-edit starter packages: `declarative/`, `js/`, and `wasm-rust/`.
+- `crates/adm-plugin` CLI (`cargo run -p adm-plugin -- init|validate`) — Native Rust scaffolder and offline validator (Draft 2020-12 `SchemaSuite` + Oxc TS/JS validation + Wasmtime Component validation).
+- `assets/templates/` — Ready-to-edit starter packages embedded into `adm-plugin`: `declarative/`, `ts/`, `js/`, and `wasm-rust/`.

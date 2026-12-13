@@ -48,6 +48,22 @@ fn map_host_error(err: PluginError) -> JsError {
     JsError::from_native(JsNativeError::error().with_message(err.to_string()))
 }
 
+/// Resolve a top-level hook function whether declared via `function foo()` (global object property)
+/// or lexical `const foo = (...) => ...` / `let foo = ...` (global lexical environment).
+fn lookup_hook_binding(ctx: &mut Context, fn_name: &str) -> Result<JsValue> {
+    let global_val = ctx
+        .global_object()
+        .get(js_string!(fn_name), ctx)
+        .map_err(|e| PluginError::Runtime(format!("JS lookup '{fn_name}' failed: {e}")))?;
+    if global_val.is_callable() {
+        return Ok(global_val);
+    }
+
+    let probe = format!("typeof {fn_name} === 'function' ? {fn_name} : undefined");
+    ctx.eval(Source::from_bytes(probe.as_bytes()))
+        .map_err(|e| PluginError::Runtime(format!("JS lookup '{fn_name}' failed: {e}")))
+}
+
 fn run_js_in_context(
     source: &str,
     hook: HookKind,
@@ -66,10 +82,7 @@ fn run_js_in_context(
         .map_err(|e| PluginError::Runtime(format!("JS evaluation error: {e}")))?;
 
     let fn_name = hook.js_fn_name();
-    let hook_val = ctx
-        .global_object()
-        .get(js_string!(fn_name), &mut ctx)
-        .map_err(|e| PluginError::Runtime(format!("JS lookup '{fn_name}' failed: {e}")))?;
+    let hook_val = lookup_hook_binding(&mut ctx, fn_name)?;
     let Some(callable) = hook_val.as_callable() else {
         return Ok(None);
     };

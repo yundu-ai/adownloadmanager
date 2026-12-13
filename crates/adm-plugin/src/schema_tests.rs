@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use adm_ipc::PluginRuntimeKind;
     use serde_json::json;
 
     use crate::builtins::builtin_packages;
@@ -16,6 +17,8 @@ mod tests {
         assert!(douyin.load_error.is_none(), "load_error: {:?}", douyin.load_error);
 
         let manifest = douyin.manifest.as_ref().expect("manifest");
+        assert_eq!(manifest.runtime, PluginRuntimeKind::Ts);
+        assert_eq!(manifest.entry.as_deref(), Some("plugin.ts"));
         let defaults = merge_settings_defaults(manifest.settings_schema.as_ref(), &json!({}));
         assert_eq!(defaults["filename_template"], "{author} - {description}");
         assert_eq!(defaults["strip_hashtags"], false);
@@ -49,6 +52,29 @@ mod tests {
             "capabilities": ["capture"]
         });
         assert!(suite.validate_manifest(&missing_entry).is_err());
+
+        let missing_ts_entry = json!({
+            "schema_version": 1,
+            "id": "community.test-ts",
+            "name": "Test TS",
+            "version": "1.0.0",
+            "runtime": "ts",
+            "capabilities": ["capture"]
+        });
+        assert!(suite.validate_manifest(&missing_ts_entry).is_err());
+
+        let valid_ts = json!({
+            "schema_version": 1,
+            "id": "community.test-ts",
+            "name": "Test TS",
+            "version": "1.0.0",
+            "runtime": "ts",
+            "entry": "plugin.ts",
+            "capabilities": ["capture"]
+        });
+        suite
+            .validate_manifest(&valid_ts)
+            .expect("valid ts manifest");
 
         let bad_id = json!({
             "schema_version": 1,

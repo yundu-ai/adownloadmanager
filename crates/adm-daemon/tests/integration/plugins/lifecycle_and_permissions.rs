@@ -23,28 +23,28 @@ use super::{
 
 const JS_LIFECYCLE_SCRIPT: &str = r#"
 function on_resolve_url(req) {
-  var u = req.url;
-  var target = (u.endsWith("/meta") || u.indexOf("/redirect") !== -1 || u.indexOf("/blocked") !== -1) ? u : (u + "/meta");
-  var resp = adm.httpRequest({ method: "GET", url: target, headers: req.headers || {} });
-  if (resp.status < 200 || resp.status >= 300) throw new Error("upstream status " + resp.status);
-  var data = JSON.parse(resp.body);
+  const u = req.url;
+  const target = (u.endsWith("/meta") || u.includes("/redirect") || u.includes("/blocked")) ? u : `${u}/meta`;
+  const resp = adm.httpRequest({ method: "GET", url: target, headers: req.headers ?? {} });
+  if (resp.status < 200 || resp.status >= 300) throw new Error(`upstream status ${resp.status}`);
+  const data = JSON.parse(resp.body);
   return { download_url: data.download_url, filename: data.filename || null, metadata: { runtime: "js" } };
 }
 function before_download(req) {
-  var s = adm.getSettings();
-  var out = { headers_patch: { "X-ADM-Js-Plugin": s.custom_header_value || "ok" } };
+  const s = adm.getSettings();
+  const out = { headers_patch: { "X-ADM-Js-Plugin": s.custom_header_value || "ok" } };
   if (s.filename_prefix) out.filename = s.filename_prefix + req.filename;
   return out;
 }
 function after_download(req) {
-  var s = adm.getSettings();
+  const s = adm.getSettings();
   if (s.trigger_error) throw new Error("js intentional after_download failure");
   if (s.fs_read_path) adm.fsReadText(s.fs_read_path);
   if (s.fs_write_path) adm.fsWriteText(s.fs_write_path, "security-probe");
-  var meta = JSON.stringify({ task_id: req.task_id, filename: req.filename, runtime: "js" });
-  var created = [];
+  const meta = JSON.stringify({ task_id: req.task_id, filename: req.filename, runtime: "js" });
+  const created = [];
   if (s.write_artifact_sidecar !== false) {
-    var sidecar = req.output_path + ".meta.json";
+    const sidecar = `${req.output_path}.meta.json`;
     adm.fsWriteText(sidecar, meta);
     created.push(sidecar);
   }
@@ -52,13 +52,58 @@ function after_download(req) {
     adm.fsWriteText(s.plugin_data_file, meta);
     created.push(s.plugin_data_file);
   }
-  var notes = "js after_download ok";
+  let notes = "js after_download ok";
   if (s.run_program) {
-    var args = (s.run_args && s.run_args.length) ? s.run_args : [req.output_path];
-    var out = adm.runProcess(s.run_program, args);
-    notes = "proc:" + out.exit_code + ":" + out.stdout.trim();
+    const args = (s.run_args && s.run_args.length) ? s.run_args : [req.output_path];
+    const out = adm.runProcess(s.run_program, args);
+    notes = `proc:${out.exit_code}:${out.stdout.trim()}`;
   }
-  return { notes: notes, artifacts_created: created };
+  return { notes, artifacts_created: created };
+}
+"#;
+
+const TS_LIFECYCLE_SCRIPT: &str = r#"
+interface LifecycleSettings {
+  filename_prefix?: string; custom_header_value?: string; write_artifact_sidecar?: boolean;
+  plugin_data_file?: string; run_program?: string; run_args?: string[];
+  fs_read_path?: string; fs_write_path?: string; trigger_error?: boolean;
+}
+export function on_resolve_url(req: { url: string; headers?: Record<string, string> }) {
+  const u: string = req.url;
+  const target = (u.endsWith("/meta") || u.includes("/redirect") || u.includes("/blocked")) ? u : `${u}/meta`;
+  const resp = adm.httpRequest({ method: "GET", url: target, headers: req.headers ?? {} });
+  if (resp.status < 200 || resp.status >= 300) throw new Error(`upstream status ${resp.status}`);
+  const data = JSON.parse(resp.body) as { download_url: string; filename?: string };
+  return { download_url: data.download_url, filename: data.filename ?? null, metadata: { runtime: "ts" } };
+}
+export function before_download(req: { filename: string }) {
+  const s = adm.getSettings() as LifecycleSettings;
+  const out: { headers_patch: Record<string, string>; filename?: string } = {
+    headers_patch: { "X-ADM-Ts-Plugin": s.custom_header_value || "ok" },
+  };
+  if (s.filename_prefix) out.filename = `${s.filename_prefix}${req.filename}`;
+  return out;
+}
+export function after_download(req: { task_id: string; filename: string; output_path: string }) {
+  const s = adm.getSettings() as LifecycleSettings;
+  if (s.trigger_error) throw new Error("ts intentional after_download failure");
+  if (s.fs_read_path) adm.fsReadText(s.fs_read_path);
+  if (s.fs_write_path) adm.fsWriteText(s.fs_write_path, "security-probe");
+  const meta = JSON.stringify({ task_id: req.task_id, filename: req.filename, runtime: "ts" });
+  const created: string[] = [];
+  if (s.write_artifact_sidecar !== false) {
+    const sidecar = `${req.output_path}.meta.json`;
+    adm.fsWriteText(sidecar, meta);
+    created.push(sidecar);
+  }
+  if (s.plugin_data_file) { adm.fsWriteText(s.plugin_data_file, meta); created.push(s.plugin_data_file); }
+  let notes = "ts after_download ok";
+  if (s.run_program) {
+    const args = s.run_args?.length ? s.run_args : [req.output_path];
+    const out = adm.runProcess(s.run_program, args);
+    notes = `proc:${out.exit_code}:${out.stdout.trim()}`;
+  }
+  return { notes, artifacts_created: created };
 }
 "#;
 
@@ -109,7 +154,11 @@ fn install_lifecycle_plugin(
     capabilities: &[&str],
     permissions: Value,
 ) {
-    let entry = if runtime == "wasm" { "plugin.wasm" } else { "plugin.js" };
+    let entry = match runtime {
+        "wasm" => "plugin.wasm",
+        "ts" => "plugin.ts",
+        _ => "plugin.js",
+    };
     let manifest = json!({
         "schema_version": 1,
         "id": plugin_id,
@@ -140,6 +189,8 @@ fn install_lifecycle_plugin(
     });
     if runtime == "wasm" {
         write_wasm_plugin(plugins_dir, plugin_id, &manifest, entry, ensure_example_wasm_bytes());
+    } else if runtime == "ts" {
+        write_js_plugin(plugins_dir, plugin_id, &manifest, Some((entry, TS_LIFECYCLE_SCRIPT)));
     } else {
         write_js_plugin(plugins_dir, plugin_id, &manifest, Some((entry, JS_LIFECYCLE_SCRIPT)));
     }
@@ -215,6 +266,7 @@ async fn verify_resolve_url_and_ssrf_for_runtime(runtime: &str) {
 #[tokio::test]
 async fn resolve_url_allows_whitelisted_domain_and_blocks_disallowed_and_ssrf_redirects() {
     verify_resolve_url_and_ssrf_for_runtime("js").await;
+    verify_resolve_url_and_ssrf_for_runtime("ts").await;
     verify_resolve_url_and_ssrf_for_runtime("wasm").await;
 }
 
@@ -271,7 +323,11 @@ async fn verify_download_hooks_and_boundaries_for_runtime(runtime: &str) {
     assert_eq!(expected_path.file_name().and_then(|n| n.to_str()), Some(expected_name.as_str()));
     assert_eq!(std::fs::read(&expected_path).unwrap(), payload);
 
-    let expected_header = if runtime == "wasm" { "x-adm-wasm-plugin" } else { "x-adm-js-plugin" };
+    let expected_header = match runtime {
+        "wasm" => "x-adm-wasm-plugin",
+        "ts" => "x-adm-ts-plugin",
+        _ => "x-adm-js-plugin",
+    };
     let recorded_reqs = server_state.snapshot();
     assert!(
         recorded_reqs.iter().any(|r| r.headers.get(expected_header).map(String::as_str) == Some("ok")),
@@ -344,6 +400,7 @@ async fn verify_download_hooks_and_boundaries_for_runtime(runtime: &str) {
 #[tokio::test]
 async fn before_and_after_download_hooks_enforce_fs_and_process_boundaries_for_js_and_wasm() {
     verify_download_hooks_and_boundaries_for_runtime("js").await;
+    verify_download_hooks_and_boundaries_for_runtime("ts").await;
     verify_download_hooks_and_boundaries_for_runtime("wasm").await;
 }
 
@@ -387,6 +444,7 @@ async fn verify_failing_after_download_isolation(runtime: &str) {
 #[tokio::test]
 async fn failing_after_download_records_diagnostic_without_failing_completed_task() {
     verify_failing_after_download_isolation("js").await;
+    verify_failing_after_download_isolation("ts").await;
     verify_failing_after_download_isolation("wasm").await;
 }
 

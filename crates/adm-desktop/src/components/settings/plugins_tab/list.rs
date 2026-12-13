@@ -24,6 +24,7 @@ pub fn runtime_badge(
     match runtime {
         PluginRuntimeKind::Declarative => (p.runtime_declarative, "adm-plugin-badge"),
         PluginRuntimeKind::Js => (p.runtime_js, "adm-plugin-badge"),
+        PluginRuntimeKind::Ts => (p.runtime_ts, "adm-plugin-badge is-info"),
         PluginRuntimeKind::Wasm => (p.runtime_wasm, "adm-plugin-badge is-info"),
     }
 }

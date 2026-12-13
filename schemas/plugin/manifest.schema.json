@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adm.dev/schemas/plugin/manifest.schema.json",
   "title": "ADM Plugin Manifest",
-  "description": "Manifest schema for an ADM unified plugin package (declarative, JS, or WebAssembly Component Model WIT).",
+  "description": "Manifest schema for an ADM unified plugin package (declarative, JS, TS, or WebAssembly Component Model WIT).",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "id", "name", "version", "runtime", "capabilities"],
@@ -50,15 +50,15 @@
     },
     "runtime": {
       "type": "string",
-      "enum": ["declarative", "js", "wasm"],
-      "description": "Execution runtime: pure declarative Capture Rule, sandboxed JS (boa_engine), or Wasm Component (wasmtime WIT)."
+      "enum": ["declarative", "js", "ts", "wasm"],
+      "description": "Execution runtime: pure declarative Capture Rule, sandboxed JS/TS (oxc + boa_engine), or Wasm Component (wasmtime WIT)."
     },
     "entry": {
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
       "pattern": "^(?!/)(?!.*\\.\\.).+$",
-      "description": "Relative entry path inside the plugin directory (required for js and wasm runtimes)."
+      "description": "Relative entry path inside the plugin directory (required for js, ts, and wasm runtimes)."
     },
     "priority": {
       "type": "integer",
@@ -97,7 +97,7 @@
   "allOf": [
     {
       "if": {
-        "properties": { "runtime": { "enum": ["js", "wasm"] } },
+        "properties": { "runtime": { "enum": ["js", "ts", "wasm"] } },
         "required": ["runtime"]
       },
       "then": {

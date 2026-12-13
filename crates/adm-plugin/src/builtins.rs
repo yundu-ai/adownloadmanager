@@ -4,7 +4,7 @@ use crate::discovery::{load_package_from_raw, LoadedPluginPackage};
 use crate::{PluginError, Result};
 
 const DOUYIN_MANIFEST_JSON: &str = include_str!("../../../plugins/builtin/douyin/manifest.json");
-const DOUYIN_PLUGIN_JS: &str = include_str!("../../../plugins/builtin/douyin/plugin.js");
+const DOUYIN_PLUGIN_TS: &str = include_str!("../../../plugins/builtin/douyin/plugin.ts");
 
 /// Return all first-party plugins compiled into ADM.
 pub fn builtin_packages() -> Vec<LoadedPluginPackage> {
@@ -13,8 +13,8 @@ pub fn builtin_packages() -> Vec<LoadedPluginPackage> {
         PluginSourceKind::Builtin,
         None,
         |entry| -> Result<Vec<u8>> {
-            if entry == "plugin.js" {
-                Ok(DOUYIN_PLUGIN_JS.as_bytes().to_vec())
+            if entry == "plugin.ts" {
+                Ok(DOUYIN_PLUGIN_TS.as_bytes().to_vec())
             } else {
                 Err(PluginError::InvalidPackage(format!(
                     "Unknown builtin entry '{entry}'"

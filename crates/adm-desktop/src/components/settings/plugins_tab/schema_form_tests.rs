@@ -203,7 +203,7 @@ fn reducer_handles_plugins_list_updates_and_action_results_including_validation_
     let douyin = sample_plugin(
         "builtin.douyin",
         PluginSourceKind::Builtin,
-        PluginRuntimeKind::Js,
+        PluginRuntimeKind::Ts,
         PluginStatus::Active,
         true,
     );
@@ -317,7 +317,7 @@ fn ssr_renders_plugins_tab_permission_review_and_douyin_schema_form_bilingually(
         let mut douyin = sample_plugin(
             "builtin.douyin",
             PluginSourceKind::Builtin,
-            PluginRuntimeKind::Js,
+            PluginRuntimeKind::Ts,
             PluginStatus::Active,
             true,
         );
@@ -374,6 +374,7 @@ fn ssr_renders_plugins_tab_permission_review_and_douyin_schema_form_bilingually(
         assert!(douyin_html.contains(r#"data-testid="btn-import-plugin-folder""#));
         assert!(douyin_html.contains(r#"data-testid="btn-import-plugin-zip""#));
         assert!(douyin_html.contains(r#"data-testid="plugin-item-builtin.douyin""#));
+        assert!(douyin_html.contains(r#"data-testid="badge-runtime-builtin.douyin">TS<"#));
         assert!(douyin_html.contains(r#"data-testid="plugin-schema-form""#));
         assert!(douyin_html.contains(r#"data-testid="schema-field-filename_template""#));
         assert!(douyin_html.contains(r#"data-testid="schema-field-strip_hashtags""#));

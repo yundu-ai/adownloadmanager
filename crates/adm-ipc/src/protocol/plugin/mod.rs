@@ -19,6 +19,7 @@ pub use hooks::{
 pub enum PluginRuntimeKind {
     Declarative,
     Js,
+    Ts,
     Wasm,
 }
 
