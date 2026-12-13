@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "adm-web",
+  "main": "@tanstack/react-start/server-entry",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05,
+    },
+  },
+  "vars": {
+    "SITE_URL": "http://localhost:3000",
+    "GITHUB_REPO": "adm-project/adownloadmanager",
+    "ADMIN_GITHUB_LOGINS": "",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "adm-plugin-hub",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/db/migrations",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PLUGINS_BUCKET",
+      "bucket_name": "adm-plugin-packages",
+    },
+  ],
+}

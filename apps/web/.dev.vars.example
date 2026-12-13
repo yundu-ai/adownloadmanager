@@ -1,0 +1,13 @@
+# Local Cloudflare Workers secrets for development (`apps/web/.dev.vars`).
+# Never commit `.dev.vars` to version control.
+# For production, configure via `wrangler secret put <NAME>`.
+
+GITHUB_CLIENT_ID=replace-with-your-github-oauth-client-id
+GITHUB_CLIENT_SECRET=replace-with-your-github-oauth-client-secret
+
+# Optional comma-separated GitHub logins granted reviewer/admin moderation privileges.
+ADMIN_GITHUB_LOGINS=
+
+# Optional local-only testing flag (ignored outside localhost/127.0.0.1).
+# Set to "true" only when exercising the upload/review UI locally without GitHub OAuth credentials.
+ALLOW_LOCAL_DEV_AUTH=false
