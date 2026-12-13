@@ -21,18 +21,6 @@ export interface ReleaseSummary {
   assets: ReleaseAssetInfo[]
 }
 
-function buildFallbackRelease(repo: string): ReleaseSummary {
-  return {
-    version: null,
-    publishedAt: null,
-    // The plain releases listing always resolves, even before the first tagged release exists.
-    releaseUrl: `https://github.com/${repo}/releases`,
-    source: "fallback",
-    notes: [],
-    assets: [],
-  }
-}
-
 interface GitHubReleaseResponse {
   tag_name?: string
   published_at?: string
@@ -45,117 +33,229 @@ interface GitHubReleaseResponse {
   }>
 }
 
+interface WorkerCache {
+  match(request: Request): Promise<Response | undefined>
+  put(request: Request, response: Response): Promise<void>
+}
+
+const RELEASE_FETCH_TIMEOUT_MS = 8000
+const RELEASE_USER_AGENT = "ADM-Web/1.0"
+const RELEASE_CACHE_TTL_SECONDS = 600
+const RELEASE_CACHE_NAMESPACE = "https://adm-release-cache.internal"
+
 function formatMegabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function buildFallbackRelease(repo: string): ReleaseSummary {
+  return {
+    version: null,
+    publishedAt: null,
+    // The plain releases listing always resolves, even before the first tagged release exists.
+    releaseUrl: `https://github.com/${repo}/releases`,
+    source: "fallback",
+    notes: [],
+    assets: [],
+  }
+}
+
+function toReleaseAsset(name: string, downloadUrl: string, sizeLabel: string): ReleaseAssetInfo | null {
+  const lower = name.toLowerCase()
+  if (lower.endsWith(".dmg") && lower.includes("arm64")) {
+    return {
+      platform: "macos-arm64",
+      label: "macOS (Apple Silicon)",
+      format: ".dmg",
+      filename: name,
+      downloadUrl,
+      sizeLabel,
+      portable: false,
+    }
+  }
+  if (lower.endsWith(".dmg")) {
+    return {
+      platform: "macos-x64",
+      label: "macOS (Intel x64)",
+      format: ".dmg",
+      filename: name,
+      downloadUrl,
+      sizeLabel,
+      portable: false,
+    }
+  }
+  if (lower.endsWith(".exe")) {
+    return {
+      platform: "windows-x64",
+      label: "Windows x64 Installer",
+      format: ".exe (NSIS)",
+      filename: name,
+      downloadUrl,
+      sizeLabel,
+      portable: false,
+    }
+  }
+  if (lower.endsWith(".zip") && lower.includes("portable")) {
+    return {
+      platform: "portable",
+      label: "Windows x64 Portable",
+      format: ".zip (Portable Mode)",
+      filename: name,
+      downloadUrl,
+      sizeLabel,
+      portable: true,
+    }
+  }
+  if (lower.endsWith(".deb")) {
+    return {
+      platform: "linux-deb",
+      label: "Linux Debian / Ubuntu",
+      format: ".deb",
+      filename: name,
+      downloadUrl,
+      sizeLabel,
+      portable: false,
+    }
+  }
+  if (lower.endsWith(".appimage")) {
+    return {
+      platform: "linux-appimage",
+      label: "Linux Universal",
+      format: ".AppImage",
+      filename: name,
+      downloadUrl,
+      sizeLabel,
+      portable: true,
+    }
+  }
+  return null
+}
+
+function summarizeNotes(body: string | undefined): string[] {
+  return (body ?? "")
+    .split("\n")
+    .map((line) => line.replace(/^[-*]\s*/, "").trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"))
+    .slice(0, 6)
+}
+
+async function fetchReleaseFromApi(repo: string): Promise<ReleaseSummary | null> {
+  try {
+    const resp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": RELEASE_USER_AGENT,
+      },
+    })
+    if (!resp.ok) {
+      console.warn("release_api_failed", { repo, status: resp.status })
+      return null
+    }
+
+    const data = (await resp.json()) as GitHubReleaseResponse
+    if (!data.tag_name) {
+      return null
+    }
+
+    const assets = (data.assets ?? [])
+      .map((asset) => toReleaseAsset(asset.name, asset.browser_download_url, formatMegabytes(asset.size)))
+      .filter((asset): asset is ReleaseAssetInfo => asset !== null)
+
+    return {
+      version: data.tag_name.replace(/^v/i, ""),
+      publishedAt: data.published_at ? data.published_at.slice(0, 10) : null,
+      releaseUrl: data.html_url || `https://github.com/${repo}/releases`,
+      source: "github",
+      notes: summarizeNotes(data.body),
+      assets,
+    }
+  } catch (error) {
+    console.warn("release_api_failed", { repo, error: String(error) })
+    return null
+  }
+}
+
+/**
+ * Unauthenticated `api.github.com` calls are routinely rate limited on
+ * Cloudflare's shared egress IPs (HTTP 403), which would otherwise hide an
+ * already published release. Fall back to the public web pages: the tag comes
+ * from the `/releases/latest` redirect and the asset list from GitHub's own
+ * expanded-assets fragment.
+ */
+async function fetchReleaseFromWeb(repo: string): Promise<ReleaseSummary | null> {
+  try {
+    const latestResp = await fetch(`https://github.com/${repo}/releases/latest`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
+      headers: { "User-Agent": RELEASE_USER_AGENT },
+    })
+    const tag = latestResp.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)/)?.[1]
+    if (!tag) {
+      console.warn("release_web_failed", { repo, status: latestResp.status })
+      return null
+    }
+    const decodedTag = decodeURIComponent(tag)
+
+    const assetsResp = await fetch(
+      `https://github.com/${repo}/releases/expanded_assets/${encodeURIComponent(decodedTag)}`,
+      {
+        signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
+        headers: { "User-Agent": RELEASE_USER_AGENT },
+      },
+    )
+    if (!assetsResp.ok) {
+      console.warn("release_web_failed", { repo, status: assetsResp.status })
+      return null
+    }
+
+    const html = await assetsResp.text()
+    const assets: ReleaseAssetInfo[] = []
+    for (const chunk of html.split("<li")) {
+      const href = chunk.match(/href="(\/[^"]+\/releases\/download\/[^"]+)"/)?.[1]
+      if (!href) {
+        continue
+      }
+      const name = decodeURIComponent(href.split("/").pop() ?? "")
+      const sizeLabel = chunk.match(/>([\d.]+\s(?:Bytes|KB|MB|GB))</)?.[1] ?? "—"
+      const asset = toReleaseAsset(name, `https://github.com${href}`, sizeLabel)
+      if (asset) {
+        assets.push(asset)
+      }
+    }
+
+    return {
+      version: decodedTag.replace(/^v/i, ""),
+      publishedAt: null,
+      releaseUrl: `https://github.com/${repo}/releases/tag/${decodedTag}`,
+      source: "github",
+      notes: [],
+      assets,
+    }
+  } catch (error) {
+    console.warn("release_web_failed", { repo, error: String(error) })
+    return null
+  }
 }
 
 export async function fetchLatestRelease(): Promise<ReleaseSummary> {
   const env = getWorkerEnv()
   const repo = env.GITHUB_REPO || GITHUB_REPO_SLUG
-  const fallback = buildFallbackRelease(repo)
 
-  try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 2500)
-    const resp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-      signal: controller.signal,
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "ADM-Web/1.0",
-      },
-    })
-    clearTimeout(timer)
-
-    if (!resp.ok) {
-      return fallback
-    }
-
-    const data = (await resp.json()) as GitHubReleaseResponse
-    if (!data.tag_name) {
-      return fallback
-    }
-
-    const mappedAssets: ReleaseAssetInfo[] = []
-    for (const asset of data.assets ?? []) {
-      const lower = asset.name.toLowerCase()
-      if (lower.endsWith(".dmg") && lower.includes("arm64")) {
-        mappedAssets.push({
-          platform: "macos-arm64",
-          label: "macOS (Apple Silicon)",
-          format: ".dmg",
-          filename: asset.name,
-          downloadUrl: asset.browser_download_url,
-          sizeLabel: formatMegabytes(asset.size),
-          portable: false,
-        })
-      } else if (lower.endsWith(".dmg")) {
-        mappedAssets.push({
-          platform: "macos-x64",
-          label: "macOS (Intel x64)",
-          format: ".dmg",
-          filename: asset.name,
-          downloadUrl: asset.browser_download_url,
-          sizeLabel: formatMegabytes(asset.size),
-          portable: false,
-        })
-      } else if (lower.endsWith(".exe")) {
-        mappedAssets.push({
-          platform: "windows-x64",
-          label: "Windows x64 Installer",
-          format: ".exe (NSIS)",
-          filename: asset.name,
-          downloadUrl: asset.browser_download_url,
-          sizeLabel: formatMegabytes(asset.size),
-          portable: false,
-        })
-      } else if (lower.endsWith(".zip") && lower.includes("portable")) {
-        mappedAssets.push({
-          platform: "portable",
-          label: "Windows x64 Portable",
-          format: ".zip (Portable Mode)",
-          filename: asset.name,
-          downloadUrl: asset.browser_download_url,
-          sizeLabel: formatMegabytes(asset.size),
-          portable: true,
-        })
-      } else if (lower.endsWith(".deb")) {
-        mappedAssets.push({
-          platform: "linux-deb",
-          label: "Linux Debian / Ubuntu",
-          format: ".deb",
-          filename: asset.name,
-          downloadUrl: asset.browser_download_url,
-          sizeLabel: formatMegabytes(asset.size),
-          portable: false,
-        })
-      } else if (lower.endsWith(".appimage")) {
-        mappedAssets.push({
-          platform: "linux-appimage",
-          label: "Linux Universal",
-          format: ".AppImage",
-          filename: asset.name,
-          downloadUrl: asset.browser_download_url,
-          sizeLabel: formatMegabytes(asset.size),
-          portable: true,
-        })
-      }
-    }
-
-    const notes = (data.body ?? "")
-      .split("\n")
-      .map((line) => line.replace(/^[-*]\s*/, "").trim())
-      .filter((line) => line.length > 0 && !line.startsWith("#"))
-      .slice(0, 6)
-
-    return {
-      version: data.tag_name.replace(/^v/i, ""),
-      publishedAt: data.published_at ? data.published_at.slice(0, 10) : null,
-      releaseUrl: data.html_url || fallback.releaseUrl,
-      source: "github",
-      notes,
-      assets: mappedAssets,
-    }
-  } catch {
-    return fallback
+  // One GitHub lookup per colo per TTL instead of three requests per page view.
+  // `caches.default` is a Workers extension that the DOM typings do not declare.
+  const cache = (globalThis as { caches?: { default?: WorkerCache } }).caches?.default
+  const cacheKey = new Request(`${RELEASE_CACHE_NAMESPACE}/releases/${repo}`)
+  const cached = await cache?.match(cacheKey)
+  if (cached) {
+    return (await cached.json()) as ReleaseSummary
   }
+
+  const summary = (await fetchReleaseFromApi(repo)) ?? (await fetchReleaseFromWeb(repo)) ?? buildFallbackRelease(repo)
+  if (cache && summary.assets.length > 0) {
+    await cache.put(
+      cacheKey,
+      Response.json(summary, { headers: { "Cache-Control": `public, max-age=${RELEASE_CACHE_TTL_SECONDS}` } }),
+    )
+  }
+  return summary
 }
