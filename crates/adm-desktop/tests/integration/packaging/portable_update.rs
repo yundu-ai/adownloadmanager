@@ -132,6 +132,11 @@ fn configure_isolated_home(cmd: &mut Command, fake_home: &Path) {
         .env("XDG_RUNTIME_DIR", fake_home.join("xdg_runtime"))
         .env("LOCALAPPDATA", fake_home.join("local_app_data"))
         .env("USERPROFILE", fake_home)
+        // The daemon's system-proxy probe shells out to `gsettings`, whose dconf
+        // backend materializes `<XDG_RUNTIME_DIR>/dconf/user` in the isolated home.
+        // That database belongs to GTK, not to Portable Mode state, so keep the
+        // backend in memory and the leak assertions below stay meaningful.
+        .env("GSETTINGS_BACKEND", "memory")
         .env_remove("ADM_DATA_DIR")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
