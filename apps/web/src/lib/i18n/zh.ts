@@ -91,6 +91,9 @@ export const zhMessages = {
     detectedOs: "已为你匹配当前系统的推荐版本",
     versionLabel: "当前版本",
     githubRelease: "前往 GitHub Releases",
+    noReleaseTitle: "安装包尚未发布",
+    noReleaseDesc:
+      "GitHub 上还没有可下载的 ADM 发行包。发行包发布后会自动出现在本页；在此之前可前往 GitHub Releases 查看进展，或按下方说明从 Rust 源码构建。",
     installerTab: "全部安装包",
     portableTab: "便携模式",
     allPackagesTitle: "全平台发行包",

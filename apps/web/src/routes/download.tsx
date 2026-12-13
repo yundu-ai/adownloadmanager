@@ -78,10 +78,14 @@ function DownloadPage() {
     <div className="arch-frame mx-auto flex max-w-[1320px] flex-col gap-10 px-6 py-14 sm:px-10">
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="secondary" className="font-mono">
-            {t.download.versionLabel}: v{release.version}
-          </Badge>
-          <span className="font-mono text-xs text-muted-foreground">{release.publishedAt}</span>
+          {release.version ? (
+            <Badge variant="secondary" className="font-mono">
+              {t.download.versionLabel}: v{release.version}
+            </Badge>
+          ) : null}
+          {release.publishedAt ? (
+            <span className="font-mono text-xs text-muted-foreground">{release.publishedAt}</span>
+          ) : null}
         </div>
         <h1 className="text-3xl font-semibold tracking-tight">{t.download.title}</h1>
         <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t.download.subtitle}</p>
@@ -122,65 +126,83 @@ function DownloadPage() {
         </Card>
       ) : null}
 
-      <section className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t.download.allPackagesTitle}</h2>
-          <ToggleGroup
-            value={[modeFilter]}
-            onValueChange={(next) => {
-              const first = next[0]
-              if (first === "all" || first === "portable") {
-                setModeFilter(first)
-              }
-            }}
-            variant="outline"
-            size="sm"
-          >
-            <ToggleGroupItem value="all">{t.download.installerTab}</ToggleGroupItem>
-            <ToggleGroupItem value="portable">{t.download.portableTab}</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleAssets.map((asset) => (
-            <a
-              key={asset.filename}
-              href={asset.downloadUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="group block no-underline"
+      {release.assets.length === 0 ? (
+        <Card className="border-dashed">
+          <CardHeader className="flex flex-col gap-2">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <DownloadSimpleIcon className="size-5 text-primary" weight="duotone" />
+              {t.download.noReleaseTitle}
+            </CardTitle>
+            <CardDescription className="max-w-2xl text-sm leading-relaxed">{t.download.noReleaseDesc}</CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Button render={<a href={release.releaseUrl} target="_blank" rel="noreferrer" />} nativeButton={false}>
+              {t.download.githubRelease}
+              <ArrowUpRightIcon data-icon="inline-end" />
+            </Button>
+          </CardFooter>
+        </Card>
+      ) : (
+        <section className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">{t.download.allPackagesTitle}</h2>
+            <ToggleGroup
+              value={[modeFilter]}
+              onValueChange={(next) => {
+                const first = next[0]
+                if (first === "all" || first === "portable") {
+                  setModeFilter(first)
+                }
+              }}
+              variant="outline"
+              size="sm"
             >
-              <Card className="flex h-full flex-col justify-between transition-colors group-hover:border-primary/60">
-                <CardHeader className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                      <PlatformIcon platform={asset.platform} />
-                      {asset.label}
-                    </CardTitle>
-                    <Badge variant="secondary" className="font-mono text-xs">
-                      {asset.format}
-                    </Badge>
-                  </div>
-                  <CardDescription className="truncate font-mono text-xs">{asset.filename}</CardDescription>
-                </CardHeader>
-                <CardFooter className="flex items-center justify-between text-xs">
-                  <span className="font-mono text-muted-foreground tabular-nums">{asset.sizeLabel}</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-primary">
-                    <DownloadSimpleIcon className="size-3.5" />
-                    Download
-                  </span>
-                </CardFooter>
-              </Card>
-            </a>
-          ))}
-        </div>
+              <ToggleGroupItem value="all">{t.download.installerTab}</ToggleGroupItem>
+              <ToggleGroupItem value="portable">{t.download.portableTab}</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
 
-        <Alert>
-          <FolderLockIcon weight="duotone" className="text-primary" />
-          <AlertTitle>Portable Mode</AlertTitle>
-          <AlertDescription>{t.download.portableHint}</AlertDescription>
-        </Alert>
-      </section>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleAssets.map((asset) => (
+              <a
+                key={asset.filename}
+                href={asset.downloadUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="group block no-underline"
+              >
+                <Card className="flex h-full flex-col justify-between transition-colors group-hover:border-primary/60">
+                  <CardHeader className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle className="flex items-center gap-2 text-sm">
+                        <PlatformIcon platform={asset.platform} />
+                        {asset.label}
+                      </CardTitle>
+                      <Badge variant="secondary" className="font-mono text-xs">
+                        {asset.format}
+                      </Badge>
+                    </div>
+                    <CardDescription className="truncate font-mono text-xs">{asset.filename}</CardDescription>
+                  </CardHeader>
+                  <CardFooter className="flex items-center justify-between text-xs">
+                    <span className="font-mono text-muted-foreground tabular-nums">{asset.sizeLabel}</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-primary">
+                      <DownloadSimpleIcon className="size-3.5" />
+                      Download
+                    </span>
+                  </CardFooter>
+                </Card>
+              </a>
+            ))}
+          </div>
+
+          <Alert>
+            <FolderLockIcon weight="duotone" className="text-primary" />
+            <AlertTitle>Portable Mode</AlertTitle>
+            <AlertDescription>{t.download.portableHint}</AlertDescription>
+          </Alert>
+        </section>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

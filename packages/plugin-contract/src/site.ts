@@ -11,6 +11,15 @@
  */
 export const SITE_ORIGIN = "https://adownloadmanager.yunduapi.dev"
 
+/**
+ * Canonical `owner/repo` slug of the public ADM repository.
+ *
+ * Single source of truth for every GitHub URL the hub presents: the Workers
+ * release lookup, the download center, and the repository links on plugin
+ * pages. Override per environment with the `GITHUB_REPO` binding.
+ */
+export const GITHUB_REPO_SLUG = "yundu-ai/adownloadmanager"
+
 /** Base URL that serves `/schemas/plugin/*.schema.json`. */
 export const SCHEMA_BASE_URL = `${SITE_ORIGIN}/schemas/plugin`
 

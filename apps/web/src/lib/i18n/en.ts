@@ -92,6 +92,9 @@ export const enMessages = {
     detectedOs: "Recommended build for your system",
     versionLabel: "Latest release",
     githubRelease: "View GitHub Releases",
+    noReleaseTitle: "Installers not published yet",
+    noReleaseDesc:
+      "There are no downloadable ADM builds on GitHub yet. Published installers show up here automatically; until then, check GitHub Releases or build from Rust source as described below.",
     installerTab: "All packages",
     portableTab: "Portable Mode",
     allPackagesTitle: "Platform release packages",

@@ -1,3 +1,5 @@
+import { GITHUB_REPO_SLUG } from "@adm/plugin-contract/site"
+
 import { getWorkerEnv } from "./runtime"
 
 export interface ReleaseAssetInfo {
@@ -11,8 +13,8 @@ export interface ReleaseAssetInfo {
 }
 
 export interface ReleaseSummary {
-  version: string
-  publishedAt: string
+  version: string | null
+  publishedAt: string | null
   releaseUrl: string
   source: "github" | "fallback"
   notes: string[]
@@ -20,74 +22,14 @@ export interface ReleaseSummary {
 }
 
 function buildFallbackRelease(repo: string): ReleaseSummary {
-  const releaseUrl = `https://github.com/${repo}/releases/latest`
   return {
-    version: "0.1.0",
-    publishedAt: "2026-12-13",
-    releaseUrl,
+    version: null,
+    publishedAt: null,
+    // The plain releases listing always resolves, even before the first tagged release exists.
+    releaseUrl: `https://github.com/${repo}/releases`,
     source: "fallback",
-    notes: [
-      "Pure-Rust 9-crate workspace with DynamicSegmentScheduler work-stealing engine",
-      "Pure-Rust HLS / MPEG-DASH lossless TS-to-MP4 and fMP4 remuxer (zero FFmpeg required)",
-      "5-browser Manifest V3 extension (Chrome, Edge, Brave, Opera, Firefox) with Shadow DOM media panel",
-      "Unified Plugin Platform supporting declarative Capture Rules, sandboxed JS/TS (oxc + boa_engine), and Wasm WIT",
-    ],
-    assets: [
-      {
-        platform: "macos-arm64",
-        label: "macOS (Apple Silicon)",
-        format: ".dmg",
-        filename: "ADM-0.1.0-arm64.dmg",
-        downloadUrl: releaseUrl,
-        sizeLabel: "~14 MB",
-        portable: false,
-      },
-      {
-        platform: "macos-x64",
-        label: "macOS (Intel x64)",
-        format: ".dmg",
-        filename: "ADM-0.1.0-x86_64.dmg",
-        downloadUrl: releaseUrl,
-        sizeLabel: "~15 MB",
-        portable: false,
-      },
-      {
-        platform: "windows-x64",
-        label: "Windows x64 Installer",
-        format: ".exe (NSIS)",
-        filename: "ADM-0.1.0-x64-setup.exe",
-        downloadUrl: releaseUrl,
-        sizeLabel: "~12 MB",
-        portable: false,
-      },
-      {
-        platform: "portable",
-        label: "Windows x64 Portable",
-        format: ".zip (Portable Mode)",
-        filename: "ADM-0.1.0-windows-portable.zip",
-        downloadUrl: releaseUrl,
-        sizeLabel: "~11 MB",
-        portable: true,
-      },
-      {
-        platform: "linux-deb",
-        label: "Linux Debian / Ubuntu",
-        format: ".deb",
-        filename: "adm_0.1.0_amd64.deb",
-        downloadUrl: releaseUrl,
-        sizeLabel: "~13 MB",
-        portable: false,
-      },
-      {
-        platform: "linux-appimage",
-        label: "Linux Universal",
-        format: ".AppImage",
-        filename: "ADM-0.1.0-x86_64.AppImage",
-        downloadUrl: releaseUrl,
-        sizeLabel: "~14 MB",
-        portable: true,
-      },
-    ],
+    notes: [],
+    assets: [],
   }
 }
 
@@ -109,7 +51,7 @@ function formatMegabytes(bytes: number): string {
 
 export async function fetchLatestRelease(): Promise<ReleaseSummary> {
   const env = getWorkerEnv()
-  const repo = env.GITHUB_REPO || "adm-project/adownloadmanager"
+  const repo = env.GITHUB_REPO || GITHUB_REPO_SLUG
   const fallback = buildFallbackRelease(repo)
 
   try {
@@ -207,11 +149,11 @@ export async function fetchLatestRelease(): Promise<ReleaseSummary> {
 
     return {
       version: data.tag_name.replace(/^v/i, ""),
-      publishedAt: (data.published_at ?? fallback.publishedAt).slice(0, 10),
+      publishedAt: data.published_at ? data.published_at.slice(0, 10) : null,
       releaseUrl: data.html_url || fallback.releaseUrl,
       source: "github",
-      notes: notes.length > 0 ? notes : fallback.notes,
-      assets: mappedAssets.length > 0 ? mappedAssets : fallback.assets,
+      notes,
+      assets: mappedAssets,
     }
   } catch {
     return fallback

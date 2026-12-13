@@ -1,6 +1,6 @@
 import { bindings, defineConfig } from "cf/config"
 
-import { SITE_ORIGIN } from "@adm/plugin-contract/site"
+import { GITHUB_REPO_SLUG, SITE_ORIGIN } from "@adm/plugin-contract/site"
 
 const PRODUCTION_DOMAIN = new URL(SITE_ORIGIN).host
 const LOCAL_SITE_URL = "http://localhost:3000"
@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
         }),
         // Production OAuth redirects must target the public domain, never localhost.
         SITE_URL: bindings.text(process.env.SITE_URL ?? (isProd ? SITE_ORIGIN : LOCAL_SITE_URL)),
-        GITHUB_REPO: bindings.text(process.env.GITHUB_REPO ?? "adm-project/adownloadmanager"),
+        GITHUB_REPO: bindings.text(process.env.GITHUB_REPO ?? GITHUB_REPO_SLUG),
         ADMIN_GITHUB_LOGINS: bindings.text(process.env.ADMIN_GITHUB_LOGINS ?? ""),
         // OAuth secrets are managed out-of-band with `cf workers secrets update`
         // (see README): they are not declared here so deploys never require them,
