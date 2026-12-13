@@ -1,0 +1,30 @@
+name: CI Extension
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "extension/**"
+      - ".node-version"
+      - ".github/workflows/ci-extension.yml"
+  pull_request:
+    paths:
+      - "extension/**"
+      - ".node-version"
+      - ".github/workflows/ci-extension.yml"
+
+concurrency:
+  group: ci-extension-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension-gate:
+    name: Browser MV3 Extension Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+      - name: Build & Test Dual-Target MV3 Extension
+        run: node extension/build.mjs && node --test 'extension/**/*.test.mjs'

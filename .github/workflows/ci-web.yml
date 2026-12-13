@@ -1,0 +1,72 @@
+name: CI Web
+
+# The root `pnpm run lint` / `format` scripts also scan extension/, plugins/ and .agents/,
+# so changes there must re-run this gate as well.
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "extension/**"
+      - "plugins/**"
+      - ".agents/**"
+      - "scripts/**"
+      - "schemas/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - "tsconfig.base.json"
+      - ".node-version"
+      - ".npmrc"
+      - ".oxlintrc.json"
+      - ".oxfmtrc.json"
+      - ".github/workflows/ci-web.yml"
+  pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "extension/**"
+      - "plugins/**"
+      - ".agents/**"
+      - "scripts/**"
+      - "schemas/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - "tsconfig.base.json"
+      - ".node-version"
+      - ".npmrc"
+      - ".oxlintrc.json"
+      - ".oxfmtrc.json"
+      - ".github/workflows/ci-web.yml"
+
+concurrency:
+  group: ci-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js-gate:
+    name: pnpm Workspace & Cloudflare Workers Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: "pnpm"
+      - name: Install Dependencies (Frozen Lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Verify Cross-Language Plugin Schemas Sync
+        run: pnpm run schemas:check
+      - name: Lint (oxlint)
+        run: pnpm run lint
+      - name: Format Check (oxfmt)
+        run: pnpm run format:check
+      - name: Build TanStack Start Cloudflare Worker (generates Workers binding types)
+        run: pnpm run build
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Run Unit Tests
+        run: pnpm run test
