@@ -71,6 +71,15 @@ jobs:
             arch: x86_64
     steps:
       - uses: actions/checkout@v4
+      # The Rust release build plus the DMG staging image need more room than the
+      # stock macOS runner leaves once Xcode simulator runtimes are installed.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes/*
+          sudo rm -rf "$HOME/Library/Developer/CoreSimulator"
+          rm -rf "$HOME/Library/Caches/Homebrew"
+          df -h /
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Resolve Release Version

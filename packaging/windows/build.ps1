@@ -62,14 +62,18 @@ foreach ($bin in $RequiredBins) {
 }
 
 if (-not $NoInstaller) {
-    $Makensis = Get-Command makensis -ErrorAction SilentlyContinue
-    if (-not $Makensis) {
-        $DefaultNsis = "C:\Program Files (x86)\NSIS\makensis.exe"
-        if (Test-Path $DefaultNsis) {
-            $Makensis = Get-Item $DefaultNsis
-        }
+    $DefaultNsis = "C:\Program Files (x86)\NSIS\makensis.exe"
+    # `choco install nsis` in a previous workflow step does not refresh PATH for this
+    # process, so fall back to the default install location instead of trusting PATH.
+    $MakensisPath = $null
+    $MakensisCommand = Get-Command makensis -ErrorAction SilentlyContinue
+    if ($null -ne $MakensisCommand) {
+        $MakensisPath = $MakensisCommand.Path
     }
-    if (-not $Makensis) {
+    if ([string]::IsNullOrWhiteSpace($MakensisPath) -and (Test-Path $DefaultNsis)) {
+        $MakensisPath = $DefaultNsis
+    }
+    if ([string]::IsNullOrWhiteSpace($MakensisPath)) {
         throw "NSIS (makensis.exe) not found. Install via 'choco install nsis' or 'winget install NSIS.NSIS'."
     }
 
@@ -79,7 +83,7 @@ if (-not $NoInstaller) {
     $LicensePath = Join-Path $RepoRoot "LICENSE"
 
     Write-Host "[ADM] Packaging NSIS installer (with /S silent install support) -> $SetupExe"
-    & $Makensis.Source `
+    & $MakensisPath `
         "/DAPP_VERSION=$Version" `
         "/DBIN_DIR=$BinDir" `
         "/DICON_FILE=$IconPath" `
