@@ -12,7 +12,10 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "fmt": "oxfmt --write .",
+    "lint": "oxlint --fix",
+    "pre-commit": "oxfmt --write . && oxlint --fix"
   },
   "dependencies": {
     "@adm/db": "workspace:*",

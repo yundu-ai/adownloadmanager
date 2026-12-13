@@ -1,11 +1,4 @@
-import {
-  GlobeIcon,
-  ListIcon,
-  MoonIcon,
-  SignOutIcon,
-  SunIcon,
-  UploadSimpleIcon,
-} from "@phosphor-icons/react"
+import { GlobeIcon, ListIcon, MoonIcon, SignOutIcon, SunIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { Link, useRouter, useRouterState } from "@tanstack/react-router"
 import { cn } from "cn"
 import { useCallback, useState, useSyncExternalStore } from "react"
@@ -47,11 +40,7 @@ export function Navbar({ user }: NavbarProps) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const [sheetOpen, setSheetOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
-  const isLight = useSyncExternalStore(
-    subscribeTheme,
-    getIsLightSnapshot,
-    getServerIsLightSnapshot,
-  )
+  const isLight = useSyncExternalStore(subscribeTheme, getIsLightSnapshot, getServerIsLightSnapshot)
 
   const toggleTheme = useCallback(() => {
     const nextLight = !document.documentElement.classList.contains("light")
@@ -98,10 +87,8 @@ export function Navbar({ user }: NavbarProps) {
                 key={item.to}
                 to={item.to}
                 className={cn(
-                  "text-xs transition-colors no-underline",
-                  item.active
-                    ? "font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                  "text-xs no-underline transition-colors",
+                  item.active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {item.label}
@@ -173,12 +160,7 @@ export function Navbar({ user }: NavbarProps) {
           <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
             <SheetTrigger
               render={
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  className="rounded-xs md:hidden"
-                  aria-label="Toggle menu"
-                />
+                <Button variant="outline" size="icon-sm" className="rounded-xs md:hidden" aria-label="Toggle menu" />
               }
             >
               <ListIcon />
@@ -226,8 +208,7 @@ export function Navbar({ user }: NavbarProps) {
                     disabled={signingOut}
                     onClick={handleSignOut}
                   >
-                    <SignOutIcon data-icon="inline-start" />
-                    @{user.login}
+                    <SignOutIcon data-icon="inline-start" />@{user.login}
                   </Button>
                 ) : null}
               </nav>

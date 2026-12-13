@@ -69,7 +69,7 @@ export function DitherWaveCanvas({ variant = "hero", className }: DitherWaveCanv
 
           // Layered wave field evoking multi-segment parallel bandwidth streams
           const waveA = Math.sin(nx * 5.2 - t * 0.55 + Math.cos(ny * 3.1 + t * 0.25) * 1.4)
-          const waveB = Math.cos((nx * 2.8 + ny * 4.2) + t * 0.35)
+          const waveB = Math.cos(nx * 2.8 + ny * 4.2 + t * 0.35)
           const waveC = Math.sin(nx * 10.5 - ny * 2.2 - t * 0.8) * 0.35
           let energy = (waveA * 0.48 + waveB * 0.36 + waveC * 0.26 + 1) * 0.5
 
@@ -133,10 +133,6 @@ export function DitherWaveCanvas({ variant = "hero", className }: DitherWaveCanv
   }, [variant])
 
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className={cn("pointer-events-none block h-full w-full", className)}
-    />
+    <canvas ref={canvasRef} aria-hidden="true" className={cn("pointer-events-none block h-full w-full", className)} />
   )
 }

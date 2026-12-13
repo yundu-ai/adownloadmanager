@@ -37,7 +37,7 @@ const ACTS: [PipelineAct, ...PipelineAct[]] = [
     statusBadge: "206 Partial Content",
     metrics: [
       { k: "Filename", v: "Studio Talk - 2026 Keynote.mp4" },
-      { k: "If-Range ETag", v: "\"9a8f-62c1e0\" verified" },
+      { k: "If-Range ETag", v: '"9a8f-62c1e0" verified' },
       { k: "Content-Length", v: "412,038,144 bytes" },
     ],
     logs: [
@@ -128,13 +128,7 @@ const ACTS: [PipelineAct, ...PipelineAct[]] = [
   },
 ]
 
-const ACT_ICONS = [
-  FileArchiveIcon,
-  SplitHorizontalIcon,
-  FilmStripIcon,
-  BrowsersIcon,
-  FolderLockIcon,
-]
+const ACT_ICONS = [FileArchiveIcon, SplitHorizontalIcon, FilmStripIcon, BrowsersIcon, FolderLockIcon]
 
 export function PinnedPipelineStory() {
   const { locale } = useI18n()
@@ -237,9 +231,7 @@ export function PinnedPipelineStory() {
                     <span className="text-base font-medium tracking-tight">
                       {locale === "zh-CN" ? act.titleZh : act.titleEn}
                     </span>
-                    <span className="text-xs leading-relaxed">
-                      {locale === "zh-CN" ? act.descZh : act.descEn}
-                    </span>
+                    <span className="text-xs leading-relaxed">{locale === "zh-CN" ? act.descZh : act.descEn}</span>
                   </button>
                 )
               })}
@@ -264,9 +256,7 @@ export function PinnedPipelineStory() {
                 {/* Main dark window interior */}
                 <div className="flex flex-col gap-6 p-5 sm:p-8">
                   <div data-act-animate="" className="flex flex-col gap-2">
-                    <span className="font-mono text-xs text-muted-foreground">
-                      $ {current.command}
-                    </span>
+                    <span className="font-mono text-xs text-muted-foreground">$ {current.command}</span>
                     <h3 className="text-2xl font-medium tracking-[-0.03em] text-foreground sm:text-3xl">
                       {locale === "zh-CN" ? current.titleZh : current.titleEn}
                     </h3>
@@ -303,17 +293,9 @@ export function PinnedPipelineStory() {
                   {/* Three architectural telemetry cells */}
                   <div className="grid gap-px overflow-hidden rounded-xs border border-border bg-border sm:grid-cols-3">
                     {current.metrics.map((metric) => (
-                      <div
-                        key={metric.k}
-                        data-act-animate=""
-                        className="flex flex-col gap-1.5 bg-card p-4"
-                      >
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {metric.k}
-                        </span>
-                        <span className="truncate font-mono text-xs font-medium text-foreground">
-                          {metric.v}
-                        </span>
+                      <div key={metric.k} data-act-animate="" className="flex flex-col gap-1.5 bg-card p-4">
+                        <span className="font-mono text-[11px] text-muted-foreground">{metric.k}</span>
+                        <span className="truncate font-mono text-xs font-medium text-foreground">{metric.v}</span>
                       </div>
                     ))}
                   </div>
@@ -322,15 +304,8 @@ export function PinnedPipelineStory() {
                   <div className="rounded-xs border border-border bg-terminal p-4 font-mono text-xs leading-relaxed">
                     <div className="flex flex-col gap-1.5">
                       {current.logs.map((line) => (
-                        <div
-                          key={line}
-                          data-act-animate=""
-                          className="flex items-start gap-2 text-terminal-foreground"
-                        >
-                          <CheckCircleIcon
-                            className="mt-0.5 size-3.5 shrink-0 text-status-ok"
-                            weight="fill"
-                          />
+                        <div key={line} data-act-animate="" className="flex items-start gap-2 text-terminal-foreground">
+                          <CheckCircleIcon className="mt-0.5 size-3.5 shrink-0 text-status-ok" weight="fill" />
                           <span className="truncate">{line}</span>
                         </div>
                       ))}

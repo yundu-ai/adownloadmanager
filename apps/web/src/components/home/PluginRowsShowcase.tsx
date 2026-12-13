@@ -1,26 +1,41 @@
-import type { RegistryPluginSummary } from "@adm/plugin-contract"
-import {
-  ArrowRightIcon,
-  CpuIcon,
-  FileCodeIcon,
-  FileJsIcon,
-  FileTsIcon,
-} from "@phosphor-icons/react"
+import { ArrowRightIcon, CpuIcon, FileCodeIcon, FileJsIcon, FileTsIcon } from "@phosphor-icons/react"
 import { Link } from "@tanstack/react-router"
+
+import type { RegistryPluginSummary } from "@adm/plugin-contract"
 
 import { useI18n } from "../../lib/i18n/context"
 
 function RuntimeGlyph({ runtime }: { runtime: RegistryPluginSummary["runtime"] }) {
   if (runtime === "wasm") {
-    return <CpuIcon className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8" weight="duotone" />
+    return (
+      <CpuIcon
+        className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8"
+        weight="duotone"
+      />
+    )
   }
   if (runtime === "ts") {
-    return <FileTsIcon className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8" weight="duotone" />
+    return (
+      <FileTsIcon
+        className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8"
+        weight="duotone"
+      />
+    )
   }
   if (runtime === "js") {
-    return <FileJsIcon className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8" weight="duotone" />
+    return (
+      <FileJsIcon
+        className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8"
+        weight="duotone"
+      />
+    )
   }
-  return <FileCodeIcon className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8" weight="duotone" />
+  return (
+    <FileCodeIcon
+      className="size-7 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:size-8"
+      weight="duotone"
+    />
+  )
 }
 
 export function PluginRowsShowcase({ plugins }: { plugins: RegistryPluginSummary[] }) {
@@ -73,9 +88,7 @@ export function PluginRowsShowcase({ plugins }: { plugins: RegistryPluginSummary
             >
               <div className="flex min-w-0 items-center gap-4 sm:gap-6">
                 <RuntimeGlyph runtime={plugin.runtime} />
-                <span className="truncate text-2xl font-medium tracking-[-0.035em] sm:text-5xl">
-                  {plugin.name}
-                </span>
+                <span className="truncate text-2xl font-medium tracking-[-0.035em] sm:text-5xl">{plugin.name}</span>
               </div>
 
               <div className="flex shrink-0 items-center gap-4 font-mono text-xs text-muted-foreground sm:text-sm">

@@ -60,9 +60,7 @@ export function DownloadCardsBand() {
               className="flex flex-col justify-between gap-8 rounded-md border border-border bg-background/92 p-7 backdrop-blur-xs"
             >
               <div className="flex flex-col gap-6">
-                <h3 className="text-4xl font-medium tracking-[-0.04em] text-foreground sm:text-5xl">
-                  {item.name}
-                </h3>
+                <h3 className="text-4xl font-medium tracking-[-0.04em] text-foreground sm:text-5xl">{item.name}</h3>
 
                 <div className="flex flex-col divide-y divide-border border-y border-border text-xs">
                   <div className="grid grid-cols-3 gap-2 py-3">

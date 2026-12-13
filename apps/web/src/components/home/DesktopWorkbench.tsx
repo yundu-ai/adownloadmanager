@@ -195,10 +195,7 @@ export function DesktopWorkbench() {
   }
 
   return (
-    <div
-      ref={workbenchRef}
-      className="overflow-hidden rounded-md border border-border bg-card shadow-2xl"
-    >
+    <div ref={workbenchRef} className="overflow-hidden rounded-md border border-border bg-card shadow-2xl">
       {/* Window chrome */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/60 px-4 py-3">
         <div className="flex items-center gap-2">

@@ -8,6 +8,7 @@ import { Navbar } from "../components/layout/Navbar"
 import { Button } from "../components/ui/button"
 import { I18nProvider } from "../lib/i18n/context"
 import { getAuthContextFn } from "../lib/server/fns"
+
 import appCss from "../styles/app.css?url"
 
 export interface RouterContext {

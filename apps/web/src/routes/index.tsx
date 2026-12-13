@@ -129,13 +129,11 @@ function HomePage() {
           <div className="flex flex-1 flex-col justify-between gap-16 px-6 pt-10 pb-12 sm:px-10 sm:pt-12 sm:pb-16">
             {/* Top release chip */}
             <div data-hero-badge="" className="flex items-center gap-3">
-              <span className="bg-foreground px-2.5 py-1 font-mono text-xs font-medium text-background">
-                Pure Rust
-              </span>
+              <span className="bg-foreground px-2.5 py-1 font-mono text-xs font-medium text-background">Pure Rust</span>
               <Link
                 to="/docs/$slug"
                 params={{ slug: "changelog" }}
-                className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground no-underline"
+                className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground no-underline transition-colors hover:text-foreground"
               >
                 <span>v0.1.0 · 9 crates</span>
                 <ArrowUpRightIcon className="size-3" />
@@ -172,10 +170,7 @@ function HomePage() {
                   {t.home.lead}
                 </p>
 
-                <div
-                  data-hero-actions=""
-                  className="gsap-will-transform flex flex-wrap items-center gap-3"
-                >
+                <div data-hero-actions="" className="gsap-will-transform flex flex-wrap items-center gap-3">
                   <Button
                     size="lg"
                     className="h-12 rounded-xs px-7 text-sm font-medium"
@@ -219,9 +214,7 @@ function HomePage() {
                 } ${idx >= 2 ? "border-t border-border lg:border-t-0" : ""}`}
               >
                 <span className="text-xs text-muted-foreground">{item.label}</span>
-                <span className="font-mono text-sm font-medium text-foreground tabular-nums">
-                  {item.value}
-                </span>
+                <span className="font-mono text-sm font-medium text-foreground tabular-nums">{item.value}</span>
               </div>
             ))}
           </div>
@@ -267,9 +260,7 @@ function HomePage() {
                   </span>
                 </div>
                 <div className="flex flex-col gap-2">
-                  <h3 className="text-2xl font-medium tracking-tight text-foreground">
-                    {pillar.title}
-                  </h3>
+                  <h3 className="text-2xl font-medium tracking-tight text-foreground">{pillar.title}</h3>
                   <p className="text-sm leading-relaxed text-muted-foreground">{pillar.desc}</p>
                 </div>
               </div>

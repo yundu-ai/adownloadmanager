@@ -14,12 +14,8 @@ export function FaqAccordion() {
       <div className="arch-frame arch-crosshair mx-auto max-w-[1320px] px-6 py-24 sm:px-10 sm:py-28">
         <div className="grid gap-10 lg:grid-cols-12">
           <div className="flex flex-col gap-3 lg:col-span-5">
-            <h2 className="text-4xl font-medium tracking-[-0.04em] text-foreground sm:text-5xl">
-              {t.home.faqTitle}
-            </h2>
-            <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-              {t.home.faqLead}
-            </p>
+            <h2 className="text-4xl font-medium tracking-[-0.04em] text-foreground sm:text-5xl">{t.home.faqTitle}</h2>
+            <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">{t.home.faqLead}</p>
             <div className="pt-1">
               <Link
                 to="/docs"
@@ -49,11 +45,7 @@ export function FaqAccordion() {
                       )}
                     />
                   </button>
-                  {isOpen ? (
-                    <p className="pb-5 pr-8 text-sm leading-relaxed text-muted-foreground">
-                      {item.a}
-                    </p>
-                  ) : null}
+                  {isOpen ? <p className="pr-8 pb-5 text-sm leading-relaxed text-muted-foreground">{item.a}</p> : null}
                 </div>
               )
             })}

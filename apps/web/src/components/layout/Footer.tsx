@@ -63,10 +63,7 @@ export function Footer() {
           </div>
 
           <div className="flex flex-col gap-2.5 font-mono text-xs text-muted-foreground lg:col-span-3">
-            <a
-              href="/schemas/plugin/manifest.schema.json"
-              className="transition-colors hover:text-foreground"
-            >
+            <a href="/schemas/plugin/manifest.schema.json" className="transition-colors hover:text-foreground">
               /schemas/plugin/manifest.schema.json
             </a>
             <a href="/api/v1/registry.json" className="transition-colors hover:text-foreground">

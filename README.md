@@ -45,6 +45,24 @@ adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
   - Dual-channel transport (WebSocket primary → Native Messaging fallback), MV3 download interception with `Hold-Alt` bypass / `Alt+Shift` force-capture, POST body cache & Address Refresh capture, non-destructive HLS/DASH manifest sniffer with floating Shadow DOM Media Panel, selection-bubble bulk link capture & picker, and one-click cookie sync
 - **`packaging/`** — Cross-Platform Installers & Portable Bundles
   - Windows NSIS silent installer + Portable ZIP, macOS `ADM.app` + `.dmg`, Linux `.deb` + `.AppImage` + Portable tarball, and `.github/workflows/release.yml`
+- **`apps/web` & `packages/*`** — Official Website & ADM Plugin Hub (pnpm Workspace + Cloudflare Workers)
+  - **`apps/web`** (`@adm/web`): Full-stack TanStack Start app deployed on Cloudflare Workers (`cloudflare.config.ts`) with D1 (Drizzle ORM), R2 plugin package storage, GitHub OAuth publishing & moderation workbench, bilingual (`zh-CN` / `en`) docs, OS-aware download center, and machine-readable `/api/v1/registry.json` + `/schemas/plugin/*` endpoints
+  - **`packages/plugin-contract`** (`@adm/plugin-contract`): Workers-safe JSON Schema Draft 2020-12 validator (`@cfworker/json-schema`), permission risk analyzer, and `.zip` archive inspector generated from root `/schemas/plugin/*.schema.json`
+  - **`packages/db`** (`@adm/db`): Cloudflare D1 Drizzle ORM schema, SQL migrations, seed data, and query layer
+
+## Multi-Language Monorepo Boundaries
+
+| Ecosystem | Root & Members | Toolchain / Lockfile | Native Commands |
+| :--- | :--- | :--- | :--- |
+| **Rust (Cargo Workspace)** | `Cargo.toml` (`resolver = "3"`, `edition = "2024"`), `crates/*` | `rust-toolchain.toml` (`stable`), `Cargo.lock` | `cargo test --workspace --locked`, `cargo build -p adm-desktop -p adm-daemon -p adm-native-host` |
+| **JS/TS (pnpm Workspace)** | `package.json`, `pnpm-workspace.yaml`, `apps/web`, `packages/*` | `.node-version` (`26`), `pnpm@12.29.0`, `pnpm-lock.yaml` | `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run lint`, `pnpm run test`, `pnpm run build` |
+| **MV3 Extension (Standalone JS)** | `extension/` (zero external runtime deps, intentionally outside pnpm workspace) | Node.js (`.node-version`) | `node extension/build.mjs && node --test 'extension/**/*.test.mjs'` |
+
+### Cross-Language Contract Boundary
+
+- **Single source of truth**: `/schemas/plugin/*.schema.json` (JSON Schema Draft 2020-12, including `manifest.schema.json` with `$id: https://adm.dev/schemas/plugin/manifest.schema.json`).
+- **Rust consumer**: `crates/adm-plugin` embeds and validates against `/schemas/plugin/`.
+- **JS/TS consumer**: `packages/plugin-contract` generates `src/generated/schemas.ts` from `/schemas/plugin/` via `pnpm run schemas:sync` and enforces byte-exact consistency in CI via `pnpm run schemas:check`. `apps/web` serves these schemas publicly at `/schemas/plugin/:name`.
 
 ## Quick Start
 
@@ -93,6 +111,24 @@ Register the Native Messaging Host manifest for one or all supported browsers:
 cargo run -p adm-daemon -- install-native-host --browser all --extension-id "<YOUR_EXTENSION_ID>"
 # Supported --browser values: chrome | edge | brave | opera | firefox | all
 ```
+
+### 4. Run the Official Website & ADM Plugin Hub (Cloudflare Workers + D1 + R2)
+
+```bash
+# Install workspace dependencies
+pnpm install --frozen-lockfile
+
+# Apply D1 schema and seed built-in/official plugins locally
+pnpm run db:migrate:local
+
+# Optional: configure GitHub OAuth secrets for local publishing
+cp apps/web/.dev.vars.example apps/web/.dev.vars
+
+# Start TanStack Start + Cloudflare Workers local dev server (http://localhost:3000)
+pnpm run dev
+```
+
+Production deployment uses Cloudflare Workers (`apps/web/cloudflare.config.ts`) with secrets configured via `wrangler secret put GITHUB_CLIENT_ID` and `wrangler secret put GITHUB_CLIENT_SECRET`, and remote D1 migrations via `pnpm --filter @adm/web run db:migrate:remote`.
 
 ## Portable Mode
 
