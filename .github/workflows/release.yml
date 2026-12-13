@@ -63,9 +63,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14
+          # Runner-image policy: macos-14 and older images are retired; macOS 15 is the
+          # current arm64 image and macos-15-intel the only supported x86_64 one.
+          - runner: macos-15
             arch: arm64
-          # macos-13 was retired in December 2025; macos-15-intel is the supported x86_64 image.
           - runner: macos-15-intel
             arch: x86_64
     steps:
