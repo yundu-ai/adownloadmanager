@@ -502,7 +502,7 @@ async fn quick_update_mock_github_api_e2e_parses_release_and_preserves_sqlite_da
             let _ = sock.shutdown().await;
         }
     });
-    let mock_url = format!("http://{addr}/repos/adownloadmanager/adownloadmanager/releases/latest");
+    let mock_url = format!("http://{addr}/repos/yundu-ai/adownloadmanager/releases/latest");
 
     // 3. Check updates and assert version, changelog, and platform asset match
     let outcome = check_for_updates(Some(&mock_url), "0.1.0").await.unwrap();

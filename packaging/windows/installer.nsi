@@ -29,7 +29,7 @@ SetCompressor /SOLID lzma
 !define APP_NAME "ADM"
 !define APP_FULL_NAME "ADM - A Download Manager"
 !define APP_PUBLISHER "ADM Contributors"
-!define APP_URL "https://github.com/adownloadmanager/adownloadmanager"
+!define APP_URL "https://github.com/yundu-ai/adownloadmanager"
 !define APP_EXE "adm-desktop.exe"
 !define DAEMON_EXE "adm-daemon.exe"
 !define NATIVE_HOST_EXE "adm-native-host.exe"

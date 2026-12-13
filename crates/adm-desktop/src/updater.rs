@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
 
 pub const DEFAULT_RELEASES_API_URL: &str =
-    "https://api.github.com/repos/adownloadmanager/adownloadmanager/releases/latest";
+    "https://api.github.com/repos/yundu-ai/adownloadmanager/releases/latest";
 pub const ENV_UPDATE_API_URL: &str = "ADM_UPDATE_API_URL";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const HTTP_TIMEOUT: Duration = Duration::from_secs(12);

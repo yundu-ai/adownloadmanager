@@ -109,7 +109,7 @@ Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_KB}
 Maintainer: ADM Contributors <maintainers@adownloadmanager.local>
 Depends: libgtk-3-0, libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, libayatana-appindicator3-1 | libappindicator3-1
-Homepage: https://github.com/adownloadmanager/adownloadmanager
+Homepage: https://github.com/yundu-ai/adownloadmanager
 Description: Modern cross-platform high-speed download manager
  ADM provides dynamic segmented HTTP/HTTPS/FTP downloads, HLS/DASH remuxing
  and live recording, Download/Sync Queues, Download Quotas, Site Grabber,

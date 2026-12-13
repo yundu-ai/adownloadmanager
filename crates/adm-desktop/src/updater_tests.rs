@@ -17,7 +17,7 @@ async fn spawn_mock_release_server(status_line: &'static str, body: String) -> S
             let _ = sock.shutdown().await;
         }
     });
-    format!("http://{addr}/repos/adownloadmanager/adownloadmanager/releases/latest")
+    format!("http://{addr}/repos/yundu-ai/adownloadmanager/releases/latest")
 }
 
 #[test]
