@@ -1,6 +1,6 @@
 {
-  "name": "adm-monorepo",
-  "private": true,
+  "name": "adownloadmanager",
+  "private": false,
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @adm/web dev",
