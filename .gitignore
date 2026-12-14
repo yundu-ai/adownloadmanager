@@ -2,7 +2,7 @@
 # will have compiled files and executables
 debug
 target
-extension/dist
+apps/extension/dist
 
 # JavaScript / TypeScript / Cloudflare Workers
 node_modules

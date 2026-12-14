@@ -117,5 +117,5 @@ if (-not $NoPortableZip) {
 
 # Optional WiX Toolset MSI note:
 # Enterprise deployments requiring MSI can additionally run `dx bundle --platform desktop --package-types msi`
-# using `crates/adm-desktop/Dioxus.toml` (with adm-daemon.exe & adm-native-host.exe bundled alongside).
+# using `apps/desktop/Dioxus.toml` (with adm-daemon.exe & adm-native-host.exe bundled alongside).
 Write-Host "[ADM] Windows packaging complete."

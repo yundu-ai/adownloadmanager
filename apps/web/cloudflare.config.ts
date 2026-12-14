@@ -1,7 +1,23 @@
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+
 import { bindings, defineConfig } from "cf/config"
 
-import { GITHUB_REPO_SLUG, SITE_ORIGIN } from "@adm/plugin-contract/site"
+// Read SITE_ORIGIN and GITHUB_REPO_SLUG from @adm/plugin-contract without a static ESM import:
+// @cloudflare/vite-plugin adds all static config module dependencies to Vite's `server.fs.deny`,
+// which blocks runtime SSR imports of `@adm/plugin-contract` during `vite dev`.
+function readSiteConstants(): { siteOrigin: string; githubRepoSlug: string } {
+  const sitePath = fileURLToPath(new URL("../../packages/plugin-contract/src/site.ts", import.meta.url))
+  const source = readFileSync(sitePath, "utf8")
+  const siteOrigin = /export const SITE_ORIGIN = "([^"]+)"/.exec(source)?.[1]
+  const githubRepoSlug = /export const GITHUB_REPO_SLUG = "([^"]+)"/.exec(source)?.[1]
+  if (!siteOrigin || !githubRepoSlug) {
+    throw new Error("Failed to read SITE_ORIGIN / GITHUB_REPO_SLUG from packages/plugin-contract/src/site.ts")
+  }
+  return { siteOrigin, githubRepoSlug }
+}
 
+const { siteOrigin: SITE_ORIGIN, githubRepoSlug: GITHUB_REPO_SLUG } = readSiteConstants()
 const PRODUCTION_DOMAIN = new URL(SITE_ORIGIN).host
 const LOCAL_SITE_URL = "http://localhost:3000"
 

@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { buildRegistryIndex, type PluginListFilter } from "@adm/db"
 import type { PluginCapability, PluginRiskLevel, PluginRuntime } from "@adm/plugin-contract"
 
-import { getDatabase } from "../../../lib/server/runtime"
+import { getDatabase } from "../../../server/runtime"
 
 const VALID_RUNTIMES = new Set<PluginRuntime>(["declarative", "js", "ts", "wasm"])
 const VALID_CAPABILITIES = new Set<PluginCapability>(["capture", "resolve_url", "download_hooks", "publish", "ui"])

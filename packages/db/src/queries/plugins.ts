@@ -25,6 +25,7 @@ export interface PluginListFilter {
   capability?: PluginCapability
   risk?: PluginRiskLevel
   sort?: PluginSortOption
+  limit?: number
   includeUnpublished?: boolean
 }
 
@@ -174,7 +175,8 @@ export async function listPlugins(
     : await db.select().from(plugins).where(eq(plugins.status, "published")).orderBy(desc(plugins.downloadCount))
 
   const mapped = rows.map((row) => mapPluginRowToSummary(row, originBase))
-  return filterAndSortPluginSummaries(mapped, filter)
+  const sorted = filterAndSortPluginSummaries(mapped, filter)
+  return filter.limit && filter.limit > 0 ? sorted.slice(0, filter.limit) : sorted
 }
 
 export async function buildRegistryIndex(

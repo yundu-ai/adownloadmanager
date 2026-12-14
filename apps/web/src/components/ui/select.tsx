@@ -1,5 +1,7 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select"
-import { CaretDownIcon, CaretUpIcon, CheckIcon } from "@phosphor-icons/react"
+import { CaretDownIcon } from "@phosphor-icons/react/dist/icons/CaretDown"
+import { CaretUpIcon } from "@phosphor-icons/react/dist/icons/CaretUp"
+import { CheckIcon } from "@phosphor-icons/react/dist/icons/Check"
 import { cn } from "cn"
 import * as React from "react"
 

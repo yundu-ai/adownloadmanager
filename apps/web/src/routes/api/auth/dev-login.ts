@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router"
 
 import { createUserSession, upsertGitHubUser } from "@adm/db"
 
-import { buildSessionCookieHeader, isLocalhostUrl, toPublicUser } from "../../../lib/server/auth"
-import { getDatabase, getWorkerSecrets, logInfo } from "../../../lib/server/runtime"
+import { buildSessionCookieHeader, isLocalhostUrl, toPublicUser } from "../../../server/auth"
+import { getDatabase, getWorkerSecrets, logInfo } from "../../../server/runtime"
 
 export const Route = createFileRoute("/api/auth/dev-login")({
   server: {

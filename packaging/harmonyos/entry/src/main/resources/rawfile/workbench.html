@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>ADM · HarmonyOS NEXT Workbench</title>
+    <style id="adm-injected-css">
+      body {
+        margin: 0;
+        background: oklch(0.162 0.024 144);
+        color: oklch(0.96 0.012 144);
+        font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" class="adm-mobile-shell" data-theme="dark" data-platform="harmonyos_next">
+      <header class="adm-mobile-topbar">
+        <div class="adm-mobile-brand">
+          <span class="adm-mobile-brand-mark" aria-hidden="true"></span>
+          <span>adm-ohos · HarmonyOS NEXT</span>
+        </div>
+        <span id="telemetry-pill" class="adm-wb-telemetry-pill">
+          <i class="adm-wb-live-dot" aria-hidden="true"></i>
+          0 conn · 0 B/s
+        </span>
+      </header>
+      <main id="stage" class="adm-mobile-content"></main>
+    </div>
+    <script>
+      (function () {
+        const bridge = window.admNativeBridge;
+        if (bridge && typeof bridge.getStylesheet === 'function') {
+          document.getElementById('adm-injected-css').textContent = bridge.getStylesheet();
+        }
+        const stage = document.getElementById('stage');
+        const pill = document.getElementById('telemetry-pill');
+
+        function refresh() {
+          if (!bridge) {
+            stage.innerHTML = '<div class="adm-wb-empty"><p class="adm-wb-empty-title">ADM HarmonyOS NEXT Workbench Ready</p><span>Awaiting libadm_ohos.so bridge attachment</span></div>';
+            return;
+          }
+          try {
+            const raw = bridge.dispatch(JSON.stringify({ type: 'list_tasks' }));
+            const env = JSON.parse(raw);
+            const tasks = (env.body && env.body.tasks) || [];
+            const activeConns = tasks.reduce((acc, t) => acc + (t.active_workers || 0), 0);
+            const speed = tasks.reduce((acc, t) => acc + (t.speed_bps || 0), 0);
+            pill.innerHTML = `<i class="adm-wb-live-dot"></i> ${activeConns} conn · ${(speed / 1048576).toFixed(1)} MB/s`;
+            stage.innerHTML = tasks.length
+              ? `<ul class="adm-wb-queue-list">${tasks.map((t) => `<li class="adm-wb-task-btn"><span class="adm-wb-tag tone-1">DL</span><span class="adm-wb-task-meta"><span class="adm-wb-task-name">${t.filename}</span><span class="adm-wb-task-sub">${t.status}</span></span></li>`).join('')}</ul>`
+              : '<div class="adm-wb-empty"><p class="adm-wb-empty-title">暂无下载任务</p><span>通过 admNativeBridge.dispatch 发起下载</span></div>';
+          } catch (err) {
+            console.error('ADM OHOS bridge error:', err);
+          }
+        }
+        refresh();
+        setInterval(refresh, 500);
+      })();
+    </script>
+  </body>
+</html>

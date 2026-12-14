@@ -1,15 +1,18 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/adm-platform",
-  "crates/adm-core",
-  "crates/adm-media",
-  "crates/adm-ipc",
-  "crates/adm-store",
-  "crates/adm-plugin",
-  "crates/adm-daemon",
-  "crates/adm-native-host",
-  "crates/adm-desktop",
+  "crates/kernel/adm-platform",
+  "crates/kernel/adm-ipc",
+  "crates/kernel/adm-store",
+  "crates/kernel/adm-core",
+  "crates/kernel/adm-media",
+  "crates/kernel/adm-plugin",
+  "crates/runtime/adm-daemon",
+  "crates/runtime/adm-native-host",
+  "crates/ui/adm-ui",
+  "apps/desktop",
+  "apps/mobile",
+  "apps/ohos",
 ]
 
 [workspace.package]

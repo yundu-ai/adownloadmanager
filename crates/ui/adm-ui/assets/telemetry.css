@@ -1,0 +1,222 @@
+/*
+ * ADM Workbench Telemetry & Segment Strip Stylesheet
+ * Probe bar, 36px dynamic work-stealing segment strip, worker cards, and live daemon trace terminal.
+ */
+
+.adm-wb-probe-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--terminal-border);
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+  font-family: var(--font-mono-stack);
+  font-size: 12px;
+  color: var(--terminal-foreground);
+  overflow: hidden;
+}
+
+.adm-wb-probe-prompt {
+  color: var(--primary);
+  font-weight: 600;
+  user-select: none;
+}
+
+.adm-wb-caret {
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  background: var(--primary);
+  animation: adm-wb-caret 1.1s steps(1) infinite;
+}
+
+/* 36px Labeled Dynamic Work-Stealing Segment Strip */
+.adm-wb-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adm-wb-strip {
+  position: relative;
+  display: flex;
+  height: 36px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--terminal-border);
+  background: var(--background);
+}
+
+.adm-wb-seg {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid var(--terminal);
+  overflow: hidden;
+  transition: width 260ms var(--ease-out);
+}
+
+.adm-wb-seg:last-child {
+  border-right: none;
+}
+
+.adm-wb-seg-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  transition: width 240ms var(--ease-out);
+}
+
+.adm-wb-seg-fill.tone-ok {
+  background: var(--status-ok);
+}
+
+.adm-wb-seg-fill.tone-warn {
+  background: var(--status-warn);
+}
+
+.adm-wb-seg-fill.tone-steal {
+  background: var(--status-steal);
+}
+
+.adm-wb-seg-label {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-mono-stack);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  padding: 0 3px;
+}
+
+.adm-wb-seg-label.on-fill {
+  color: var(--primary-foreground);
+}
+
+.adm-wb-seg-label.on-track {
+  color: var(--foreground);
+}
+
+.adm-wb-shimmer {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 34%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+  animation: adm-wb-shimmer 2.4s ease-in-out infinite;
+}
+
+.adm-wb-bisect-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono-stack);
+  font-size: 11.5px;
+  color: var(--terminal-muted);
+}
+
+.adm-wb-bisect-note strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* Worker Metric Cards Grid */
+.adm-wb-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+  gap: 10px;
+}
+
+.adm-wb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--terminal-border);
+  background: color-mix(in oklch, var(--card) 52%, transparent);
+  font-family: var(--font-mono-stack);
+  font-size: 12px;
+}
+
+.adm-wb-card.is-steal {
+  border-color: color-mix(in oklch, var(--status-steal) 42%, var(--terminal-border));
+}
+
+.adm-wb-card.is-warn {
+  border-color: color-mix(in oklch, var(--status-warn) 42%, var(--terminal-border));
+}
+
+.adm-wb-card-id {
+  font-weight: 650;
+  color: var(--foreground);
+}
+
+.adm-wb-card-speed {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-wb-card-range {
+  font-size: 11px;
+  color: var(--terminal-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Live Daemon Trace Terminal */
+.adm-wb-terminal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--terminal-border);
+  background: color-mix(in oklch, var(--background) 82%, var(--terminal));
+  font-family: var(--font-mono-stack);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--terminal-foreground);
+  min-height: 112px;
+}
+
+.adm-wb-log-line {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.adm-wb-log-prefix {
+  color: var(--primary);
+  font-weight: 650;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.adm-wb-log-text {
+  word-break: break-word;
+}
+
+/* Empty State */
+.adm-wb-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+  color: var(--terminal-muted);
+}
+
+.adm-wb-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}

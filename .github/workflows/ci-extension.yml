@@ -4,12 +4,12 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "extension/**"
+      - "apps/extension/**"
       - ".node-version"
       - ".github/workflows/ci-extension.yml"
   pull_request:
     paths:
-      - "extension/**"
+      - "apps/extension/**"
       - ".node-version"
       - ".github/workflows/ci-extension.yml"
 
@@ -27,4 +27,4 @@ jobs:
         with:
           node-version-file: ".node-version"
       - name: Build & Test Dual-Target MV3 Extension
-        run: node extension/build.mjs && node --test 'extension/**/*.test.mjs'
+        run: node apps/extension/build.mjs && node --test 'apps/extension/**/*.test.mjs'

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 256" width="740" height="256" role="img" aria-labelledby="title">
+  <title id="title">ADM — Horizontal Lockup (Reversed White)</title>
+  <g id="symbol" fill="#F2F2EE">
+    <path d="M128 26 L166 64 L128 102 L90 64 Z" />
+    <path d="M37 37 L117 117 V155 L37 75 Z" />
+    <path d="M219 37 V75 L139 155 V117 Z" />
+    <path d="M37 101 L128 192 L219 101 V139 L128 230 L37 139 Z" />
+  </g>
+  <g id="wordmark" fill="#F2F2EE">
+    <path fill-rule="evenodd" d="M332 64 H360 L408 192 H382 L371.5 164 H320.5 L310 192 H284 Z M346 96 L328 144 H364 Z" />
+    <path fill-rule="evenodd" d="M428 64 H480 A64 64 0 0 1 480 192 H428 Z M452 86 H480 A40 42 0 0 1 480 170 H452 Z" />
+    <path d="M572 64 H599 L641 148 L683 64 H710 V192 H686 V108 L644 192 H638 L596 108 V192 H572 Z" />
+  </g>
+</svg>

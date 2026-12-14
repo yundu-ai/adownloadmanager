@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router"
 
 import { getDownloadableVersion, recordPluginDownload } from "@adm/db"
 
-import { getDatabase, logInfo } from "../../../../../lib/server/runtime"
-import { getOrMaterializePluginArchive } from "../../../../../lib/server/storage"
+import { getDatabase, logInfo } from "../../../../../server/runtime"
+import { getOrMaterializePluginArchive } from "../../../../../server/storage"
 
 export const Route = createFileRoute("/api/v1/plugins/$pluginId/download")({
   server: {

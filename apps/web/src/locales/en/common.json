@@ -1,0 +1,59 @@
+{
+  "nav": {
+    "skipToContent": "Skip to content",
+    "engine": "Workbench",
+    "plugins": "Plugins",
+    "download": "Download",
+    "docs": "Docs",
+    "submit": "Publish",
+    "github": "GitHub",
+    "primaryAction": "Download ADM",
+    "menuCoreGroup": "Core engine",
+    "menuWorkbench": "Desktop workbench",
+    "menuWorkbenchDesc": "Queues, segments and checksums",
+    "menuSegments": "Download subsystems",
+    "menuSegmentsDesc": "4 KiB tail bisection",
+    "menuMedia": "Download pipeline",
+    "menuMediaDesc": "HLS and DASH to MP4",
+    "menuEcosystemGroup": "Ecosystem",
+    "menuHub": "ADM Plugin Hub",
+    "menuHubDesc": "Draft 2020-12 audited packages",
+    "menuExtension": "Browser extension",
+    "menuExtensionDesc": "Five browsers on MV3",
+    "menuPortable": "Portable Mode",
+    "menuPortableDesc": "Single-folder SQLite state",
+    "switchLocaleLabel": "Switch to Chinese",
+    "switchLocaleText": "中文",
+    "signOut": "Out",
+    "signOutLabel": "Sign out"
+  },
+  "footer": {
+    "closeTitle": "Download ADM for your desktop",
+    "closeLead": "MIT licensed. Native installers and Portable Mode for macOS, Windows and Linux.",
+    "lede": "Pure-Rust multi-segment download manager and audited plugin hub.",
+    "product": "Workbench",
+    "ecosystem": "Plugins",
+    "platform": "Platform",
+    "contracts": "Contracts",
+    "pluginSdk": "Plugin SDK & WIT",
+    "quickStart": "Quick Start",
+    "changelog": "Changelog",
+    "github": "GitHub Repository",
+    "releases": "GitHub Releases",
+    "trademarks": "Product names and logos are trademarks of their owners."
+  },
+  "loading": {
+    "navigating": "Loading page…",
+    "fetchingData": "Fetching latest data from server…"
+  },
+  "notFound": {
+    "title": "Page Not Found",
+    "description": "The requested route or plugin ID does not exist. Return home or browse all packages in ADM Plugin Hub.",
+    "backHome": "Back to ADM",
+    "browseHub": "Open ADM Plugin Hub"
+  },
+  "codeBlock": {
+    "copy": "Copy",
+    "copied": "Copied"
+  }
+}

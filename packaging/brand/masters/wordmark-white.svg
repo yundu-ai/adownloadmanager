@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 160" width="480" height="160" role="img" aria-labelledby="title">
+  <title id="title">ADM — Wordmark (White)</title>
+  <g id="wordmark" fill="#F2F2EE">
+    <path fill-rule="evenodd" d="M75 16 H103 L151 144 H125 L114.5 116 H63.5 L53 144 H27 Z M89 48 L71 96 H107 Z" />
+    <path fill-rule="evenodd" d="M171 16 H223 A64 64 0 0 1 223 144 H171 Z M195 38 H223 A40 42 0 0 1 223 122 H195 Z" />
+    <path d="M315 16 H342 L384 100 L426 16 H453 V144 H429 V60 L387 144 H381 L339 60 V144 H315 Z" />
+  </g>
+</svg>

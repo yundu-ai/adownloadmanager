@@ -1,13 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">ADM Linux Desktop Icon</title>
   <defs>
-    <linearGradient id="adm-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#16a34a"/>
-      <stop offset="100%" stop-color="#15803d"/>
+    <linearGradient id="adm-tile-bg" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#161614" />
+      <stop offset="100%" stop-color="#090908" />
     </linearGradient>
   </defs>
-  <rect x="32" y="32" width="448" height="448" rx="96" fill="url(#adm-bg)"/>
-  <rect x="44" y="44" width="424" height="424" rx="84" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="8"/>
-  <path d="M256 124v168" stroke="#f8fdfa" stroke-width="40" stroke-linecap="round"/>
-  <path d="M174 226l82 82 82-82" fill="none" stroke="#f8fdfa" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M144 366h224" stroke="#f8fdfa" stroke-width="36" stroke-linecap="round"/>
+  <rect x="0" y="0" width="256" height="256" rx="52" fill="url(#adm-tile-bg)" />
+  <rect x="2" y="2" width="252" height="252" rx="50" fill="none" stroke="#F2F2EE" stroke-opacity="0.10" stroke-width="2" />
+  <g transform="translate(38.40 40.40) scale(0.7000)">
+    <path fill="#E86232" d="M128 24 L168 64 L128 104 L88 64 Z" />
+    <path fill="#F2F2EE" d="M36 36 L118 118 V158 L36 76 Z" />
+    <path fill="#F2F2EE" d="M220 36 V76 L138 158 V118 Z" />
+    <path fill="#F2F2EE" d="M36 100 L128 192 L220 100 V140 L128 232 L36 140 Z" />
+  </g>
 </svg>

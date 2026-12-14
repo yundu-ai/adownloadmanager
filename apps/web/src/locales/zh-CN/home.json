@@ -1,0 +1,91 @@
+{
+  "pillVersion": "v0.1.0",
+  "pillNote": "9 个 Rust crate",
+  "h1": "纯 Rust 桌面多段下载管理器",
+  "lead": "ADM 通过 8 路动态工作窃取并发传输，以纯 Rust 无损封装 HLS/DASH 为 MP4，原生运行于 macOS、Windows 与 Linux。",
+  "heroSecondaryAction": "查看桌面工作台",
+  "workbenchTitle": "桌面下载工作台：任务队列与守护进程日志",
+  "workbenchLead": "Dioxus 桌面端通过认证本地 WebSocket 连接 adm-daemon。点击任务即可检查字节区间或 SHA-256 校验。",
+  "workbenchLink": "查看发行包",
+  "workbenchResetSegments": "重置分段",
+  "workbenchSimulateSteal": "模拟二分窃取",
+  "statementTitle": "纯 Rust 下载流水线",
+  "statementLead": "单个链接进入 adm-core 后按 4 KiB 页边界拆分通道，原生解密 HLS 或 DASH，零 FFmpeg 依赖完成校验落盘。",
+  "engineTitle": "九个 Rust Crate 构成的四大下载子系统。",
+  "engineMuted": "零 Electron 负担，零 FFmpeg 依赖。",
+  "cards": [
+    {
+      "title": "动态二分窃取慢速尾段",
+      "body": "空闲连接按 4 KiB 页边界拆分剩余字节最多的区间，同时保持慢连接不断开。"
+    },
+    {
+      "title": "原生封装 HLS 与 DASH 为 MP4",
+      "body": "内置纯 Rust MPEG-TS 与 fMP4 合流器，直接解密 AES-128 并输出 faststart MP4。"
+    },
+    {
+      "title": "严格执行插件沙箱权限",
+      "body": "浏览器捕获规则仅允许纯 JSON，守护进程脚本运行在 oxc、boa_engine 或带燃料上限的 wasmtime WIT。"
+    },
+    {
+      "title": "便携模式单目录隔离 ADM 下载状态",
+      "body": "在 adm-desktop 旁放置空 portable.flag，SQLite WAL、IPC 令牌、插件与下载目录全部留在本机文件夹。"
+    }
+  ],
+  "hubTitle": "ADM 插件中心的可审计下载扩展",
+  "hubLead": "所有插件压缩包入库 Cloudflare R2 前强制通过 JSON Schema Draft 2020-12 校验。零敏感权限自动发布，敏感权限需经人工审核。",
+  "hubLink": "进入 ADM 插件中心",
+  "platformsTitle": "覆盖 macOS、Windows 与 Linux 的原生安装包",
+  "platformsLead": "三大桌面平台原生安装程序与零配置便携压缩包，配套支持五款主流浏览器的统一 Manifest V3 扩展。",
+  "platformsLink": "查看全平台构建包",
+  "platforms": [
+    {
+      "name": "macOS",
+      "desc": "Apple Silicon 与 Intel x64",
+      "archLabel": "架构",
+      "archValue": "arm64 · x64",
+      "pkgLabel": "安装包",
+      "pkgValue": ".dmg · tar.gz",
+      "cta": "查看 macOS 版本"
+    },
+    {
+      "name": "Windows",
+      "desc": "x64 静默安装与 portable.flag 便携版",
+      "archLabel": "架构",
+      "archValue": "x64 native",
+      "pkgLabel": "安装包",
+      "pkgValue": ".exe · .zip",
+      "cta": "查看 Windows 版本"
+    },
+    {
+      "name": "Linux",
+      "desc": "纯 Rust 原生包，零 FFmpeg 依赖",
+      "archLabel": "格式",
+      "archValue": ".deb · AppImage",
+      "pkgLabel": "运行时",
+      "pkgValue": ".deb · AppImage",
+      "cta": "查看 Linux 版本"
+    }
+  ],
+  "browsersNote": "单一 Manifest V3 扩展：本地 WebSocket 主通道与 Native Messaging 自动降级",
+  "faqTitle": "关于 ADM 的常见问题",
+  "faqLead": "关于运行边界、便携模式与插件安全审核的直接说明。",
+  "faqLink": "阅读 ADM 文档",
+  "faqs": [
+    {
+      "q": "下载 HLS 或 DASH 视频必须安装 FFmpeg 吗？",
+      "a": "不需要。adm-media 以纯 Rust 封装 MPEG-TS 与 fMP4 为 MP4，仅在需要 MKV 时可选回退 FFmpeg。"
+    },
+    {
+      "q": "便携模式如何隔离本地下载文件？",
+      "a": "在 adm-desktop 旁放置空 portable.flag 或使用 --data-dir，SQLite、令牌与插件均留在该目录。"
+    },
+    {
+      "q": "ADM 如何执行第三方插件安全沙箱？",
+      "a": "浏览器规则仅限纯 JSON；守护进程脚本运行在 oxc、boa_engine 或带燃料计量的 wasmtime WIT。"
+    },
+    {
+      "q": "ADM 会下载 DRM 加密视频流吗？",
+      "a": "不会。ADM 明确拒绝 DRM 绕过，仅捕获未加密或浏览器已正常播放的标准 AES-128 HLS 流。"
+    }
+  ]
+}

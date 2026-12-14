@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">ADM Payload Conduit — Full Colour Symbol (Light Background)</title>
+  <g id="symbol">
+    <path id="payload-diamond" fill="#D95525" d="M128 24 L168 64 L128 104 L88 64 Z" />
+    <path id="lane-left" fill="#0A0A09" d="M36 36 L118 118 V158 L36 76 Z" />
+    <path id="lane-right" fill="#0A0A09" d="M220 36 V76 L138 158 V118 Z" />
+    <path id="merge-chevron" fill="#0A0A09" d="M36 100 L128 192 L220 100 V140 L128 232 L36 140 Z" />
+  </g>
+</svg>

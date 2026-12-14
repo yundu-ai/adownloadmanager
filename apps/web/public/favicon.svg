@@ -1,13 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="adm-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#16a34a"/>
-      <stop offset="100%" stop-color="#15803d"/>
-    </linearGradient>
-  </defs>
-  <rect x="32" y="32" width="448" height="448" rx="96" fill="url(#adm-bg)"/>
-  <rect x="44" y="44" width="424" height="424" rx="84" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="8"/>
-  <path d="M256 124v168" stroke="#f8fdfa" stroke-width="40" stroke-linecap="round"/>
-  <path d="M174 226l82 82 82-82" fill="none" stroke="#f8fdfa" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M144 366h224" stroke="#f8fdfa" stroke-width="36" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">ADM Favicon</title>
+  <rect x="0" y="0" width="256" height="256" rx="52" fill="#0A0A09" />
+  <g transform="translate(30.72 32.72) scale(0.7600)">
+    <path fill="#E86232" d="M128 14 L170 56 L128 98 L86 56 Z" />
+    <path fill="#F2F2EE" d="M26 24 L115 113 V155 L26 66 Z" />
+    <path fill="#F2F2EE" d="M230 24 V66 L141 155 V113 Z" />
+    <path fill="#F2F2EE" d="M26 94 L128 196 L230 94 V136 L128 238 L26 136 Z" />
+  </g>
 </svg>

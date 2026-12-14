@@ -1,4 +1,4 @@
-import { SpinnerIcon } from "@phosphor-icons/react"
+import { SpinnerIcon } from "@phosphor-icons/react/dist/icons/Spinner"
 import { cn } from "cn"
 
 function Spinner({ className, ...props }: React.ComponentProps<"svg">) {

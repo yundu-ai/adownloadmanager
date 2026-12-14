@@ -1,0 +1,91 @@
+{
+  "pillVersion": "v0.1.0",
+  "pillNote": "9 Rust crates",
+  "h1": "Rust download manager for desktop",
+  "lead": "ADM splits files across 8 work-stealing connections, remuxes HLS and DASH streams to MP4 in pure Rust, and runs natively on macOS, Windows and Linux.",
+  "heroSecondaryAction": "Inspect desktop workbench",
+  "workbenchTitle": "Desktop download workbench for queues and logs",
+  "workbenchLead": "Dioxus desktop talks to adm-daemon over authenticated local WebSocket. Select a task to inspect byte ranges or SHA-256 checks.",
+  "workbenchLink": "View release packages",
+  "workbenchResetSegments": "Reset segments",
+  "workbenchSimulateSteal": "Simulate work-stealing",
+  "statementTitle": "Pure Rust download pipeline",
+  "statementLead": "One URL enters adm-core, splits into 4 KiB page-aligned lanes, decrypts HLS or DASH natively, and writes verified output with zero FFmpeg.",
+  "engineTitle": "Four download subsystems in Rust.",
+  "engineMuted": "Zero Electron and zero FFmpeg.",
+  "cards": [
+    {
+      "title": "Bisect slow tail download segments",
+      "body": "Idle workers split the largest remaining byte range on 4 KiB page boundaries while slow sockets stay open."
+    },
+    {
+      "title": "Remux HLS and DASH streams to MP4",
+      "body": "Native MPEG-TS and fMP4 muxers decrypt AES-128 segments and write faststart MP4 files directly in Rust."
+    },
+    {
+      "title": "Enforce plugin sandbox permissions",
+      "body": "Browser capture rules stay declarative JSON while daemon scripts run in oxc, boa_engine or fuel-metered wasmtime WIT."
+    },
+    {
+      "title": "Isolate ADM downloads in Portable Mode",
+      "body": "Place an empty portable.flag beside adm-desktop so SQLite WAL, IPC tokens, plugins and downloads stay in one folder."
+    }
+  ],
+  "hubTitle": "Audited download plugins on ADM Plugin Hub",
+  "hubLead": "Every archive validates against JSON Schema Draft 2020-12 before storage in Cloudflare R2. Zero-permission plugins publish at once; sensitive permissions require manual review.",
+  "hubLink": "Open ADM Plugin Hub",
+  "platformsTitle": "Installers for macOS, Windows and Linux",
+  "platformsLead": "Native packages and Portable Mode archives for all three desktop systems, paired with one Manifest V3 extension for five browsers.",
+  "platformsLink": "See all platform builds",
+  "platforms": [
+    {
+      "name": "macOS",
+      "desc": "Apple Silicon and Intel x64",
+      "archLabel": "Chips",
+      "archValue": "arm64 · x64",
+      "pkgLabel": "Format",
+      "pkgValue": ".dmg · tar.gz",
+      "cta": "See macOS packages"
+    },
+    {
+      "name": "Windows",
+      "desc": "x64 NSIS setup and portable ZIP",
+      "archLabel": "Arch",
+      "archValue": "x64 native",
+      "pkgLabel": "Format",
+      "pkgValue": ".exe · .zip",
+      "cta": "See Windows packages"
+    },
+    {
+      "name": "Linux",
+      "desc": "Native packages with zero FFmpeg",
+      "archLabel": "Packages",
+      "archValue": ".deb · AppImage",
+      "pkgLabel": "Runtime",
+      "pkgValue": ".deb · AppImage",
+      "cta": "See Linux packages"
+    }
+  ],
+  "browsersNote": "One Manifest V3 extension with WebSocket primary and Native Messaging fallback",
+  "faqTitle": "Questions about ADM",
+  "faqLead": "Runtime boundaries, Portable Mode and plugin security checks.",
+  "faqLink": "Read ADM documentation",
+  "faqs": [
+    {
+      "q": "Does ADM require FFmpeg for HLS or DASH downloads?",
+      "a": "No. adm-media remuxes MPEG-TS and fMP4 streams to MP4 in pure Rust. FFmpeg stays optional for MKV."
+    },
+    {
+      "q": "How does Portable Mode isolate download files?",
+      "a": "Drop an empty portable.flag beside adm-desktop or pass --data-dir so SQLite, tokens and plugins stay local."
+    },
+    {
+      "q": "How does ADM enforce plugin security sandboxes?",
+      "a": "Browser rules stay JSON. Daemon scripts run inside oxc, boa_engine or fuel-metered wasmtime WIT."
+    },
+    {
+      "q": "Does ADM download DRM-encrypted streams?",
+      "a": "No. ADM refuses DRM bypass and only captures unencrypted or standard AES-128 HLS streams."
+    }
+  ]
+}

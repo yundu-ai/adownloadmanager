@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { getWorkerEnv, logError, logInfo } from "../../lib/server/runtime"
+import { getWorkerEnv, logError, logInfo } from "../../server/runtime"
 
 export const Route = createFileRoute("/api/health")({
   server: {

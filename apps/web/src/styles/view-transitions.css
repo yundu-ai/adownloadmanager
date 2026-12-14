@@ -1,0 +1,151 @@
+/*
+ * React 19.3 View Transitions — aligned with /good-css motion rules (no ease-in,
+ * opt-in movement under prefers-reduced-motion: no-preference) and persistent
+ * backdrop-blur chrome isolation.
+ */
+:root {
+  --vt-duration-exit: 140ms;
+  --vt-duration-enter: 200ms;
+  --vt-duration-move: 300ms;
+}
+
+@keyframes vt-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vt-slide {
+  from {
+    translate: var(--vt-slide-offset, 40px);
+  }
+  to {
+    translate: 0;
+  }
+}
+
+@keyframes vt-slide-y {
+  from {
+    translate: 0 var(--vt-slide-y-offset, 10px);
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+/* Keep unnamed root live and interactive while named/classed groups animate above it */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
+/* Persistent chrome isolation (backdrop-blur workaround on site-header) */
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+
+::view-transition-old(site-header) {
+  display: none;
+}
+
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+::view-transition-group(docs-toc) {
+  animation: none;
+  z-index: 90;
+}
+
+::view-transition-group(route-progress) {
+  animation: none;
+  z-index: 200;
+}
+
+/* Opacity-only crossfade (safe for reduced motion) */
+::view-transition-old(.fade-out) {
+  animation: var(--vt-duration-exit) var(--ease-out, ease-out) both vt-fade reverse;
+}
+
+::view-transition-new(.fade-in) {
+  animation: var(--vt-duration-enter) var(--ease-out, ease-out) var(--vt-duration-exit) both vt-fade;
+}
+
+/* Opt-in spatial movement animations */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(.slide-down) {
+    animation:
+      var(--vt-duration-exit) var(--ease-out, ease-out) both vt-fade reverse,
+      var(--vt-duration-exit) var(--ease-out, ease-out) both vt-slide-y reverse;
+  }
+
+  ::view-transition-new(.slide-up) {
+    animation:
+      var(--vt-duration-enter) var(--ease-out, ease-out) var(--vt-duration-exit) both vt-fade,
+      var(--vt-duration-move) var(--ease-out, ease-out) both vt-slide-y;
+  }
+
+  ::view-transition-old(.nav-forward) {
+    --vt-slide-offset: -40px;
+    animation:
+      var(--vt-duration-exit) var(--ease-out, ease-out) both vt-fade reverse,
+      var(--vt-duration-move) var(--ease-in-out, ease-in-out) both vt-slide reverse;
+  }
+
+  ::view-transition-new(.nav-forward) {
+    --vt-slide-offset: 40px;
+    animation:
+      var(--vt-duration-enter) var(--ease-out, ease-out) var(--vt-duration-exit) both vt-fade,
+      var(--vt-duration-move) var(--ease-in-out, ease-in-out) both vt-slide;
+  }
+
+  ::view-transition-old(.nav-back) {
+    --vt-slide-offset: 40px;
+    animation:
+      var(--vt-duration-exit) var(--ease-out, ease-out) both vt-fade reverse,
+      var(--vt-duration-move) var(--ease-in-out, ease-in-out) both vt-slide reverse;
+  }
+
+  ::view-transition-new(.nav-back) {
+    --vt-slide-offset: -40px;
+    animation:
+      var(--vt-duration-enter) var(--ease-out, ease-out) var(--vt-duration-exit) both vt-fade,
+      var(--vt-duration-move) var(--ease-in-out, ease-in-out) both vt-slide;
+  }
+
+  /* Text shared element morph (avoids raster ghost scaling between card title -> h1) */
+  ::view-transition-group(.text-morph) {
+    animation-duration: var(--vt-duration-move);
+    animation-timing-function: var(--ease-out, ease-out);
+  }
+
+  ::view-transition-old(.text-morph) {
+    display: none;
+  }
+
+  ::view-transition-new(.text-morph) {
+    animation: none;
+    object-fit: none;
+    object-position: left top;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}

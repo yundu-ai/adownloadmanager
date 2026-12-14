@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 
 import { getPluginDetail } from "@adm/db"
 
-import { getDatabase } from "../../../../../lib/server/runtime"
+import { getDatabase } from "../../../../../server/runtime"
 
 export const Route = createFileRoute("/api/v1/plugins/$pluginId/")({
   server: {

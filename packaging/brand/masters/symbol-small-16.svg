@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">ADM Payload Conduit — Small-Size Optical Cut (16–24 px)</title>
+  <g id="symbol">
+    <!-- Opened 26-28u channels and slightly enlarged limbs for crisp 16 px rasterization -->
+    <path id="payload-diamond" fill="#E86232" d="M128 14 L170 56 L128 98 L86 56 Z" />
+    <path id="lane-left" fill="#F2F2EE" d="M26 24 L115 113 V155 L26 66 Z" />
+    <path id="lane-right" fill="#F2F2EE" d="M230 24 V66 L141 155 V113 Z" />
+    <path id="merge-chevron" fill="#F2F2EE" d="M26 94 L128 196 L230 94 V136 L128 238 L26 136 Z" />
+  </g>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">ADM Favicon</title>
+  <rect x="0" y="0" width="256" height="256" rx="52" fill="#0A0A09" />
+  <g transform="translate(30.72 32.72) scale(0.7600)">
+    <path fill="#E86232" d="M128 14 L170 56 L128 98 L86 56 Z" />
+    <path fill="#F2F2EE" d="M26 24 L115 113 V155 L26 66 Z" />
+    <path fill="#F2F2EE" d="M230 24 V66 L141 155 V113 Z" />
+    <path fill="#F2F2EE" d="M26 94 L128 196 L230 94 V136 L128 238 L26 136 Z" />
+  </g>
+</svg>

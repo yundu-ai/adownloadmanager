@@ -5,8 +5,8 @@ import {
   isGitHubOAuthConfigured,
   isLocalhostUrl,
   toPublicUser,
-} from "../../../lib/server/auth"
-import { getWorkerSecrets } from "../../../lib/server/runtime"
+} from "../../../server/auth"
+import { getWorkerSecrets } from "../../../server/runtime"
 
 export const Route = createFileRoute("/api/auth/me")({
   server: {

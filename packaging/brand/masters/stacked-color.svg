@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320" role="img" aria-labelledby="title">
+  <title id="title">ADM — Stacked Lockup (Full Colour on Light)</title>
+  <g id="symbol">
+    <path fill="#D95525" d="M160 32 L190 62 L160 92 L130 62 Z" />
+    <path fill="#0A0A09" d="M91 41 L152.5 102.5 V132.5 L91 71 Z" />
+    <path fill="#0A0A09" d="M229 41 V71 L167.5 132.5 V102.5 Z" />
+    <path fill="#0A0A09" d="M91 89 L160 158 L229 89 V119 L160 188 L91 119 Z" />
+  </g>
+  <g id="wordmark" fill="#0A0A09">
+    <path fill-rule="evenodd" d="M77.5 224 H91.5 L115.5 288 H102.5 L97.25 274 H71.75 L66.5 288 H53.5 Z M84.5 240 L75.5 264 H93.5 Z" />
+    <path fill-rule="evenodd" d="M125.5 224 H151.5 A32 32 0 0 1 151.5 288 H125.5 Z M137.5 235 H151.5 A20 21 0 0 1 151.5 277 H137.5 Z" />
+    <path d="M197.5 224 H211 L232 266 L253 224 H266.5 V288 H254.5 V246 L233.5 288 H230.5 L209.5 246 V288 H197.5 Z" />
+  </g>
+</svg>

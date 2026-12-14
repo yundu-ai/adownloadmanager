@@ -1,0 +1,59 @@
+{
+  "nav": {
+    "skipToContent": "跳到正文",
+    "engine": "工作台",
+    "plugins": "插件中心",
+    "download": "下载",
+    "docs": "文档",
+    "submit": "发布",
+    "github": "GitHub",
+    "primaryAction": "下载 ADM",
+    "menuCoreGroup": "核心引擎",
+    "menuWorkbench": "桌面工作台",
+    "menuWorkbenchDesc": "队列、分段与校验和",
+    "menuSegments": "下载子系统",
+    "menuSegmentsDesc": "4 KiB 尾段二分窃取",
+    "menuMedia": "下载流水线",
+    "menuMediaDesc": "HLS 与 DASH 无损转 MP4",
+    "menuEcosystemGroup": "插件生态",
+    "menuHub": "ADM 插件中心",
+    "menuHubDesc": "Draft 2020-12 可审计插件包",
+    "menuExtension": "浏览器扩展",
+    "menuExtensionDesc": "五款浏览器统一 MV3",
+    "menuPortable": "便携模式",
+    "menuPortableDesc": "单目录隔离 SQLite 状态",
+    "switchLocaleLabel": "Switch to English",
+    "switchLocaleText": "EN",
+    "signOut": "退出",
+    "signOutLabel": "退出登录"
+  },
+  "footer": {
+    "closeTitle": "为你的桌面系统下载 ADM",
+    "closeLead": "MIT 开源许可。提供 macOS、Windows 与 Linux 原生安装包及便携模式。",
+    "lede": "纯 Rust 多段动态下载管理器与可审计插件中心。",
+    "product": "工作台",
+    "ecosystem": "插件中心",
+    "platform": "平台",
+    "contracts": "公开契约",
+    "pluginSdk": "插件开发与 WIT",
+    "quickStart": "快速上手",
+    "changelog": "更新日志",
+    "github": "GitHub 仓库",
+    "releases": "GitHub Releases",
+    "trademarks": "产品名称与徽标归其各自所有者所有。"
+  },
+  "loading": {
+    "navigating": "正在加载页面…",
+    "fetchingData": "正在从服务器获取最新数据…"
+  },
+  "notFound": {
+    "title": "页面未找到",
+    "description": "请求的路由或插件 ID 不存在。可以返回首页或前往 ADM 插件中心浏览所有扩展包。",
+    "backHome": "返回 ADM 首页",
+    "browseHub": "进入 ADM 插件中心"
+  },
+  "codeBlock": {
+    "copy": "复制",
+    "copied": "已复制"
+  }
+}

@@ -1,0 +1,17 @@
+[application]
+name = "adm-mobile"
+default_platform = "ios"
+
+[bundle]
+identifier = "ai.yundu.adm"
+publisher = "Yundu AI"
+icon = ["../../packaging/icons/icon.png"]
+
+[ios]
+bundle_identifier = "ai.yundu.adm"
+deployment_target = "16.0"
+
+[android]
+package = "ai.yundu.adm"
+min_sdk_version = 26
+target_sdk_version = 35

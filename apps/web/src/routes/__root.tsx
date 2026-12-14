@@ -1,111 +1,71 @@
-import { QueryClientProvider } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
-import { createRootRouteWithContext, HeadContent, Link, Outlet, Scripts } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import { createRootRouteWithContext } from "@tanstack/react-router"
+import type { i18n as I18nInstance } from "i18next"
 
-import { Footer } from "../components/layout/Footer"
-import { Navbar } from "../components/layout/Navbar"
-import { Button } from "../components/ui/button"
-import { I18nProvider } from "../lib/i18n/context"
-import { getAuthContextFn } from "../lib/server/fns"
-
-import appCss from "../styles/app.css?url"
+import { AppLayout } from "@/components/layout/shell/app-shell"
+import { NotFoundView } from "@/components/layout/shell/not-found"
+import { ensureI18nNamespaces } from "@/lib/i18n"
+import { readRequestLocale } from "@/lib/i18n/locale-cookie"
+import { getAuthContextFn } from "@/server/fns"
+import appCss from "@/styles/app.css?url"
 
 export interface RouterContext {
   queryClient: QueryClient
+  i18n: I18nInstance
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  loader: async () => {
+  beforeLoad: async ({ context }) => {
+    const locale = readRequestLocale()
+    await ensureI18nNamespaces(context.i18n, locale, ["common"])
+    return { locale }
+  },
+  loader: async ({ context }) => {
     const auth = await getAuthContextFn()
-    return { auth }
+    return { auth, locale: context.locale }
   },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "ADM — A pure-Rust desktop app for every download" },
+      { name: "color-scheme", content: "dark" },
+      { title: "ADM: Rust download manager for desktop" },
       {
         name: "description",
         content:
-          "Dynamic multi-segment work-stealing downloader in pure Rust with lossless HLS/DASH remuxing, 5-browser MV3 capture, and an audited Plugin Hub.",
+          "Dynamic 8-connection work-stealing downloads, pure-Rust HLS and DASH remuxing to MP4, and Draft 2020-12 sandboxed plugins on macOS, Windows and Linux.",
       },
       { property: "og:type", content: "website" },
-      { property: "og:title", content: "ADM — Pure-Rust Download Manager & Plugin Hub" },
+      { property: "og:title", content: "ADM: Rust download manager for desktop" },
       {
         property: "og:description",
         content:
-          "Dynamic work-stealing downloads, pure-Rust HLS/DASH remuxing, five-browser MV3 capture, and Draft 2020-12 sandboxed plugins.",
+          "Dynamic 8-connection work-stealing downloads, pure-Rust HLS and DASH remuxing to MP4, and Draft 2020-12 sandboxed plugins.",
       },
+      { property: "og:image", content: "/share.jpg" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "theme-color", content: "#000000" },
+      { name: "theme-color", content: "#0f1f10" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap",
       },
       { rel: "stylesheet", href: appCss },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      { rel: "manifest", href: "/site.webmanifest" },
     ],
   }),
-  component: RootLayout,
+  component: RootRouteComponent,
   notFoundComponent: NotFoundView,
 })
 
-function RootLayout() {
-  const { auth } = Route.useLoaderData()
-  const { queryClient } = Route.useRouteContext()
-
-  return (
-    <RootDocument>
-      <QueryClientProvider client={queryClient}>
-        <I18nProvider>
-          <div className="flex min-h-screen flex-col bg-background text-foreground">
-            <Navbar user={auth.user} />
-            <main id="top" className="flex-1">
-              <Outlet />
-            </main>
-            <Footer />
-          </div>
-        </I18nProvider>
-      </QueryClientProvider>
-    </RootDocument>
-  )
-}
-
-function RootDocument({ children }: { children: ReactNode }) {
-  return (
-    <html lang="zh-CN">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-
-function NotFoundView() {
-  return (
-    <section className="mx-auto flex max-w-xl flex-col items-center gap-4 px-4 py-28 text-center">
-      <span className="font-mono text-xs text-muted-foreground">404</span>
-      <h1 className="text-3xl font-medium tracking-tight">页面未找到 / Page Not Found</h1>
-      <p className="text-sm text-muted-foreground">
-        请求的路由或插件 ID 不存在，请返回首页或进入 ADM Plugin Hub 浏览全部插件。
-      </p>
-      <div className="flex flex-wrap justify-center gap-3 pt-2">
-        <Button render={<Link to="/" />} nativeButton={false}>
-          返回首页
-        </Button>
-        <Button variant="outline" render={<Link to="/plugins" />} nativeButton={false}>
-          插件中心
-        </Button>
-      </div>
-    </section>
-  )
+function RootRouteComponent() {
+  const { auth, locale } = Route.useLoaderData()
+  const { queryClient, i18n } = Route.useRouteContext()
+  return <AppLayout queryClient={queryClient} i18n={i18n} locale={locale} user={auth.user} />
 }

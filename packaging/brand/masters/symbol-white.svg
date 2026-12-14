@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">ADM Payload Conduit — Reversed White Symbol (Irradiation-Thinned)</title>
+  <g id="symbol" fill="#F2F2EE">
+    <!-- Optically thinned by 2u per edge to counteract white-on-black irradiation bloom -->
+    <path id="payload-diamond" d="M128 26 L166 64 L128 102 L90 64 Z" />
+    <path id="lane-left" d="M37 37 L117 117 V155 L37 75 Z" />
+    <path id="lane-right" d="M219 37 V75 L139 155 V117 Z" />
+    <path id="merge-chevron" d="M37 101 L128 192 L219 101 V139 L128 230 L37 139 Z" />
+  </g>
+</svg>

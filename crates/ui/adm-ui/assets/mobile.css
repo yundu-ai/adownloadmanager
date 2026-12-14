@@ -1,0 +1,167 @@
+/*
+ * ADM Mobile & HarmonyOS NEXT Full App Shell (< 960px responsive + safe area + reduced motion)
+ */
+
+.adm-mobile-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+  background: var(--terminal);
+  color: var(--foreground);
+  font-family: var(--font-ui-sans);
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.adm-mobile-topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--terminal-border);
+  background: color-mix(in oklch, var(--card) 86%, var(--terminal));
+}
+
+.adm-mobile-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono-stack);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.adm-mobile-brand-mark {
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  border-radius: 2px;
+  background: var(--brand-rust);
+}
+
+.adm-mobile-back {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.adm-mobile-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.adm-mobile-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adm-mobile-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--terminal-border);
+  background: color-mix(in oklch, var(--card) 74%, var(--terminal));
+}
+
+.adm-mobile-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--input);
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-mono-stack);
+  font-size: 12.5px;
+}
+
+.adm-mobile-tabbar {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--terminal-border);
+  background: color-mix(in oklch, var(--card) 88%, var(--terminal));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.adm-mobile-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 6px;
+  border: none;
+  background: transparent;
+  color: var(--terminal-muted);
+  font-family: var(--font-mono-stack);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.adm-mobile-tab.is-active {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* Responsive breakpoint: below 960px switch Workbench into clean Master-Detail */
+@media (max-width: 959px) {
+  .adm-wb-body {
+    flex-direction: column;
+  }
+
+  .adm-wb-queue {
+    width: 100%;
+    border-right: none;
+    flex: 1;
+  }
+
+  .adm-wb-stage.is-mobile-detail .adm-wb-queue {
+    display: none;
+  }
+
+  .adm-wb-stage:not(.is-mobile-detail) .adm-wb-inspector {
+    display: none;
+  }
+
+  .adm-wb-stage.is-mobile-detail .adm-mobile-back {
+    display: inline-flex;
+  }
+
+  .adm-wb-filter-box {
+    width: 100%;
+  }
+
+  .adm-wb-filter-input {
+    flex: 1;
+    width: auto;
+  }
+}
+
+[data-reduced-motion="true"] .adm-wb-live-dot,
+[data-reduced-motion="true"] .adm-wb-caret,
+[data-reduced-motion="true"] .adm-wb-shimmer {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-wb-live-dot,
+  .adm-wb-caret,
+  .adm-wb-shimmer {
+    animation: none !important;
+  }
+}

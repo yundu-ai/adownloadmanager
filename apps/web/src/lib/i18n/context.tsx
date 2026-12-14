@@ -1,99 +1,32 @@
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react"
+import type { i18n as I18nInstance } from "i18next"
+import { useEffect } from "react"
 import type { ReactNode } from "react"
+import { I18nextProvider, useTranslation } from "react-i18next"
 
-import { enMessages } from "./en"
-import { zhMessages } from "./zh"
+import { DEFAULT_LOCALE, isSupportedLocale } from "@/lib/i18n/resources"
+import type { Locale } from "@/lib/i18n/resources"
+import { localeActions, localeSelectors, useLocaleStore } from "@/stores/locale"
 
-export type Locale = "en" | "zh-CN"
-export type Messages = typeof enMessages | typeof zhMessages
+export type { Locale }
 
-interface I18nContextValue {
-  locale: Locale
-  setLocale: (next: Locale) => void
-  toggleLocale: () => void
-  t: Messages
+export function I18nProvider({ i18n, children }: { i18n: I18nInstance; children: ReactNode }) {
+  useEffect(() => {
+    localeActions.bindI18n(i18n)
+    localeActions.hydrateFromStorage()
+  }, [i18n])
+
+  return <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
 }
 
-const STORAGE_KEY = "adm_web_locale"
-const localeListeners = new Set<() => void>()
+export function useLocale() {
+  const { i18n } = useTranslation()
+  const switching = useLocaleStore(localeSelectors.switching)
+  const locale: Locale = isSupportedLocale(i18n.language) ? i18n.language : DEFAULT_LOCALE
 
-function subscribeLocale(listener: () => void): () => void {
-  localeListeners.add(listener)
-  if (typeof window !== "undefined") {
-    function onStorage(event: StorageEvent) {
-      if (event.key === STORAGE_KEY) {
-        listener()
-      }
-    }
-    window.addEventListener("storage", onStorage)
-    return () => {
-      localeListeners.delete(listener)
-      window.removeEventListener("storage", onStorage)
-    }
+  return {
+    locale,
+    switching,
+    setLocale: (next: Locale) => localeActions.setLocale(next),
+    toggleLocale: () => localeActions.toggleLocale(),
   }
-  return () => {
-    localeListeners.delete(listener)
-  }
-}
-
-function getClientLocaleSnapshot(): Locale {
-  if (typeof window === "undefined") {
-    return "zh-CN"
-  }
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY)
-    if (saved === "en" || saved === "zh-CN") {
-      return saved
-    }
-  } catch {
-    // Ignore storage restrictions
-  }
-  return "zh-CN"
-}
-
-function getServerLocaleSnapshot(): Locale {
-  return "zh-CN"
-}
-
-const I18nContext = createContext<I18nContextValue>({
-  locale: "zh-CN",
-  setLocale: () => {},
-  toggleLocale: () => {},
-  t: zhMessages,
-})
-
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const locale = useSyncExternalStore(subscribeLocale, getClientLocaleSnapshot, getServerLocaleSnapshot)
-
-  const setLocale = useCallback((next: Locale) => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next)
-      document.documentElement.lang = next
-    } catch {
-      // Ignore storage restrictions
-    }
-    for (const listener of localeListeners) {
-      listener()
-    }
-  }, [])
-
-  const toggleLocale = useCallback(() => {
-    setLocale(locale === "en" ? "zh-CN" : "en")
-  }, [locale, setLocale])
-
-  const value = useMemo<I18nContextValue>(
-    () => ({
-      locale,
-      setLocale,
-      toggleLocale,
-      t: locale === "zh-CN" ? zhMessages : enMessages,
-    }),
-    [locale, setLocale, toggleLocale],
-  )
-
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
-}
-
-export function useI18n(): I18nContextValue {
-  return useContext(I18nContext)
 }
