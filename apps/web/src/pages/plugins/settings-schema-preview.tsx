@@ -1,11 +1,10 @@
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/icons/SlidersHorizontal"
 import { useTranslation } from "react-i18next"
 
-import type { PluginSettingsSchema } from "@adm/plugin-contract"
-
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import type { PluginSettingsSchema } from "@adm/plugin-contract"
 
 export function SettingsSchemaPreview({ schema }: { schema: PluginSettingsSchema | null }) {
   const { t } = useTranslation("plugins")

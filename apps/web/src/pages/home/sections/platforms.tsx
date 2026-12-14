@@ -112,7 +112,7 @@ export function PlatformsSection() {
   return (
     <section ref={sectionRef} id="platforms" aria-labelledby="platforms-h" className="py-[var(--space-section)]">
       <div className="flex flex-wrap items-center gap-10">
-        <div className="flex basis-80 grow flex-col gap-5">
+        <div className="flex grow basis-80 flex-col gap-5">
           <div data-plat-reveal="" className="flex flex-col gap-3">
             <h2
               id="platforms-h"
@@ -135,7 +135,7 @@ export function PlatformsSection() {
                     if (os) setHoveredOs(os)
                   }}
                   onMouseLeave={() => setHoveredOs(null)}
-                  className={`relative flex cursor-default items-center justify-between gap-4 rounded-lg px-3 -mx-3 py-3.5 motion-safe:transition-[background-color,transform] motion-safe:duration-200 ${
+                  className={`relative -mx-3 flex cursor-default items-center justify-between gap-4 rounded-lg px-3 py-3.5 motion-safe:transition-[background-color,transform] motion-safe:duration-200 ${
                     isActive ? "bg-primary/[0.07]" : "hover:bg-foreground/[0.03]"
                   }`}
                 >
@@ -185,7 +185,7 @@ export function PlatformsSection() {
           data-plat-reveal=""
           role="img"
           aria-label="Supported desktop platforms macOS, Windows, Linux and browsers Chrome, Edge, Brave, Firefox built in Rust"
-          className="flex basis-0 grow-[999] [min-inline-size:min(100%,46%)] flex-col gap-4 rounded-2xl border border-border bg-card/60 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)]"
+          className="flex grow-[999] basis-0 flex-col gap-4 rounded-2xl border border-border bg-card/60 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)] [min-inline-size:min(100%,46%)]"
         >
           {/* Live target triple bar synced with active OS */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-be border-border pbe-3 font-mono text-xs">
@@ -233,7 +233,7 @@ export function PlatformsSection() {
                 >
                   <span
                     aria-hidden="true"
-                    className={`absolute inset-bs-2.5 inset-e-2.5 size-1.5 rounded-full motion-safe:transition-all motion-safe:duration-200 ${
+                    className={`absolute inset-e-2.5 inset-bs-2.5 size-1.5 rounded-full motion-safe:transition-all motion-safe:duration-200 ${
                       highlighted
                         ? "scale-125 bg-primary"
                         : mark.kind === "core"

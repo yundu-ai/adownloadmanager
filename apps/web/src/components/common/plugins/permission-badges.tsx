@@ -9,10 +9,9 @@ import { ShieldWarningIcon } from "@phosphor-icons/react/dist/icons/ShieldWarnin
 import { TerminalWindowIcon } from "@phosphor-icons/react/dist/icons/TerminalWindow"
 import { useTranslation } from "react-i18next"
 
-import type { PermissionRiskReport, PluginRuntime } from "@adm/plugin-contract"
-
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import type { PermissionRiskReport, PluginRuntime } from "@adm/plugin-contract"
 
 const RUNTIME_LABELS: Record<PluginRuntime, string> = {
   declarative: "Declarative JSON",

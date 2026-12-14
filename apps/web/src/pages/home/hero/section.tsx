@@ -98,7 +98,13 @@ export function HeroSection() {
             {t("common:nav.primaryAction")}
             <ArrowRightIcon data-icon="inline-end" />
           </Button>
-          <Button size="lg" variant="outline" className="h-11 px-5" render={<a href="#workbench" />} nativeButton={false}>
+          <Button
+            size="lg"
+            variant="outline"
+            className="h-11 px-5"
+            render={<a href="#workbench" />}
+            nativeButton={false}
+          >
             {t("home:heroSecondaryAction")}
           </Button>
         </div>
@@ -127,7 +133,7 @@ export function HeroSection() {
           </div>
 
           <div className="flex flex-wrap">
-            <div className="flex basis-64 grow flex-col gap-1 border-be border-terminal-border p-2.5 sm:border-e sm:border-be-0">
+            <div className="flex grow basis-64 flex-col gap-1 border-be border-terminal-border p-2.5 sm:border-e sm:border-be-0">
               {HERO_TASKS.map((task) => (
                 <div
                   key={task.name}
@@ -144,7 +150,7 @@ export function HeroSection() {
               ))}
             </div>
 
-            <div className="flex basis-0 grow-[999] [min-inline-size:min(100%,56%)] flex-col gap-3 p-4">
+            <div className="flex grow-[999] basis-0 flex-col gap-3 p-4 [min-inline-size:min(100%,56%)]">
               <div className="flex items-center gap-1 rounded-md border border-terminal-border bg-foreground/5 px-3 py-2 font-mono text-xs text-terminal-foreground">
                 <span>$ adm probe -&gt; 206 Partial Content (ETag verified)</span>
                 <span data-hero-caret="" className="inline-block h-3.5 w-1.5 bg-primary" aria-hidden="true" />

@@ -7,6 +7,7 @@ import { NotFoundView } from "@/components/layout/shell/not-found"
 import { ensureI18nNamespaces } from "@/lib/i18n"
 import { readRequestLocale } from "@/lib/i18n/locale-cookie"
 import { getAuthContextFn } from "@/server/fns"
+
 import appCss from "@/styles/app.css?url"
 
 export interface RouterContext {

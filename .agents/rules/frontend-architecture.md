@@ -52,4 +52,4 @@ packages/
 
 - TypeScript 类型检查：`./node_modules/.bin/tsc --noEmit -p apps/web/tsconfig.json`（或 `pnpm typecheck`）
 - 单元测试：`cd apps/web && ./node_modules/.bin/vitest run`（或 `pnpm test`）
-- 代码检查与格式化：`pnpm lint` / `pnpm format:check`
+- 代码检查与格式化：`pnpm lint` / `pnpm fmt:check`（自动修复：`pnpm lint:fix` / `pnpm fmt`）

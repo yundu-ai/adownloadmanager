@@ -76,7 +76,7 @@ export function SandboxPermissionsCard({ title, body }: { title: string; body: s
     <Card
       onMouseEnter={runAuditSweep}
       data-arch-sandbox=""
-      className="flex flex-col justify-between border border-border bg-card motion-safe:transition-[transform,border-color] motion-safe:duration-200 hover:-translate-y-0.5 hover:border-primary/45"
+      className="flex flex-col justify-between border border-border bg-card hover:-translate-y-0.5 hover:border-primary/45 motion-safe:transition-[transform,border-color] motion-safe:duration-200"
     >
       <CardHeader className="gap-1.5">
         <CardTitle className="text-lg">{title}</CardTitle>

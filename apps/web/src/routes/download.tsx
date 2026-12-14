@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router"
 
 import { ensureI18nNamespaces } from "@/lib/i18n"
-import { getLatestReleaseFn } from "@/server/fns"
 import { DownloadPage } from "@/pages/download/page"
 import { DownloadPendingView } from "@/pages/download/pending-view"
+import { getLatestReleaseFn } from "@/server/fns"
 
 export const Route = createFileRoute("/download")({
   loader: async ({ context }) => {

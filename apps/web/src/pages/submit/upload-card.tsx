@@ -7,8 +7,6 @@ import { Link } from "@tanstack/react-router"
 import { startTransition, useState, ViewTransition } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { PluginArchiveInspection } from "@adm/plugin-contract"
-
 import { PermissionDetailsList, RiskBadge, RuntimeBadge } from "@/components/common/plugins/permission-badges"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -19,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import type { PublicUser } from "@/server/auth"
+import type { PluginArchiveInspection } from "@adm/plugin-contract"
 
 import { createSampleZipFile } from "./sample-archive"
 
@@ -235,12 +234,7 @@ export function UploadCard({ user, onUploaded }: UploadCardProps) {
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
               <Field>
                 <FieldLabel htmlFor="summary">{t("summaryLabel")}</FieldLabel>
-                <Input
-                  id="summary"
-                  type="text"
-                  value={summary}
-                  onChange={(event) => setSummary(event.target.value)}
-                />
+                <Input id="summary" type="text" value={summary} onChange={(event) => setSummary(event.target.value)} />
               </Field>
 
               <Field>
@@ -259,7 +253,7 @@ export function UploadCard({ user, onUploaded }: UploadCardProps) {
               <FieldLabel htmlFor="changelog">{t("changelogLabel")}</FieldLabel>
               <Textarea
                 id="changelog"
-                className="min-h-[3lh] max-h-[12lh] resize-none"
+                className="max-h-[12lh] min-h-[3lh] resize-none"
                 value={changelog}
                 onChange={(event) => setChangelog(event.target.value)}
                 placeholder="Initial release..."

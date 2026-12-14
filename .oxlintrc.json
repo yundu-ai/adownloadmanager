@@ -101,7 +101,7 @@
       }
     ],
     // ───── 具名箭头函数 → function 声明（可自动修复）─────
-    // 由上面的本地插件提供 fixer：`pnpm lint` 会自动改，不需要手工。
+    // 由上面的本地插件提供 fixer：`pnpm lint:fix` 会自动改，不需要手工。
     // 只针对上面描述的窄范围，等价于"模块级或块级作用域内、多行、具名"这一种情况。
     "local/prefer-function-declaration": "error",
     // ───── React 19 / 新 JSX transform ─────

@@ -7,8 +7,6 @@ import { SealCheckIcon } from "@phosphor-icons/react/dist/icons/SealCheck"
 import { ViewTransition } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { PluginDetailView } from "@adm/db"
-
 import { PageTransition } from "@/components/common/motion/page-transition"
 import { TransitionLink } from "@/components/common/motion/transition-link"
 import { PermissionDetailsList, RiskBadge, RuntimeBadge } from "@/components/common/plugins/permission-badges"
@@ -17,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { CodeBlock } from "@/components/ui/code-block"
 import { Separator } from "@/components/ui/separator"
+import type { PluginDetailView } from "@adm/db"
 
 import { SettingsSchemaPreview } from "./settings-schema-preview"
 
@@ -53,7 +52,7 @@ export function PluginDetailPage({ detail }: { detail: PluginDetailView }) {
 
         <Card>
           <CardContent className="flex flex-wrap items-start justify-between gap-6 pbs-6">
-            <div className="flex basis-0 grow-[999] [min-inline-size:min(100%,56%)] flex-col gap-3">
+            <div className="flex grow-[999] basis-0 flex-col gap-3 [min-inline-size:min(100%,56%)]">
               <div className="flex flex-wrap items-center gap-2">
                 <ViewTransition name={`plugin-title-${plugin.id}`} share="text-morph" default="none">
                   <h1 className="font-display text-[length:var(--text-page)] leading-tight font-semibold tracking-tight">
@@ -96,7 +95,7 @@ export function PluginDetailPage({ detail }: { detail: PluginDetailView }) {
               ) : null}
             </div>
 
-            <div className="flex basis-60 grow flex-col gap-2.5 sm:max-w-72">
+            <div className="flex grow basis-60 flex-col gap-2.5 sm:max-w-72">
               {plugin.status === "published" ? (
                 <Button
                   size="lg"
@@ -134,7 +133,7 @@ export function PluginDetailPage({ detail }: { detail: PluginDetailView }) {
         </Card>
 
         <div className="flex flex-wrap items-start gap-6">
-          <div className="flex basis-0 grow-[999] [min-inline-size:min(100%,58%)] flex-col gap-6">
+          <div className="flex grow-[999] basis-0 flex-col gap-6 [min-inline-size:min(100%,58%)]">
             <Card>
               <CardHeader>
                 <CardTitle>{t("detail.permissionsTitle")}</CardTitle>
@@ -170,7 +169,7 @@ export function PluginDetailPage({ detail }: { detail: PluginDetailView }) {
             ) : null}
           </div>
 
-          <aside className="flex basis-80 grow flex-col gap-6">
+          <aside className="flex grow basis-80 flex-col gap-6">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-sm">

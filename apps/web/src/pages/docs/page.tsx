@@ -33,7 +33,7 @@ export function DocsIndexPage() {
               transitionType="nav-forward"
               className="group block no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
             >
-              <Card className="flex h-full flex-col justify-between motion-safe:transition-[box-shadow,border-color] motion-safe:duration-150 group-hover:ring-primary/60">
+              <Card className="flex h-full flex-col justify-between group-hover:ring-primary/60 motion-safe:transition-[box-shadow,border-color] motion-safe:duration-150">
                 <CardHeader className="flex flex-col gap-2">
                   <div>
                     <Badge variant="secondary" className="font-mono text-xs">
@@ -49,7 +49,7 @@ export function DocsIndexPage() {
                 <CardFooter className="text-xs font-medium text-primary">
                   <span className="inline-flex items-center gap-1.5">
                     {t("readGuide")}
-                    <ArrowRightIcon className="size-3.5 motion-safe:transition-transform motion-safe:duration-150 group-hover:translate-x-0.5" />
+                    <ArrowRightIcon className="size-3.5 group-hover:translate-x-0.5 motion-safe:transition-transform motion-safe:duration-150" />
                   </span>
                 </CardFooter>
               </Card>

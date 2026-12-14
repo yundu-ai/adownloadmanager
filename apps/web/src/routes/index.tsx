@@ -9,8 +9,8 @@
 import { createFileRoute } from "@tanstack/react-router"
 
 import { ensureI18nNamespaces } from "@/lib/i18n"
-import { listPluginsFn } from "@/server/fns"
 import { HomePage } from "@/pages/home/page"
+import { listPluginsFn } from "@/server/fns"
 
 export const Route = createFileRoute("/")({
   loader: async ({ context }) => {

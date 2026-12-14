@@ -9,11 +9,7 @@ export function DownloadPendingView() {
   const { t } = useTranslation(["download", "common"])
 
   return (
-    <div
-      className="flex flex-col gap-10 py-[clamp(2.5rem,1.5rem+2.5vw,4rem)]"
-      aria-busy="true"
-      aria-live="polite"
-    >
+    <div className="flex flex-col gap-10 py-[clamp(2.5rem,1.5rem+2.5vw,4rem)]" aria-busy="true" aria-live="polite">
       <div className="flex flex-col gap-3">
         <div className="inline-flex w-fit items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 font-mono text-xs text-primary">
           <Spinner className="size-3.5" />

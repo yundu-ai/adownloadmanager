@@ -90,6 +90,10 @@
     "**/worker-configuration.d.ts",
     "**/.cloudflare/**",
     "packages/plugin-contract/src/generated/**",
-    "apps/web/public/**"
+    "apps/web/public/**",
+    ".claude/**",
+    ".scratch/**",
+    ".agents/**",
+    ".github/**"
   ]
 }

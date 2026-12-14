@@ -28,36 +28,37 @@
       <main id="stage" class="adm-mobile-content"></main>
     </div>
     <script>
-      (function () {
-        const bridge = window.admNativeBridge;
-        if (bridge && typeof bridge.getStylesheet === 'function') {
-          document.getElementById('adm-injected-css').textContent = bridge.getStylesheet();
+      ;(function () {
+        const bridge = window.admNativeBridge
+        if (bridge && typeof bridge.getStylesheet === "function") {
+          document.getElementById("adm-injected-css").textContent = bridge.getStylesheet()
         }
-        const stage = document.getElementById('stage');
-        const pill = document.getElementById('telemetry-pill');
+        const stage = document.getElementById("stage")
+        const pill = document.getElementById("telemetry-pill")
 
         function refresh() {
           if (!bridge) {
-            stage.innerHTML = '<div class="adm-wb-empty"><p class="adm-wb-empty-title">ADM HarmonyOS NEXT Workbench Ready</p><span>Awaiting libadm_ohos.so bridge attachment</span></div>';
-            return;
+            stage.innerHTML =
+              '<div class="adm-wb-empty"><p class="adm-wb-empty-title">ADM HarmonyOS NEXT Workbench Ready</p><span>Awaiting libadm_ohos.so bridge attachment</span></div>'
+            return
           }
           try {
-            const raw = bridge.dispatch(JSON.stringify({ type: 'list_tasks' }));
-            const env = JSON.parse(raw);
-            const tasks = (env.body && env.body.tasks) || [];
-            const activeConns = tasks.reduce((acc, t) => acc + (t.active_workers || 0), 0);
-            const speed = tasks.reduce((acc, t) => acc + (t.speed_bps || 0), 0);
-            pill.innerHTML = `<i class="adm-wb-live-dot"></i> ${activeConns} conn · ${(speed / 1048576).toFixed(1)} MB/s`;
+            const raw = bridge.dispatch(JSON.stringify({ type: "list_tasks" }))
+            const env = JSON.parse(raw)
+            const tasks = (env.body && env.body.tasks) || []
+            const activeConns = tasks.reduce((acc, t) => acc + (t.active_workers || 0), 0)
+            const speed = tasks.reduce((acc, t) => acc + (t.speed_bps || 0), 0)
+            pill.innerHTML = `<i class="adm-wb-live-dot"></i> ${activeConns} conn · ${(speed / 1048576).toFixed(1)} MB/s`
             stage.innerHTML = tasks.length
-              ? `<ul class="adm-wb-queue-list">${tasks.map((t) => `<li class="adm-wb-task-btn"><span class="adm-wb-tag tone-1">DL</span><span class="adm-wb-task-meta"><span class="adm-wb-task-name">${t.filename}</span><span class="adm-wb-task-sub">${t.status}</span></span></li>`).join('')}</ul>`
-              : '<div class="adm-wb-empty"><p class="adm-wb-empty-title">暂无下载任务</p><span>通过 admNativeBridge.dispatch 发起下载</span></div>';
+              ? `<ul class="adm-wb-queue-list">${tasks.map((t) => `<li class="adm-wb-task-btn"><span class="adm-wb-tag tone-1">DL</span><span class="adm-wb-task-meta"><span class="adm-wb-task-name">${t.filename}</span><span class="adm-wb-task-sub">${t.status}</span></span></li>`).join("")}</ul>`
+              : '<div class="adm-wb-empty"><p class="adm-wb-empty-title">暂无下载任务</p><span>通过 admNativeBridge.dispatch 发起下载</span></div>'
           } catch (err) {
-            console.error('ADM OHOS bridge error:', err);
+            console.error("ADM OHOS bridge error:", err)
           }
         }
-        refresh();
-        setInterval(refresh, 500);
-      })();
+        refresh()
+        setInterval(refresh, 500)
+      })()
     </script>
   </body>
 </html>

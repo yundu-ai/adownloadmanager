@@ -196,7 +196,7 @@ export function DownloadPage({ release }: { release: ReleaseSummary }) {
                     rel="noreferrer"
                     className="group block no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
                   >
-                    <Card className="flex h-full flex-col justify-between motion-safe:transition-[border-color] motion-safe:duration-150 group-hover:ring-primary/60">
+                    <Card className="flex h-full flex-col justify-between group-hover:ring-primary/60 motion-safe:transition-[border-color] motion-safe:duration-150">
                       <CardHeader className="flex flex-col gap-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <CardTitle className="flex items-center gap-2 text-sm">
@@ -249,13 +249,7 @@ export function DownloadPage({ release }: { release: ReleaseSummary }) {
                     variant="secondary"
                     className="h-8 gap-2 border border-border/80 bg-background/55 px-3 text-xs font-medium"
                   >
-                    <img
-                      src={browser.icon}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="size-4 shrink-0 object-contain"
-                    />
+                    <img src={browser.icon} alt="" width={16} height={16} className="size-4 shrink-0 object-contain" />
                     <span>{browser.name}</span>
                   </Badge>
                 ))}

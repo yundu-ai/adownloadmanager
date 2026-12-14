@@ -1,11 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import {
-  getSessionUserFromRequest,
-  isGitHubOAuthConfigured,
-  isLocalhostUrl,
-  toPublicUser,
-} from "../../../server/auth"
+import { getSessionUserFromRequest, isGitHubOAuthConfigured, isLocalhostUrl, toPublicUser } from "../../../server/auth"
 import { getWorkerSecrets } from "../../../server/runtime"
 
 export const Route = createFileRoute("/api/auth/me")({

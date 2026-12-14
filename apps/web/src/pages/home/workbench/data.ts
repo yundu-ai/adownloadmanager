@@ -116,7 +116,15 @@ export const WORKBENCH_TASKS: [WorkbenchTask, ...WorkbenchTask[]] = [
     rate: "Verified",
     status: "Done",
     segments: [
-      { id: "ZIP EOCD + CD", shortId: "ZIP CD", startPct: 0, endPct: 100, donePct: 100, speed: "14 entries", tone: "ok" },
+      {
+        id: "ZIP EOCD + CD",
+        shortId: "ZIP CD",
+        startPct: 0,
+        endPct: 100,
+        donePct: 100,
+        speed: "14 entries",
+        tone: "ok",
+      },
     ],
     logs: [
       "preview read HTTP tail Range for ZIP Central Directory (14 entries listed)",

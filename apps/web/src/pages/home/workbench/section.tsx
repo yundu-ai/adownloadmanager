@@ -274,7 +274,7 @@ export function WorkbenchSection() {
           {/* Panel 2 (left): Scroll-linked chapter sidebar */}
           <div
             data-pl-side=""
-            className="flex basis-80 grow flex-col border-be border-terminal-border will-change-transform lg:border-e lg:border-be-0"
+            className="flex grow basis-80 flex-col border-be border-terminal-border will-change-transform lg:border-e lg:border-be-0"
           >
             <div className="flex items-center justify-between border-be border-terminal-border px-4 py-2 font-mono text-[11px] text-terminal-muted uppercase">
               <span>Task</span>
@@ -338,7 +338,7 @@ export function WorkbenchSection() {
           {/* Panel 3 & 4 (right): Live inspector that swaps smoothly on scroll or click */}
           <div
             ref={inspectorBodyRef}
-            className="flex basis-0 grow-[999] [min-inline-size:min(100%,52%)] flex-col gap-5 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)]"
+            className="flex grow-[999] basis-0 flex-col gap-5 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)] [min-inline-size:min(100%,52%)]"
           >
             <div data-pl-main="" className="flex flex-col gap-5 will-change-transform">
               <div data-wb-swap="" className="flex flex-wrap items-start justify-between gap-3">
@@ -372,8 +372,7 @@ export function WorkbenchSection() {
               >
                 {activeSegments.map((seg) => {
                   const widthPct = seg.endPct - seg.startPct
-                  const filledRatio =
-                    widthPct > 0 ? Math.min(100, ((seg.donePct - seg.startPct) / widthPct) * 100) : 0
+                  const filledRatio = widthPct > 0 ? Math.min(100, ((seg.donePct - seg.startPct) / widthPct) * 100) : 0
                   return (
                     <div
                       key={seg.id}
@@ -397,10 +396,7 @@ export function WorkbenchSection() {
                 })}
               </div>
 
-              <div
-                data-wb-swap=""
-                className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2.5"
-              >
+              <div data-wb-swap="" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2.5">
                 {activeSegments.slice(0, 4).map((seg) => (
                   <div
                     key={seg.id}
@@ -424,7 +420,7 @@ export function WorkbenchSection() {
             >
               {activeLogs.map((line) => (
                 <span key={line} className="flex gap-2">
-                  <b className="select-none text-primary">$</b>
+                  <b className="text-primary select-none">$</b>
                   <span className="break-all">{line}</span>
                 </span>
               ))}

@@ -4,18 +4,33 @@
  */
 
 @keyframes adm-wb-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.28; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.28;
+  }
 }
 
 @keyframes adm-wb-caret {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0; }
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
 }
 
 @keyframes adm-wb-shimmer {
-  0% { transform: translateX(-120%); }
-  100% { transform: translateX(320%); }
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
 }
 
 /* Workbench Container */
@@ -193,7 +208,10 @@
   background: transparent;
   text-align: left;
   color: var(--foreground);
-  transition: background var(--transition-fast), border-color var(--transition-fast), transform 120ms var(--ease-out);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    transform 120ms var(--ease-out);
 }
 
 .adm-wb-task-btn:hover {
@@ -361,7 +379,9 @@
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .adm-wb-btn:hover {
@@ -379,4 +399,3 @@
 .adm-wb-btn.is-primary:hover {
   background: color-mix(in oklch, var(--primary) 88%, white);
 }
-

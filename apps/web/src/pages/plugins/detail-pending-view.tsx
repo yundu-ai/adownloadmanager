@@ -8,11 +8,7 @@ export function DetailPendingView() {
   const { t } = useTranslation(["plugins", "common"])
 
   return (
-    <div
-      className="flex flex-col gap-8 py-[clamp(2rem,1.5rem+2vw,3.5rem)]"
-      aria-busy="true"
-      aria-live="polite"
-    >
+    <div className="flex flex-col gap-8 py-[clamp(2rem,1.5rem+2vw,3.5rem)]" aria-busy="true" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Skeleton className="h-8 w-36" />
         <div className="inline-flex items-center gap-2 font-mono text-xs text-primary">
@@ -23,7 +19,7 @@ export function DetailPendingView() {
 
       <Card>
         <CardContent className="flex flex-wrap justify-between gap-6 pbs-6">
-          <div className="flex basis-0 grow-[999] [min-inline-size:min(100%,56%)] flex-col gap-3">
+          <div className="flex grow-[999] basis-0 flex-col gap-3 [min-inline-size:min(100%,56%)]">
             <Skeleton className="h-8 w-64" />
             <Skeleton className="h-3.5 w-48" />
             <Skeleton className="h-4 w-full max-w-2xl" />
@@ -33,7 +29,7 @@ export function DetailPendingView() {
               <Skeleton className="h-5 w-20" />
             </div>
           </div>
-          <div className="flex basis-60 grow flex-col gap-2.5 sm:max-w-72">
+          <div className="flex grow basis-60 flex-col gap-2.5 sm:max-w-72">
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-9 w-full" />
           </div>
@@ -41,7 +37,7 @@ export function DetailPendingView() {
       </Card>
 
       <div className="flex flex-wrap items-start gap-6">
-        <div className="flex basis-0 grow-[999] [min-inline-size:min(100%,58%)] flex-col gap-6">
+        <div className="flex grow-[999] basis-0 flex-col gap-6 [min-inline-size:min(100%,58%)]">
           <Card>
             <CardHeader>
               <Skeleton className="h-5 w-48" />
@@ -59,7 +55,7 @@ export function DetailPendingView() {
             </CardContent>
           </Card>
         </div>
-        <aside className="flex basis-80 grow flex-col gap-6">
+        <aside className="flex grow basis-80 flex-col gap-6">
           <Card>
             <CardHeader>
               <Skeleton className="h-4 w-32" />

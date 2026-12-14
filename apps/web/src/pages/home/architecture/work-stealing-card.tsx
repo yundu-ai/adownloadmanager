@@ -6,7 +6,15 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 const PIPELINE_STEPS = [
-  { id: "probe", icon: "/icons/rust.svg", invert: true, name: "Range probe", cmd: "bytes=0-0", time: "42ms", doneMs: 320 },
+  {
+    id: "probe",
+    icon: "/icons/rust.svg",
+    invert: true,
+    name: "Range probe",
+    cmd: "bytes=0-0",
+    time: "42ms",
+    doneMs: 320,
+  },
   {
     id: "alloc",
     icon: "/icons/sqlite.svg",
@@ -77,13 +85,22 @@ export function WorkStealingCard({ title, body }: { title: string; body: string 
   }, [playCycle, clearTimers])
 
   const allDone = activeStep >= PIPELINE_STEPS.length
-  const elapsedLabel = activeStep === 0 ? "0.1s" : activeStep === 1 ? "0.5s" : activeStep === 2 ? "1.6s" : activeStep === 3 ? "2.4s" : "2.7s"
+  const elapsedLabel =
+    activeStep === 0
+      ? "0.1s"
+      : activeStep === 1
+        ? "0.5s"
+        : activeStep === 2
+          ? "1.6s"
+          : activeStep === 3
+            ? "2.4s"
+            : "2.7s"
 
   return (
     <Card
       onMouseEnter={() => playCycle(true)}
       data-arch-ws=""
-      className="flex flex-col justify-between border border-border bg-card motion-safe:transition-[transform,border-color] motion-safe:duration-200 hover:-translate-y-0.5 hover:border-primary/45"
+      className="flex flex-col justify-between border border-border bg-card hover:-translate-y-0.5 hover:border-primary/45 motion-safe:transition-[transform,border-color] motion-safe:duration-200"
     >
       <CardHeader className="gap-1.5">
         <CardTitle className="text-lg">{title}</CardTitle>
@@ -143,7 +160,11 @@ export function WorkStealingCard({ title, body }: { title: string; body: string 
                   <span
                     aria-hidden="true"
                     className={`pointer-events-none absolute inset-x-0 inset-be-0 h-[1.5px] origin-left bg-primary/70 transition-transform duration-500 ${
-                      state === "done" ? "scale-x-100 bg-status-ok/60" : state === "running" ? "scale-x-75" : "scale-x-0"
+                      state === "done"
+                        ? "scale-x-100 bg-status-ok/60"
+                        : state === "running"
+                          ? "scale-x-75"
+                          : "scale-x-0"
                     }`}
                   />
                 </li>

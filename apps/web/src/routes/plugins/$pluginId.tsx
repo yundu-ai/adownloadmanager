@@ -1,9 +1,9 @@
 import { createFileRoute, notFound } from "@tanstack/react-router"
 
 import { ensureI18nNamespaces } from "@/lib/i18n"
-import { getPluginDetailFn } from "@/server/fns"
 import { PluginDetailPage } from "@/pages/plugins/detail-page"
 import { DetailPendingView } from "@/pages/plugins/detail-pending-view"
+import { getPluginDetailFn } from "@/server/fns"
 
 export const Route = createFileRoute("/plugins/$pluginId")({
   loader: async ({ params, context }) => {

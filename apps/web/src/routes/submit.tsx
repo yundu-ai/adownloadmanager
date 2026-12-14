@@ -2,9 +2,9 @@ import { createFileRoute } from "@tanstack/react-router"
 import { z } from "zod"
 
 import { ensureI18nNamespaces } from "@/lib/i18n"
-import { getDeveloperDashboardFn } from "@/server/fns"
 import { SubmitPluginPage } from "@/pages/submit/page"
 import { SubmitPendingView } from "@/pages/submit/pending-view"
+import { getDeveloperDashboardFn } from "@/server/fns"
 
 const submitSearchSchema = z.object({
   auth_error: z.string().optional().catch(undefined),

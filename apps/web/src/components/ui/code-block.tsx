@@ -46,13 +46,14 @@ export function CodeBlock({ code, language, className, maxHeightClass }: CodeBlo
   const [copied, setCopied] = useState(false)
   const timerRef = useRef<number | null>(null)
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current)
       }
-    }
-  }, [])
+    },
+    [],
+  )
 
   async function handleCopy() {
     const ok = await copyText(code)

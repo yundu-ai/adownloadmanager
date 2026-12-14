@@ -1,10 +1,9 @@
+import { PageTransition } from "@/components/common/motion/page-transition"
 import type { RegistryPluginSummary } from "@adm/plugin-contract"
 
-import { PageTransition } from "@/components/common/motion/page-transition"
-
 import { ArchitectureSection } from "./architecture/section"
-import { FaqSection } from "./sections/faq"
 import { HeroSection } from "./hero/section"
+import { FaqSection } from "./sections/faq"
 import { PipelineStatementSection } from "./sections/pipeline-statement"
 import { PlatformsSection } from "./sections/platforms"
 import { PluginHubSection } from "./sections/plugin-hub"

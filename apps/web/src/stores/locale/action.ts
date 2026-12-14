@@ -3,6 +3,7 @@ import { startTransition } from "react"
 
 import { isSupportedLocale, switchAppLocale } from "@/lib/i18n"
 import { persistClientLocale, readClientStoredLocale } from "@/lib/i18n/locale-cookie"
+
 import { INITIAL_LOCALE_STATE, localeStore } from "./store"
 import type { Locale } from "./store"
 

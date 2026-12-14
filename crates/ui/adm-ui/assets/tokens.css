@@ -78,8 +78,8 @@
   --font-ui-size: 13px;
 
   --font-ui-sans:
-    "Manrope", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    "Manrope", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI",
+    system-ui, sans-serif;
   --font-mono-stack: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 

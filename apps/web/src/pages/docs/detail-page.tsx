@@ -23,7 +23,7 @@ export function DocDetailPage({ slug }: { slug: string }) {
   return (
     <PageTransition mode="directional">
       <div className="flex flex-wrap items-start gap-8 py-[clamp(2.5rem,1.5rem+2.5vw,4rem)]">
-        <aside className="sticky inset-bs-20 basis-64 grow self-start [view-transition-name:docs-toc]">
+        <aside className="sticky inset-bs-20 grow basis-64 self-start [view-transition-name:docs-toc]">
           <Card>
             <CardHeader className="pbe-3">
               <CardTitle className="text-xs font-medium text-muted-foreground">{t("tocTitle")}</CardTitle>
@@ -45,7 +45,7 @@ export function DocDetailPage({ slug }: { slug: string }) {
           </Card>
         </aside>
 
-        <Card className="basis-0 grow-[999] [min-inline-size:min(100%,62%)]">
+        <Card className="grow-[999] basis-0 [min-inline-size:min(100%,62%)]">
           <CardHeader className="flex flex-col gap-2">
             <div>
               <Badge variant="secondary" className="font-mono text-xs">
@@ -53,7 +53,9 @@ export function DocDetailPage({ slug }: { slug: string }) {
               </Badge>
             </div>
             <ViewTransition name={`doc-title-${page.slug}`} share="text-morph" default="none">
-              <CardTitle className="font-display text-[length:var(--text-page)] leading-tight">{page.title[locale]}</CardTitle>
+              <CardTitle className="font-display text-[length:var(--text-page)] leading-tight">
+                {page.title[locale]}
+              </CardTitle>
             </ViewTransition>
             <CardDescription className="text-sm">{page.summary[locale]}</CardDescription>
           </CardHeader>
@@ -67,9 +69,7 @@ export function DocDetailPage({ slug }: { slug: string }) {
                     {para}
                   </p>
                 ))}
-                {section.code ? (
-                  <CodeBlock code={section.code.content} language={section.code.language} />
-                ) : null}
+                {section.code ? <CodeBlock code={section.code.content} language={section.code.language} /> : null}
               </section>
             ))}
           </CardContent>

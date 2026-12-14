@@ -1,6 +1,7 @@
 name: CI Web
 
-# The root `pnpm run lint` / `format` scripts also scan apps/extension/, plugins/ and .agents/,
+# The root `pnpm run lint` / `fmt:check` scripts scan the whole repo (apps/extension/, plugins/, .agents/,
+# crate CSS/HTML assets, packaging HTML),
 # so changes there must re-run this gate as well.
 on:
   push:
@@ -10,6 +11,9 @@ on:
       - "packages/**"
       - "apps/extension/**"
       - "plugins/**"
+      - "crates/**/*.css"
+      - "crates/**/*.html"
+      - "packaging/**/*.html"
       - ".agents/**"
       - "scripts/**"
       - "schemas/**"
@@ -28,6 +32,9 @@ on:
       - "packages/**"
       - "apps/extension/**"
       - "plugins/**"
+      - "crates/**/*.css"
+      - "crates/**/*.html"
+      - "packaging/**/*.html"
       - ".agents/**"
       - "scripts/**"
       - "schemas/**"
@@ -63,7 +70,7 @@ jobs:
       - name: Lint (oxlint)
         run: pnpm run lint
       - name: Format Check (oxfmt)
-        run: pnpm run format:check
+        run: pnpm run fmt:check
       - name: Build TanStack Start Cloudflare Worker (generates Workers binding types)
         run: pnpm run build
       - name: Typecheck

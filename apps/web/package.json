@@ -12,10 +12,7 @@
     "db:migrate:local": "node scripts/migrate-d1.mjs --local",
     "db:migrate:remote": "node scripts/migrate-d1.mjs",
     "typecheck": "cf workers types && tsc --noEmit",
-    "test": "vitest run",
-    "fmt": "oxfmt --write .",
-    "lint": "oxlint --fix",
-    "pre-commit": "oxfmt --write . && oxlint --fix"
+    "test": "vitest run"
   },
   "dependencies": {
     "@adm/db": "workspace:*",

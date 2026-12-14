@@ -3,9 +3,9 @@ import { useCallback } from "react"
 import { z } from "zod"
 
 import { ensureI18nNamespaces } from "@/lib/i18n"
-import { listPluginsFn } from "@/server/fns"
 import { PluginHubPage } from "@/pages/plugins/page"
 import { HubPendingView } from "@/pages/plugins/pending-view"
+import { listPluginsFn } from "@/server/fns"
 
 const pluginSearchSchema = z.object({
   q: z.string().optional().catch(undefined),

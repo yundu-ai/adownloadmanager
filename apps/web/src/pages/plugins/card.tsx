@@ -4,12 +4,11 @@ import { SealCheckIcon } from "@phosphor-icons/react/dist/icons/SealCheck"
 import { ViewTransition } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { RegistryPluginSummary } from "@adm/plugin-contract"
-
 import { TransitionLink } from "@/components/common/motion/transition-link"
 import { RiskBadge, RuntimeBadge } from "@/components/common/plugins/permission-badges"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import type { RegistryPluginSummary } from "@adm/plugin-contract"
 
 interface PluginCardProps {
   plugin: RegistryPluginSummary
@@ -25,7 +24,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
       transitionType="nav-forward"
       className="group block h-full no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
     >
-      <Card className="flex h-full flex-col justify-between motion-safe:transition-[box-shadow,border-color] motion-safe:duration-150 group-hover:ring-primary/60">
+      <Card className="flex h-full flex-col justify-between group-hover:ring-primary/60 motion-safe:transition-[box-shadow,border-color] motion-safe:duration-150">
         <CardHeader className="flex flex-col gap-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-col gap-1">
@@ -44,7 +43,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
                 {plugin.id} · v{plugin.latestVersion}
               </CardDescription>
             </div>
-            <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground motion-safe:transition-[transform,color] motion-safe:duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
+            <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary motion-safe:transition-[transform,color] motion-safe:duration-150" />
           </div>
           <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">{plugin.summary}</p>
         </CardHeader>

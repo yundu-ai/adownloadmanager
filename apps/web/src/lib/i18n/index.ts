@@ -67,9 +67,7 @@ export async function ensureI18nNamespaces(
 ): Promise<void> {
   const missing = namespaces.filter((ns) => !instance.hasResourceBundle(locale, ns))
   if (missing.length > 0) {
-    const loaded = await Promise.all(
-      missing.map(async (ns) => [ns, await loadNamespaceResource(locale, ns)] as const),
-    )
+    const loaded = await Promise.all(missing.map(async (ns) => [ns, await loadNamespaceResource(locale, ns)] as const))
     for (const [ns, data] of loaded) {
       instance.addResourceBundle(locale, ns, data, true, true)
     }

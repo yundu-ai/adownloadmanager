@@ -6,9 +6,6 @@ import { XCircleIcon } from "@phosphor-icons/react/dist/icons/XCircle"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { PendingReviewItem } from "@adm/db"
-import type { RegistryPluginSummary } from "@adm/plugin-contract"
-
 import { TransitionLink } from "@/components/common/motion/transition-link"
 import { PermissionDetailsList, RiskBadge, RuntimeBadge } from "@/components/common/plugins/permission-badges"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -19,6 +16,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { reviewPluginVersionFn } from "@/server/fns"
+import type { PendingReviewItem } from "@adm/db"
+import type { RegistryPluginSummary } from "@adm/plugin-contract"
 
 interface ReviewQueuePanelProps {
   myPlugins: RegistryPluginSummary[]

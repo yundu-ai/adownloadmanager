@@ -55,7 +55,7 @@ export function PipelineStatementSection() {
     const sr = stage.getBoundingClientRect()
     if (sr.width < 100 || sr.height < 40) return
 
-    const rel = (el: HTMLElement) => {
+    function rel(el: HTMLElement) {
       const r = el.getBoundingClientRect()
       return {
         left: r.left - sr.left,
@@ -108,8 +108,8 @@ export function PipelineStatementSection() {
         const root = sectionRef.current
         if (!root) return
 
-        const prep = (selector: string) => {
-          const els = root.querySelectorAll<SVGPathElement>(selector)
+        function prep(selector: string) {
+          const els = (root as HTMLElement).querySelectorAll<SVGPathElement>(selector)
           els.forEach((p) => {
             const len = p.getTotalLength()
             const dash = Math.max(24, Math.round(len * 0.44))
@@ -251,7 +251,7 @@ export function PipelineStatementSection() {
           onClick={togglePause}
           aria-label={paused ? "Play pipeline animation" : "Pause pipeline animation"}
           data-pipe-toggle=""
-          className="absolute inset-be-3 inset-e-3 z-20 hidden h-7 items-center gap-1.5 rounded-md border border-border bg-background/85 px-2.5 font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/pipe:opacity-100 hover:border-primary/50 hover:text-foreground focus-visible:opacity-100 lg:inline-flex"
+          className="absolute inset-e-3 inset-be-3 z-20 hidden h-7 items-center gap-1.5 rounded-md border border-border bg-background/85 px-2.5 font-mono text-[11px] text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/pipe:opacity-100 hover:border-primary/50 hover:text-foreground focus-visible:opacity-100 lg:inline-flex"
         >
           {paused ? <PlayIcon className="size-3" weight="fill" /> : <PauseIcon className="size-3" weight="fill" />}
           <span>{paused ? "Play" : "Pause"}</span>
@@ -292,13 +292,17 @@ export function PipelineStatementSection() {
                         d={lane.inPath}
                         stroke="currentColor"
                         strokeWidth={active ? "2" : "1.5"}
-                        className={active ? "text-primary/70 transition-colors" : "text-foreground/15 transition-colors"}
+                        className={
+                          active ? "text-primary/70 transition-colors" : "text-foreground/15 transition-colors"
+                        }
                       />
                       <path
                         d={lane.outPath}
                         stroke="currentColor"
                         strokeWidth={active ? "2" : "1.5"}
-                        className={active ? "text-primary/70 transition-colors" : "text-foreground/15 transition-colors"}
+                        className={
+                          active ? "text-primary/70 transition-colors" : "text-foreground/15 transition-colors"
+                        }
                       />
                     </g>
                   )

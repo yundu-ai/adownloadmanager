@@ -21,7 +21,7 @@ export function FaqSection() {
       className="full-width border-bs border-border bg-card/35 py-[var(--space-section)]"
     >
       <div className="flex flex-wrap items-start gap-10">
-        <div className="flex basis-72 grow flex-col items-start gap-3">
+        <div className="flex grow basis-72 flex-col items-start gap-3">
           <h2
             id="questions-h"
             className="font-display text-[length:var(--text-section)] leading-tight font-semibold tracking-tight"
@@ -35,7 +35,7 @@ export function FaqSection() {
           </Button>
         </div>
 
-        <div className="flex basis-0 grow-[999] [min-inline-size:min(100%,54%)] flex-col divide-y divide-border border-y border-border">
+        <div className="flex grow-[999] basis-0 flex-col divide-y divide-border border-y border-border [min-inline-size:min(100%,54%)]">
           {faqs.map((item) => (
             <div key={item.q} className="flex flex-col gap-2 py-5">
               <h3 className="text-base font-semibold text-foreground">{item.q}</h3>

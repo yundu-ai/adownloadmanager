@@ -41,7 +41,7 @@ export function RemuxTerminalCard({ title, body }: { title: string; body: string
     // 1. Type command smoothly over ~520ms
     const startTs = performance.now()
     const typeDuration = 520
-    const tickType = (now: number) => {
+    function tickType(now: number) {
       const k = Math.min(1, (now - startTs) / typeDuration)
       setTypedLen(Math.max(1, Math.round(k * FULL_CMD.length)))
       if (k < 1) {
@@ -73,7 +73,7 @@ export function RemuxTerminalCard({ title, body }: { title: string; body: string
     <Card
       onMouseEnter={replayTerminal}
       data-arch-remux=""
-      className="flex flex-col justify-between border border-border bg-card motion-safe:transition-[transform,border-color] motion-safe:duration-200 hover:-translate-y-0.5 hover:border-primary/45"
+      className="flex flex-col justify-between border border-border bg-card hover:-translate-y-0.5 hover:border-primary/45 motion-safe:transition-[transform,border-color] motion-safe:duration-200"
     >
       <CardHeader className="gap-1.5">
         <CardTitle className="text-lg">{title}</CardTitle>

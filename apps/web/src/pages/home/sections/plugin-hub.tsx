@@ -3,10 +3,9 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, useState, ViewTransition } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { RegistryPluginSummary } from "@adm/plugin-contract"
-
 import { TransitionLink } from "@/components/common/motion/transition-link"
 import { ensureGsapRegistered, gsap, useGSAP } from "@/lib/gsap"
+import type { RegistryPluginSummary } from "@adm/plugin-contract"
 
 const HUB_SPOKES = [
   { label: "Chrome", icon: "/icons/chrome.svg", channel: "MV3 · Native" },
@@ -97,7 +96,7 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
       className="full-width relative overflow-clip border-y border-inverse-border bg-inverse py-[var(--space-section)] text-inverse-foreground"
     >
       <div className="relative z-10 flex flex-wrap items-start gap-10">
-        <div className="flex basis-80 grow flex-col gap-5">
+        <div className="flex grow basis-80 flex-col gap-5">
           <div data-hub-reveal="" className="flex flex-col gap-3">
             <h2
               id="plugins-h"
@@ -123,11 +122,11 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
                 to="/plugins/$pluginId"
                 params={{ pluginId: plugin.id }}
                 transitionType="nav-forward"
-                className="group flex items-center justify-between gap-4 rounded-lg px-2 -mx-2 py-3.5 active:scale-[0.99] motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-[var(--ease-out)] hover:bg-inverse-foreground/[0.04]"
+                className="group -mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3.5 hover:bg-inverse-foreground/[0.04] active:scale-[0.99] motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <span
-                    className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-inverse-border bg-inverse-card motion-safe:transition-transform motion-safe:duration-200 group-hover:-translate-y-0.5"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-inverse-border bg-inverse-card group-hover:-translate-y-0.5 motion-safe:transition-transform motion-safe:duration-200"
                     aria-hidden="true"
                   >
                     <img src={runtimeIconSrc(plugin.runtime)} alt="" width={22} height={22} className="size-5.5" />
@@ -145,7 +144,7 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
                 </span>
                 <span className="flex shrink-0 items-center gap-2 font-mono text-xs text-inverse-muted tabular-nums">
                   <span>{plugin.downloadCount.toLocaleString()}</span>
-                  <ArrowRightIcon className="size-3.5 motion-safe:transition-transform motion-safe:duration-150 group-hover:translate-x-0.5" />
+                  <ArrowRightIcon className="size-3.5 group-hover:translate-x-0.5 motion-safe:transition-transform motion-safe:duration-150" />
                 </span>
               </TransitionLink>
             ))}
@@ -155,7 +154,7 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
         <div
           data-hub-panel=""
           data-hub-reveal=""
-          className="flex basis-0 grow-[999] [min-inline-size:min(100%,46%)] flex-col gap-6 rounded-2xl border border-inverse-border bg-inverse-card p-[clamp(1.25rem,1rem+1.5vw,2.25rem)]"
+          className="flex grow-[999] basis-0 flex-col gap-6 rounded-2xl border border-inverse-border bg-inverse-card p-[clamp(1.25rem,1rem+1.5vw,2.25rem)] [min-inline-size:min(100%,46%)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-be border-inverse-border pbe-4">
             <div className="flex items-center gap-3">
@@ -163,7 +162,7 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
                 <img src="/icons/rust.svg" alt="" width={24} height={24} className="size-6 brightness-0 invert" />
                 <span
                   aria-hidden="true"
-                  className="absolute -inset-be-0.5 -inset-e-0.5 size-2.5 rounded-full border-2 border-inverse-card bg-status-ok motion-safe:animate-pulse"
+                  className="absolute -inset-e-0.5 -inset-be-0.5 size-2.5 rounded-full border-2 border-inverse-card bg-status-ok motion-safe:animate-pulse"
                 />
               </span>
               <div className="flex flex-col">
@@ -195,7 +194,7 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
                 >
                   <span
                     aria-hidden="true"
-                    className={`absolute inset-bs-2.5 inset-e-2.5 size-1.5 rounded-full transition-all duration-300 ${
+                    className={`absolute inset-e-2.5 inset-bs-2.5 size-1.5 rounded-full transition-all duration-300 ${
                       isActive ? "scale-125 bg-status-ok" : "scale-100 bg-inverse-foreground/15"
                     }`}
                   />
