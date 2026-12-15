@@ -13,6 +13,7 @@ members = [
   "apps/desktop",
   "apps/mobile",
   "apps/ohos",
+  "xtask",
 ]
 
 [workspace.package]

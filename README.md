@@ -167,6 +167,21 @@ cargo build --release -p adm-desktop -p adm-daemon -p adm-native-host
 ./packaging/linux/build_packages.sh
 ```
 
+## Gates & Releases
+
+One command mirrors every CI gate locally, and one cuts a release:
+
+```bash
+# Rust (workspace + zero-JIT mobile matrix + tests), web (lint, fmt, build, typecheck, tests), extension
+cargo xtask gate                       # --skip rust,web,extension to narrow it
+
+# Gate -> bump version -> commit + tag vX.Y.Z -> push -> follow release.yml until the GitHub Release is up
+cargo xtask release patch              # or minor | major | 0.2.0
+cargo xtask release patch --dry-run    # gates + plan only, changes nothing
+```
+
+The installers themselves are built by `.github/workflows/release.yml` on native Windows, macOS and Linux runners, triggered by the pushed tag.
+
 ## Testing & Verification
 
 ```bash

@@ -28,6 +28,7 @@ adownloadmanager/
 │       ├── adm-core/               # 动态工作窃取多段 HTTP/FTP 下载内核
 │       ├── adm-media/              # 纯 Rust HLS/DASH/TS/fMP4 无损混流管线
 │       └── adm-plugin/             # 声明式 + TS/JS（oxc + boa_engine）+ 可选 Wasmtime（wasm-runtime feature）
+├── xtask/                          # 仓库自动化（`cargo xtask gate|release`：本地门禁与一键发版），不参与分层依赖
 ├── packages/                       # TypeScript 共享包
 ├── plugins/                        # 内置站点插件
 └── packaging/                      # 各平台打包脚本与模板（macos/windows/linux/harmonyos）
@@ -50,6 +51,7 @@ adownloadmanager/
 
 ## 3. 提交前校验
 
+- 一键跑完全部门禁（等同 CI）：`cargo xtask gate`；发版：`cargo xtask release <patch|minor|major|X.Y.Z>`
 - 全工作区编译：`cargo check --workspace`
 - 零 JIT 移动端特性矩阵：`cargo check -p adm-plugin --no-default-features && cargo check -p adm-daemon --no-default-features`
 - 核心单测与 SSR 校验：`cargo test -p adm-platform -p adm-ipc -p adm-ui -p adm-mobile -p adm-ohos -p adm-daemon --lib && cargo test -p adm-desktop --lib ssr_renders_`

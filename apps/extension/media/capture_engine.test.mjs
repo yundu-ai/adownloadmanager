@@ -13,7 +13,7 @@ const panelModel = require("../content/panel_model.js")
 const captureBridge = require("../background/capture_bridge.js")
 
 const extDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const repoRoot = path.resolve(extDir, "..")
+const repoRoot = path.resolve(extDir, "..", "..")
 const douyinManifest = JSON.parse(
   fs.readFileSync(path.join(repoRoot, "plugins", "builtin", "douyin", "manifest.json"), "utf8"),
 )
