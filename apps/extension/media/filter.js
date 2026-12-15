@@ -224,21 +224,62 @@
     return null
   }
 
+  const DEFAULT_EXT_SET = new Set(DEFAULT_MEDIA_PANEL_EXTENSIONS)
+  const DEFAULT_COMPILED_SETTINGS = {
+    extSet: DEFAULT_EXT_SET,
+    hasWildcard: false,
+    minBytes: 512 * 1024,
+  }
+  const compiledSettingsCache = new WeakMap()
+
+  function resolveCompiledSettings(raw) {
+    if (!raw || typeof raw !== "object") return DEFAULT_COMPILED_SETTINGS
+    const srcExts = Array.isArray(raw.custom_extensions) ? raw.custom_extensions : null
+    const srcMin = raw.min_size_kb
+    const cached = compiledSettingsCache.get(raw)
+    if (
+      cached &&
+      cached.srcExts === srcExts &&
+      cached.srcExtsLen === (srcExts ? srcExts.length : -1) &&
+      cached.srcMin === srcMin
+    ) {
+      return cached
+    }
+    const cfg = normalizeMediaPanelSettings(raw)
+    const extSet = new Set(cfg.custom_extensions)
+    const entry = {
+      srcExts,
+      srcExtsLen: srcExts ? srcExts.length : -1,
+      srcMin,
+      extSet,
+      hasWildcard: extSet.has("*"),
+      minBytes: Math.max(0, Number(cfg.min_size_kb) || 0) * 1024,
+    }
+    compiledSettingsCache.set(raw, entry)
+    return entry
+  }
+
   function classifyMediaWithSettings(url, contentType, textHead, rawSettings, contentLengthBytes) {
-    const cfg = normalizeMediaPanelSettings(rawSettings)
-    const ct = String(contentType || "")
-      .split(";")[0]
-      .trim()
-      .toLowerCase()
-    const head = String(textHead || "").trimStart()
+    const rawCt = contentType ? String(contentType) : ""
+    const semiIdx = rawCt.indexOf(";")
+    const ct = (semiIdx >= 0 ? rawCt.slice(0, semiIdx) : rawCt).trim().toLowerCase()
+    const head = textHead ? String(textHead).trimStart() : ""
+
+    // Fast reject explicit non-media MIME types before any URL/settings work.
+    if (!head && ct && isExplicitNonMediaMime(ct)) return null
+
     const urlExt = extractUrlExtension(url)
     const rulesApi = getRulesApi()
 
     // 1. Streaming manifests (HLS / DASH) are always eligible and bypass min_size_kb.
     let manifestKind = null
-    if (MIME_TO_KIND[ct] === "hls" || head.startsWith("#EXTM3U") || urlExt === "m3u8") {
+    if (MIME_TO_KIND[ct] === "hls" || (head && head.startsWith("#EXTM3U")) || urlExt === "m3u8") {
       manifestKind = "hls"
-    } else if (MIME_TO_KIND[ct] === "dash" || head.includes("<MPD") || head.includes("<mpd") || urlExt === "mpd") {
+    } else if (
+      MIME_TO_KIND[ct] === "dash" ||
+      (head && (head.includes("<MPD") || head.includes("<mpd"))) ||
+      urlExt === "mpd"
+    ) {
       manifestKind = "dash"
     }
     if (manifestKind) {
@@ -256,11 +297,10 @@
 
     if (isExplicitNonMediaMime(ct)) return null
 
-    const extSet = new Set(cfg.custom_extensions)
-    const hasWildcard = extSet.has("*")
+    const { extSet, hasWildcard, minBytes } = resolveCompiledSettings(rawSettings)
 
     // 2. Identify non-manifest candidate kind via subtitle magic, MIME, URL extension, or wildcard MIME.
-    let kind = detectSubtitleMagic(head) || MIME_TO_KIND[ct] || EXT_TO_KIND[urlExt] || null
+    let kind = (head ? detectSubtitleMagic(head) : null) || MIME_TO_KIND[ct] || EXT_TO_KIND[urlExt] || null
     if (!kind && hasWildcard && (ct.startsWith("video/") || ct.startsWith("audio/"))) {
       if (urlExt && /^[a-z0-9]{2,5}$/.test(urlExt)) {
         kind = urlExt
@@ -283,7 +323,6 @@
 
     // 4. Enforce minimum size threshold for video/audio files (subtitles & manifests are exempt).
     const subtitle = isSubtitleKind(kind)
-    const minBytes = Math.max(0, Number(cfg.min_size_kb) || 0) * 1024
     if (
       !subtitle &&
       minBytes > 0 &&

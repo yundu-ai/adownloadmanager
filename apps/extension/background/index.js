@@ -21,6 +21,49 @@ if (typeof importScripts === "function") {
 
 const DEFAULT_WS_URL = "ws://127.0.0.1:17890"
 const NATIVE_HOST = "com.adm.downloader"
+const MAX_TRACKED_TASKS = 500
+const PAUSED_DOWNLOAD_TTL_MS = 5 * 60 * 1000
+const IGNORED_HEADER_RESOURCE_TYPES = new Set([
+  "image",
+  "stylesheet",
+  "script",
+  "font",
+  "ping",
+  "csp_report",
+  "websocket",
+])
+
+function extractMediaHeadersOnce(responseHeaders) {
+  let contentType = ""
+  let contentRange = null
+  let contentLength = null
+  if (Array.isArray(responseHeaders)) {
+    for (let i = 0; i < responseHeaders.length; i++) {
+      const h = responseHeaders[i]
+      if (!h?.name) continue
+      const name = h.name.toLowerCase()
+      if (name === "content-type" && !contentType) contentType = h.value || ""
+      else if (name === "content-range" && contentRange == null) contentRange = h.value
+      else if (name === "content-length" && contentLength == null) contentLength = h.value
+    }
+  }
+  let sizeBytes = null
+  if (contentRange != null) {
+    const m = String(contentRange).match(/\/\s*(\d+)\s*$/)
+    if (m) {
+      const total = Number(m[1])
+      if (Number.isFinite(total) && total >= 0) sizeBytes = total
+    }
+  }
+  if (sizeBytes == null && contentLength != null) {
+    const trimmed = String(contentLength).trim()
+    if (/^\d+$/.test(trimmed)) {
+      const len = Number(trimmed)
+      if (Number.isFinite(len) && len >= 0) sizeBytes = len
+    }
+  }
+  return { contentType, sizeBytes }
+}
 
 class AdmBridge {
   constructor() {
@@ -58,6 +101,7 @@ class AdmBridge {
     })
     this.postCache = new PostRequestCache()
     this.tabMedia = new Map()
+    this.tabBlobTrackers = new Map()
     this.subtitles = new AdmSubtitleBridge(this)
     this.tasks = new Map()
 
@@ -88,16 +132,25 @@ class AdmBridge {
 
   setupListeners() {
     chrome.downloads.onCreated.addListener((item) => this.onDownloadCreated(item))
+    if (chrome.downloads.onChanged) {
+      chrome.downloads.onChanged.addListener((delta) => {
+        if (delta?.id != null && (delta.state?.current === "complete" || delta.state?.current === "interrupted")) {
+          this.pausedDownloads.delete(delta.id)
+        }
+      })
+    }
     if (chrome.downloads.onDeterminingFilename) {
       chrome.downloads.onDeterminingFilename.addListener((item, suggest) => this.decideDownload(item, suggest))
     }
 
     chrome.webRequest.onBeforeRequest.addListener(
-      (details) => this.postCache.record(details),
+      (details) => {
+        if (details.method === "POST") this.postCache.record(details)
+      },
       { urls: ["<all_urls>"] },
       ["requestBody"],
     )
-    const onBeforeSendHeaders = (details) => this.postCache.attachRequestHeaders(details)
+    const onBeforeSendHeaders = (details) => details.method === "POST" && this.postCache.attachRequestHeaders(details)
     try {
       chrome.webRequest.onBeforeSendHeaders.addListener(onBeforeSendHeaders, { urls: ["<all_urls>"] }, [
         "requestHeaders",
@@ -118,8 +171,18 @@ class AdmBridge {
     chrome.contextMenus.onClicked.addListener((info, tab) => this.onContextMenuClick(info, tab))
     chrome.tabs.onRemoved.addListener((tabId) => {
       this.tabMedia.delete(tabId)
+      this.tabBlobTrackers.delete(tabId)
       this.subtitles.clearTab(tabId)
     })
+    if (chrome.tabs.onUpdated) {
+      chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+        if (changeInfo?.status === "loading" && changeInfo.url) {
+          this.tabMedia.delete(tabId)
+          this.tabBlobTrackers.delete(tabId)
+          this.subtitles.clearTab(tabId)
+        }
+      })
+    }
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) =>
       this.handleRuntimeMessage(msg, sender, sendResponse),
     )
@@ -171,6 +234,10 @@ class AdmBridge {
     }
     if (msg.kind === "force_capture_link" && msg.url) {
       this.sendManualOffer(msg.url, msg.referer || sender.tab?.url || null)
+      return false
+    }
+    if (msg.kind === "media_blob_bound" && msg.blobUrl && msg.mediaUrl) {
+      this.recordBlobBinding(sender.tab?.id ?? -1, msg.blobUrl, msg.mediaUrl, msg.mime || "")
       return false
     }
     if (msg.kind === "media_sniffed") {
@@ -339,7 +406,8 @@ class AdmBridge {
       }
       const list = await this.request({ type: "list_tasks" })
       if (list.type === "task_list") {
-        for (const t of list.tasks) this.tasks.set(t.task_id, t)
+        this.tasks.clear()
+        for (const t of list.tasks.slice(0, MAX_TRACKED_TASKS)) this.tasks.set(t.task_id, t)
       }
       if (this.transport.mode === "native" && this.transport.authToken) {
         await this.transport.upgradeToWebSocket(1500)
@@ -351,6 +419,9 @@ class AdmBridge {
     if (!env) return
     if (env.type === "task_progress") {
       this.tasks.set(env.task_id, env)
+      while (this.tasks.size > MAX_TRACKED_TASKS) {
+        this.tasks.delete(this.tasks.keys().next().value)
+      }
     } else if (env.type === "download_offer_resolved") {
       this.offerManager.resolve(env.offer_id, !!env.accepted)
     } else if (env.type === "config_updated") {
@@ -393,7 +464,11 @@ class AdmBridge {
     if (this.mode === "disconnected" || !this.captureEnabled || this.altSuppressed) return
     const url = item.finalUrl || item.url
     if (!url || !/^https?:\/\//i.test(url)) return
-    this.pausedDownloads.set(item.id, { item })
+    const now = Date.now()
+    for (const [id, rec] of this.pausedDownloads.entries()) {
+      if (now - (rec.ts || 0) > PAUSED_DOWNLOAD_TTL_MS) this.pausedDownloads.delete(id)
+    }
+    this.pausedDownloads.set(item.id, { item, ts: now })
     chrome.downloads.pause(item.id, () => {
       void chrome.runtime.lastError
       if (!chrome.downloads.onDeterminingFilename) {
@@ -489,12 +564,12 @@ class AdmBridge {
 
   onHeadersReceived(details) {
     if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return
-    this.subtitles.onHeadersReceived(details)
-    const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")
-    const sizeBytes = AdmMediaFilter.parseContentLengthFromHeaders(details.responseHeaders)
+    if (details.type && IGNORED_HEADER_RESOURCE_TYPES.has(details.type)) return
+    const { contentType, sizeBytes } = extractMediaHeadersOnce(details.responseHeaders)
+    this.subtitles.onHeadersReceived(details, contentType)
     const classified = AdmStreamPairing.classifySniffedCandidate(
       details.url,
-      ctHeader?.value || "",
+      contentType,
       "",
       this.mediaPanel,
       sizeBytes,
@@ -504,7 +579,7 @@ class AdmBridge {
     this.recordMedia(details.tabId, {
       mediaUrl: classified.mediaUrl || details.url,
       mediaKind: classified.kind,
-      mime: (ctHeader?.value || "").trim().toLowerCase(),
+      mime: contentType.trim().toLowerCase(),
       pageUrl: details.initiator || "",
       pageTitle: "",
       label: classified.trackMeta?.label || null,
@@ -517,14 +592,57 @@ class AdmBridge {
     })
   }
 
+  recordBlobBinding(tabId, blobUrl, mediaUrl, mime) {
+    if (tabId < 0 || !blobUrl || !mediaUrl || typeof AdmActiveBinding === "undefined") return
+    let tracker = this.tabBlobTrackers.get(tabId)
+    if (!tracker) {
+      tracker = AdmActiveBinding.createBlobBindingTracker()
+      this.tabBlobTrackers.set(tabId, tracker)
+      while (this.tabBlobTrackers.size > 200) {
+        this.tabBlobTrackers.delete(this.tabBlobTrackers.keys().next().value)
+      }
+    }
+    tracker.bind(blobUrl, mediaUrl)
+    const map = this.tabMedia.get(tabId)
+    if (!map) return
+    let touched = false
+    for (const entry of map.values()) {
+      if (AdmActiveBinding.urlsReferToSameStream(entry.mediaUrl, mediaUrl)) {
+        if (entry.boundBlobUrl !== blobUrl) {
+          entry.boundBlobUrl = blobUrl
+          touched = true
+        }
+        if (!entry.mime && mime) entry.mime = mime
+      }
+    }
+    if (touched) {
+      const repaired = AdmStreamPairing.pairTabMediaEntries(map.values())
+      for (const item of repaired) {
+        chrome.tabs.sendMessage(tabId, { kind: "tab_media_detected", entry: item }).catch(() => {})
+      }
+    }
+  }
+
   async recordMedia(tabId, entry) {
     if (tabId < 0) return
     const norm = AdmStreamPairing.normalizeStreamUrl(entry.mediaUrl)
     entry.mediaUrl = norm.canonicalUrl || entry.mediaUrl
     if (entry.sizeBytes == null && norm.sizeHint != null) entry.sizeBytes = norm.sizeHint
     if (!entry.detectedAt) entry.detectedAt = Date.now()
-    await enrichMediaEntryWithTab(tabId, entry)
+    if (!entry.boundBlobUrl) {
+      const knownBlob = this.tabBlobTrackers.get(tabId)?.getBlobForMediaUrl?.(entry.mediaUrl)
+      if (knownBlob) entry.boundBlobUrl = knownBlob
+    }
+    const existing = this.tabMedia.get(tabId)?.get(entry.mediaUrl)
+    if (existing) {
+      if (!entry.pageTitle && existing.pageTitle) entry.pageTitle = existing.pageTitle
+      if (!entry.pageUrl && existing.pageUrl) entry.pageUrl = existing.pageUrl
+    }
+    if (!entry.pageTitle || !entry.pageUrl) {
+      await enrichMediaEntryWithTab(tabId, entry)
+    }
     const merged = mergeTabMediaEntry(this.tabMedia, tabId, entry)
+    if (!merged.isNew && !merged.changed) return
     const repaired = AdmStreamPairing.pairTabMediaEntries(this.tabMedia.get(tabId)?.values())
     const toBroadcast = new Map()
     if (merged.changed) toBroadcast.set(merged.entry.mediaUrl, merged.entry)

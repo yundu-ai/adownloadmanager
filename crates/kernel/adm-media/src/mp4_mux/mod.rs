@@ -8,6 +8,7 @@
 //! 3. Lightweight track inspection (`inspect_mp4_tracks`) to detect whether a video already
 //!    carries an audio track before pairing/muxing.
 
+mod defrag;
 mod fmp4;
 mod inspect;
 mod regular;
@@ -16,7 +17,7 @@ mod regular;
 #[path = "mod_tests.rs"]
 mod tests;
 
-pub use inspect::{inspect_mp4_tracks, inspect_mp4_tracks_reader, Mp4TrackSummary};
+pub use inspect::{Mp4TrackSummary, inspect_mp4_tracks, inspect_mp4_tracks_reader};
 pub(crate) use inspect::{
     read_mvhd_timescale_duration, rewrite_mvhd_header, rewrite_trak_id_and_timescale,
     scale_duration, select_trak_by_handler, trak_id, trak_timescale,
@@ -92,9 +93,7 @@ pub fn parse_boxes(data: &[u8]) -> Result<Vec<Mp4Box>, Mp4MuxError> {
         let box_type: [u8; 4] = data[pos + 4..pos + 8].try_into().unwrap();
         let (header_len, box_len) = if size32 == 1 {
             if pos + 16 > data.len() {
-                return Err(Mp4MuxError::Malformed(
-                    "truncated 64-bit box header".into(),
-                ));
+                return Err(Mp4MuxError::Malformed("truncated 64-bit box header".into()));
             }
             let size64 = u64::from_be_bytes(data[pos + 8..pos + 16].try_into().unwrap());
             (16usize, size64 as usize)
@@ -140,9 +139,7 @@ pub(crate) fn scan_top_level_boxes<R: Read + Seek>(
         let box_type: [u8; 4] = hdr[4..8].try_into().unwrap();
         let (header_len, box_len) = if size32 == 1 {
             if pos + 16 > total_len {
-                return Err(Mp4MuxError::Malformed(
-                    "truncated 64-bit box header".into(),
-                ));
+                return Err(Mp4MuxError::Malformed("truncated 64-bit box header".into()));
             }
             reader.read_exact(&mut ext)?;
             (16u64, u64::from_be_bytes(ext))
@@ -262,7 +259,14 @@ pub fn mux_fmp4_readers<RV: Read + Seek, RA: Read + Seek, W: Write>(
     let a_has_moof = a_spans.iter().any(|s| &s.box_type == b"moof");
 
     match (v_has_moof, a_has_moof) {
-        (true, true) => fmp4::mux_fragmented_readers(video, audio, &v_spans, &a_spans, out),
+        (true, true) => {
+            if let Some(written) =
+                defrag::try_defrag_mux_readers(video, audio, &v_spans, &a_spans, out)?
+            {
+                return Ok(written);
+            }
+            fmp4::mux_fragmented_readers(video, audio, &v_spans, &a_spans, out)
+        }
         (false, false) => regular::mux_regular_mp4_readers(video, audio, &v_spans, &a_spans, out),
         _ => Err(Mp4MuxError::Malformed(
             "cannot pure-Rust mux mixed fragmented and non-fragmented MP4 inputs".into(),

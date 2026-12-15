@@ -9,6 +9,8 @@
   "panel_err_download_failed": "发送到 ADM 失败，请重试",
   "panel_hide_once": "本次隐藏",
   "panel_hide_site": "此站点不再显示",
+  "panel_drag_tooltip": "拖动移动位置（双击恢复默认）",
+  "panel_reset_pos": "恢复默认位置",
   "panel_probing": "正在探测流媒体清晰度...",
   "panel_streams_header": "已检测到多个流与媒体文件",
   "panel_audio_label": "音轨",

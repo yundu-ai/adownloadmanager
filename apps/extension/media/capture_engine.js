@@ -266,14 +266,41 @@
     return null
   }
 
+  const URL_PAT_CACHE = new Map()
+  const PARSE_FAILED = Symbol("parse_failed")
+  const parsedResponseCache = new WeakMap()
+
   function matchUrlPat(url, pat) {
     const u = String(url || ""),
       p = String(pat || "")
     if (!u || !p) return false
+    let compiled = URL_PAT_CACHE.get(p)
+    if (compiled === undefined) {
+      try {
+        compiled = { re: new RegExp(p, "i"), sub: null }
+      } catch {
+        compiled = { re: null, sub: p.toLowerCase() }
+      }
+      URL_PAT_CACHE.set(p, compiled)
+      if (URL_PAT_CACHE.size > 128) URL_PAT_CACHE.delete(URL_PAT_CACHE.keys().next().value)
+    }
+    return compiled.re ? compiled.re.test(u) : u.toLowerCase().includes(compiled.sub)
+  }
+
+  function parseResponseJsonCached(r) {
+    if (r.json !== undefined) return r.json
+    if (typeof r.text !== "string") return null
+    const cached = parsedResponseCache.get(r)
+    if (cached !== undefined && cached.text === r.text) {
+      return cached.value === PARSE_FAILED ? null : cached.value
+    }
     try {
-      return new RegExp(p, "i").test(u)
+      const parsed = JSON.parse(r.text)
+      parsedResponseCache.set(r, { text: r.text, value: parsed })
+      return parsed
     } catch {
-      return u.toLowerCase().includes(p.toLowerCase())
+      parsedResponseCache.set(r, { text: r.text, value: PARSE_FAILED })
+      return null
     }
   }
 
@@ -443,14 +470,7 @@
       for (let i = (ctx.responses || []).length - 1; i >= 0; i--) {
         const r = ctx.responses[i]
         if (!r || (pats.length && !pats.some((p) => matchUrlPat(r.url, p)))) continue
-        let parsed = r.json
-        if (parsed === undefined && typeof r.text === "string") {
-          try {
-            parsed = JSON.parse(r.text)
-          } catch {
-            continue
-          }
-        }
+        const parsed = parseResponseJsonCached(r)
         if (parsed && typeof parsed === "object") parsedList.push(parsed)
       }
       if (!parsedList.length) return null
@@ -716,23 +736,43 @@
       entries,
       extraSubtitles,
       applied: true,
-      enrichment: { filename, title, category, subdirectory, tags, metadata, matchedPluginIds },
+      enrichment: {
+        filename,
+        title,
+        category,
+        subdirectory,
+        tags,
+        metadata,
+        matchedPluginIds,
+        preferredMediaUrls: Array.from(prefIdx.keys()),
+        excludeMediaUrls: Array.from(excludeSet),
+      },
     }
   }
 
   function createPageCaptureBuffer(maxResponses = 16) {
     const globals = {},
       responses = []
+    const MAX_GLOBALS_KEYS = 32
     return {
       globals,
       responses,
       mergeGlobals(snap) {
-        if (snap && typeof snap === "object")
-          for (const [k, v] of Object.entries(snap)) if (!FORBIDDEN.has(k) && v !== undefined) globals[k] = v
+        if (snap && typeof snap === "object") {
+          for (const [k, v] of Object.entries(snap)) {
+            if (FORBIDDEN.has(k) || v === undefined) continue
+            if (!hasOwn(globals, k) && Object.keys(globals).length >= MAX_GLOBALS_KEYS) continue
+            globals[k] = v
+          }
+        }
       },
       recordResponse(url, text) {
         if (!url || !text) return
-        responses.push({ url: String(url), text: String(text).slice(0, 200_000) })
+        const u = String(url)
+        const clipped = String(text).slice(0, 200_000)
+        const idx = responses.findIndex((r) => r.url === u)
+        if (idx >= 0) responses.splice(idx, 1)
+        responses.push({ url: u, text: clipped })
         if (responses.length > maxResponses) responses.splice(0, responses.length - maxResponses)
       },
       reset() {

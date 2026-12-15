@@ -43,7 +43,7 @@ function renderSizeCellText(url) {
 
 function render() {
   const list = currentFiltered()
-  tbody.innerHTML = ""
+  const frag = document.createDocumentFragment()
   for (const item of list) {
     const tr = document.createElement("tr")
     const tdChk = document.createElement("td")
@@ -72,13 +72,14 @@ function render() {
     tdUrl.textContent = item.url
 
     tr.append(tdChk, tdName, tdExt, tdCat, tdSize, tdUrl)
-    tbody.appendChild(tr)
+    frag.appendChild(tr)
   }
-  updateSubmitLabel()
+  tbody.replaceChildren(frag)
+  updateSubmitLabel(list)
 }
 
-function updateSubmitLabel() {
-  const visible = currentFiltered()
+function updateSubmitLabel(visibleList = null) {
+  const visible = visibleList || currentFiltered()
   const selected = visible.filter((i) => checkedUrls.has(i.url))
   let totalBytes = 0
   let knownCount = 0
@@ -168,9 +169,18 @@ async function init() {
   }
 }
 
-patternInput.addEventListener("input", render)
-kwInput.addEventListener("input", render)
-extsInput.addEventListener("input", render)
+let filterRenderTimer = null
+function scheduleRender() {
+  if (filterRenderTimer) clearTimeout(filterRenderTimer)
+  filterRenderTimer = setTimeout(() => {
+    filterRenderTimer = null
+    render()
+  }, 80)
+}
+
+patternInput.addEventListener("input", scheduleRender)
+kwInput.addEventListener("input", scheduleRender)
+extsInput.addEventListener("input", scheduleRender)
 catSelect.addEventListener("change", render)
 hideWebPagesChk.addEventListener("change", render)
 

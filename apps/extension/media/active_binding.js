@@ -1,12 +1,14 @@
 // Active <video>/<audio> to real Media Stream URL binding engine (direct src + MSE blob fingerprint).
 // Shared across content scripts, background bridge, and Node tests (zero site hardcoding).
 ;(function (root) {
+  const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"))
+
   function toHexPrefix(u8, offset, len) {
     const end = Math.min(u8.length, offset + len)
     if (end - offset < 16) return ""
     let out = ""
     for (let i = offset; i < end; i++) {
-      out += u8[i].toString(16).padStart(2, "0")
+      out += HEX[u8[i]]
     }
     return out
   }
@@ -69,27 +71,56 @@
 
   function createBlobBindingTracker(maxBlobs = 64) {
     const blobToUrls = new Map()
+    const blobToKeys = new Map()
     const urlToBlob = new Map()
+    const MAX_URLS_PER_BLOB = 64
+
+    function evictBlob(blobKey) {
+      blobToUrls.delete(blobKey)
+      const indexed = blobToKeys.get(blobKey)
+      if (indexed) {
+        for (const k of indexed) {
+          if (urlToBlob.get(k) === blobKey) urlToBlob.delete(k)
+        }
+        blobToKeys.delete(blobKey)
+      }
+    }
 
     function bind(blobUrl, mediaUrl) {
       const b = String(blobUrl || "").trim()
       const m = String(mediaUrl || "").trim()
       if (!b || !m) return false
       let set = blobToUrls.get(b)
+      let keySet = blobToKeys.get(b)
       if (!set) {
         set = new Set()
+        keySet = new Set()
         blobToUrls.set(b, set)
+        blobToKeys.set(b, keySet)
         if (blobToUrls.size > maxBlobs) {
           const oldest = blobToUrls.keys().next().value
-          blobToUrls.delete(oldest)
+          evictBlob(oldest)
         }
       }
       const added = !set.has(m)
-      set.add(m)
+      if (added) {
+        if (set.size >= MAX_URLS_PER_BLOB) {
+          const oldestUrl = set.values().next().value
+          set.delete(oldestUrl)
+        }
+        set.add(m)
+      }
       const keys = normalizeMediaUrlKeys(m)
       urlToBlob.set(keys.exact, b)
-      if (keys.canonical) urlToBlob.set(keys.canonical, b)
-      if (keys.pathKey && keys.pathKey.length > 24) urlToBlob.set(keys.pathKey, b)
+      keySet.add(keys.exact)
+      if (keys.canonical) {
+        urlToBlob.set(keys.canonical, b)
+        keySet.add(keys.canonical)
+      }
+      if (keys.pathKey && keys.pathKey.length > 24) {
+        urlToBlob.set(keys.pathKey, b)
+        keySet.add(keys.pathKey)
+      }
       return added
     }
 

@@ -331,9 +331,48 @@
     }
   }
 
+  function clampPanelPosition(pos, panelSize, viewport, margin = 8) {
+    const pad = Math.max(0, Number(margin) || 8)
+    const vw = Math.max(120, Number(viewport?.width) || 1280)
+    const vh = Math.max(80, Number(viewport?.height) || 720)
+    const pw = Math.max(40, Number(panelSize?.width) || 120)
+    const ph = Math.max(24, Number(panelSize?.height) || 32)
+    const maxLeft = Math.max(pad, vw - pw - pad)
+    const maxTop = Math.max(pad, vh - ph - pad)
+    const left = Math.min(Math.max(Number(pos?.left) || pad, pad), maxLeft)
+    const top = Math.min(Math.max(Number(pos?.top) || pad, pad), maxTop)
+    return { left: Math.round(left), top: Math.round(top) }
+  }
+
+  function computeMenuPlacement(barRect, viewport, menuSize = { width: 300, height: 340 }) {
+    const vw = Math.max(200, Number(viewport?.width) || 1280)
+    const vh = Math.max(120, Number(viewport?.height) || 720)
+    const mw = Math.max(160, Number(menuSize?.width) || 300)
+    const mh = Math.max(120, Number(menuSize?.height) || 340)
+    const top = Number(barRect?.top) || 0
+    const bottom = Number(barRect?.bottom) || top + 32
+    const left = Number(barRect?.left) || 0
+    const right = Number(barRect?.right) || left + 120
+
+    const spaceBelow = vh - bottom - 12
+    const spaceAbove = top - 12
+    const openUp = spaceBelow < Math.min(mh, 260) && spaceAbove > spaceBelow
+
+    const spaceLeftAligned = vw - left - 12
+    const spaceRightAligned = right - 12
+    const alignLeft = spaceRightAligned < mw && spaceLeftAligned > spaceRightAligned
+    return { openUp, alignLeft }
+  }
+
   const SHADOW_PANEL_STYLES = `
     .adm-wrap { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; }
-    .adm-bar { display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden; box-shadow: 0 3px 10px rgba(0,0,0,0.38); border: 1px solid rgba(255,255,255,0.22); }
+    .adm-wrap.align-left { align-items: flex-start; }
+    .adm-wrap.open-up { flex-direction: column-reverse; }
+    .adm-bar { display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden; box-shadow: 0 3px 10px rgba(0,0,0,0.38); border: 1px solid rgba(255,255,255,0.22); user-select: none; touch-action: none; }
+    .adm-bar.dragging { cursor: grabbing; opacity: 0.92; box-shadow: 0 8px 24px rgba(0,0,0,0.52); }
+    .adm-drag-handle { background: rgba(15, 23, 42, 0.88); color: #94a3b8; border: 0; border-right: 1px solid rgba(255,255,255,0.16); padding: 0 6px; font-size: 12px; cursor: grab; display: inline-flex; align-items: center; line-height: 1; touch-action: none; user-select: none; }
+    .adm-drag-handle:hover { background: #0f172a; color: #f8fafc; }
+    .adm-bar.dragging .adm-drag-handle, .adm-bar.dragging .adm-btn { cursor: grabbing; }
     .adm-btn { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; border: 0; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .adm-btn:hover { background: #1d4ed8; }
     .adm-btn.live { background: linear-gradient(135deg, #dc2626, #b91c1c); }
@@ -342,9 +381,11 @@
     .adm-hide-btn { background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 0; border-left: 1px solid rgba(255,255,255,0.18); padding: 0 7px; font-size: 13px; font-weight: 700; cursor: pointer; line-height: 1; }
     .adm-hide-btn:hover { background: #0f172a; color: #fff; }
     .adm-toast { margin-top: 4px; background: #14532d; color: #dcfce7; border: 1px solid #22c55e; border-radius: 6px; padding: 5px 9px; font-size: 11px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.35); display: none; }
+    .adm-wrap.open-up .adm-toast { margin-top: 0; margin-bottom: 4px; }
     .adm-toast.error { background: #7f1d1d; color: #fecaca; border-color: #ef4444; }
     .adm-toast.show { display: block; }
     .adm-menu { margin-top: 4px; min-width: 260px; max-width: 360px; max-height: 340px; overflow-y: auto; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.48); padding: 7px; display: none; }
+    .adm-wrap.open-up .adm-menu { margin-top: 0; margin-bottom: 4px; }
     .adm-menu.open { display: block; }
     .adm-tabs-title { color: #94a3b8; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 4px 2px; }
     .adm-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; padding-bottom: 6px; border-bottom: 1px solid #1e293b; }
@@ -408,9 +449,17 @@
     menuEl.appendChild(tabs)
   }
 
-  function appendPanelMenuFooter(menuEl, t, onHideOnce, onHideSite) {
+  function appendPanelMenuFooter(menuEl, t, onHideOnce, onHideSite, onResetPosition) {
     const footer = document.createElement("div")
     footer.className = "adm-footer"
+    if (typeof onResetPosition === "function") {
+      const resetBtn = document.createElement("button")
+      resetBtn.type = "button"
+      resetBtn.className = "adm-footer-btn"
+      resetBtn.textContent = t("panel_reset_pos", "Reset position")
+      resetBtn.addEventListener("click", onResetPosition)
+      footer.appendChild(resetBtn)
+    }
     const hideOnceBtn = document.createElement("button")
     hideOnceBtn.type = "button"
     hideOnceBtn.className = "adm-footer-btn"
@@ -499,6 +548,8 @@
         ? enrichViewApi.decorateMenuModel(buildPanelMenuModel(probeResult, entry), entry)
         : buildPanelMenuModel(probeResult, entry),
     computeFloatingButtonAppearance,
+    clampPanelPosition,
+    computeMenuPlacement,
     appendStreamTabsToMenu,
     appendPanelMenuFooter,
     appendPopupPairedAudioRow,

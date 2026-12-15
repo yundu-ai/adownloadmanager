@@ -94,6 +94,11 @@
   function applyEnrichmentToPanel(panel, payload) {
     if (!panel || !payload) return false
     if (Array.isArray(payload.entries) && payload.entries.length > 0) {
+      const excluded = new Set(
+        (Array.isArray(payload.enrichment?.excludeMediaUrls) ? payload.enrichment.excludeMediaUrls : [])
+          .map((u) => String(u || "").trim())
+          .filter(Boolean),
+      )
       const nextMap = new Map()
       for (const item of payload.entries) {
         if (!item?.mediaUrl) continue
@@ -101,7 +106,21 @@
         const isDrm = Boolean(
           prev?.isDrmHint || prev?.drmProtected || item.isDrmHint || item.drmProtected || item.drm_protected,
         )
-        nextMap.set(item.mediaUrl, { ...prev, ...item, isDrmHint: isDrm, drmProtected: isDrm })
+        const boundBlobUrl =
+          prev?.boundBlobUrl || item.boundBlobUrl || panel.blobTracker?.getBlobForMediaUrl?.(item.mediaUrl) || null
+        nextMap.set(item.mediaUrl, {
+          ...prev,
+          ...item,
+          boundBlobUrl,
+          isDrmHint: isDrm,
+          drmProtected: isDrm,
+        })
+      }
+      // Preserve freshly sniffed local streams that arrived while enrichment was in flight
+      for (const [url, prev] of panel.mediaItems.entries()) {
+        if (!nextMap.has(url) && !excluded.has(url)) {
+          nextMap.set(url, prev)
+        }
       }
       if (nextMap.size > 0) {
         panel.mediaItems = nextMap
@@ -123,24 +142,31 @@
     let enrichTimer = null
     let lastEnrichSig = ""
     let hasCaptureTarget = false
+    let responseSeq = 0
+    let noopHost = ""
     const captureBuf = root.AdmCapture?.createPageCaptureBuffer?.() || null
 
     function schedule(force = false) {
       if (!hasCaptureTarget || !root.AdmCapture) return
+      if (matchedCaptureRules.length === 0 && noopHost && noopHost === location.hostname) return
       if (force) lastEnrichSig = ""
       if (enrichTimer) clearTimeout(enrichTimer)
       enrichTimer = setTimeout(() => {
         enrichTimer = null
+        if (matchedCaptureRules.length === 0 && noopHost && noopHost === location.hostname) return
         const pageTitle = typeof extractPageTitleFn === "function" ? extractPageTitleFn() : document.title || ""
-        const snap = root.AdmCapture.collectFieldsForRules(matchedCaptureRules, {
-          document,
-          pageUrl: location.href,
-          pageTitle,
-          globals: captureBuf?.globals,
-          responses: captureBuf?.responses,
-        })
+        const snap =
+          matchedCaptureRules.length > 0
+            ? root.AdmCapture.collectFieldsForRules(matchedCaptureRules, {
+                document,
+                pageUrl: location.href,
+                pageTitle,
+                globals: captureBuf?.globals,
+                responses: captureBuf?.responses,
+              })
+            : { fields: {}, rawSnapshots: {} }
         const activeMediaUrls = window.__adm_floating_bar__?.getActiveBoundUrls?.() || []
-        const sig = `${location.href}|${activeMediaUrls.join(",")}|${JSON.stringify(snap.fields)}|${(captureBuf?.responses || []).length}`
+        const sig = `${location.href}|${activeMediaUrls.join(",")}|${JSON.stringify(snap.fields)}|${responseSeq}`
         if (!force && sig === lastEnrichSig) return
         lastEnrichSig = sig
         chrome.runtime
@@ -154,7 +180,11 @@
             activeMediaUrls,
           })
           .then((resp) => {
-            if (resp?.ok) window.__adm_floating_bar__?.applyEnrichment?.(resp)
+            if (resp?.noop && matchedCaptureRules.length === 0) {
+              noopHost = location.hostname
+              return
+            }
+            if (resp?.ok && !resp.noop) window.__adm_floating_bar__?.applyEnrichment?.(resp)
           })
           .catch(() => {})
       }, 220)
@@ -164,6 +194,7 @@
       getRules: () => matchedCaptureRules,
       getInspectRules: (fallbackRules) => (matchedCaptureRules.length > 0 ? matchedCaptureRules : fallbackRules || []),
       syncRules(captureRules, allLegacyRules, fallbackRules) {
+        noopHost = ""
         matchedCaptureRules = root.AdmCapture
           ? root.AdmCapture.matchCaptureRulesForHost(location.hostname, captureRules || [], allLegacyRules || [])
           : fallbackRules || []
@@ -179,6 +210,7 @@
       },
       onRuleResponse(url, text) {
         captureBuf?.recordResponse(url, text)
+        responseSeq++
         schedule(false)
       },
       schedule,

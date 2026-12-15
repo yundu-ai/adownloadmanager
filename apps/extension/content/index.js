@@ -5,20 +5,86 @@
   if (window.__adm_cs_init__) return
   window.__adm_cs_init__ = true
 
+  const MAX_REPORTED_URLS = 256
+  const MAX_SELECTION_SCAN_NODES = 4000
+  const MAX_SELECTION_TEXT_SCAN = 200_000
+  const LINK_SELECTOR = "a[href], video[src], video source[src], audio[src], audio source[src], img[src]"
+
   let matchedRules = []
   let forceCaptureHotkey = "Alt+Shift"
   let bypassCaptureHotkey = "Alt"
+  let needsPlainKeyTracking = false
   let mediaPanelSettings = globalThis.AdmMediaFilter
     ? globalThis.AdmMediaFilter.normalizeMediaPanelSettings(null)
     : null
   let currentModifierMode = "normal"
   let domScanTimer = null
+  let lastDomTracksSig = ""
+  let lastSubtitlePayloadSig = ""
+  let lastSpaRouteKey = computeSpaRouteKey(location.href)
   const reportedDomUrls = new Set()
+  const reportedMediaSigs = new Map()
+  const seenTabMediaUrls = new Set()
   const heldKeys = new Set()
   let latestTimedtextContext = null
   const tabSubtitleState = { tracks: [], translationLanguages: [] }
+  const liveVideos = document.getElementsByTagName("video")
+  const liveAudios = document.getElementsByTagName("audio")
+  const liveTracks = document.getElementsByTagName("track")
   const captureEnricher = globalThis.AdmEnrichmentView?.createCaptureEnrichCoordinator?.(extractPageTitle) || null
   if (captureEnricher) window.__adm_capture_enricher__ = captureEnricher
+
+  function computeSpaRouteKey(rawUrl) {
+    try {
+      const u = new URL(String(rawUrl || ""))
+      u.hash = ""
+      u.searchParams.delete("modal_id")
+      return `${u.origin}${u.pathname}${u.search}`
+    } catch {
+      return String(rawUrl || "").split("#")[0]
+    }
+  }
+
+  function handlePossibleSpaNavigation() {
+    const nextKey = computeSpaRouteKey(location.href)
+    if (nextKey === lastSpaRouteKey) return
+    lastSpaRouteKey = nextKey
+    lastDomTracksSig = ""
+    lastSubtitlePayloadSig = ""
+    reportedDomUrls.clear()
+    tabSubtitleState.tracks = []
+    tabSubtitleState.translationLanguages = []
+    latestTimedtextContext = null
+    window.__adm_floating_bar__?.setSubtitles?.({
+      tracks: [],
+      translationLanguages: [],
+      timedtextContext: null,
+      pageUrl: location.href,
+      pageTitle: extractPageTitle(),
+    })
+    scheduleDomMediaScan()
+    captureEnricher?.schedule?.(true)
+  }
+
+  function addBoundedSet(set, val, limit) {
+    if (set.has(val)) return false
+    set.add(val)
+    if (set.size > limit) set.delete(set.values().next().value)
+    return true
+  }
+
+  function updatePlainKeyTrackingFlag() {
+    if (!globalThis.AdmBulk?.parseHotkeyCombo) {
+      needsPlainKeyTracking = false
+      return
+    }
+    const f = globalThis.AdmBulk.parseHotkeyCombo(forceCaptureHotkey, "Alt+Shift")
+    const b = globalThis.AdmBulk.parseHotkeyCombo(bypassCaptureHotkey, "Alt")
+    needsPlainKeyTracking = Boolean(
+      (f && !f.disabled && f.key && !f.alt && !f.shift && !f.ctrl && !f.meta) ||
+      (b && !b.disabled && b.key && !b.alt && !b.shift && !b.ctrl && !b.meta),
+    )
+  }
 
   // Inject MAIN-world MSE binder & media sniffer at document_start
   try {
@@ -100,6 +166,15 @@
     }
     if (!mediaKind) return
 
+    const sig = `${mediaKind}|${sizeBytes ?? ""}|${isLive ? 1 : 0}|${isDrmHint ? 1 : 0}|${label || ""}`
+    const prevSig = reportedMediaSigs.get(mediaUrl)
+    if (prevSig === sig) return
+    reportedMediaSigs.set(mediaUrl, sig)
+    if (reportedMediaSigs.size > MAX_REPORTED_URLS) {
+      reportedMediaSigs.delete(reportedMediaSigs.keys().next().value)
+    }
+    addBoundedSet(seenTabMediaUrls, mediaUrl, MAX_REPORTED_URLS)
+
     const entry = {
       mediaUrl,
       mediaKind,
@@ -130,6 +205,9 @@
     if (Array.isArray(translationLanguages) && translationLanguages.length > 0) {
       tabSubtitleState.translationLanguages = translationLanguages
     }
+    const sig = `${tabSubtitleState.tracks.map((t) => `${t.protocol}:${t.url}`).join("\n")}|${tabSubtitleState.translationLanguages.length}|${latestTimedtextContext?.pot || ""}`
+    if (sig === lastSubtitlePayloadSig) return
+    lastSubtitlePayloadSig = sig
     const payload = {
       kind: "subtitles_sniffed",
       tracks: tabSubtitleState.tracks,
@@ -146,19 +224,26 @@
   }
 
   function scanDomMedia() {
-    if (globalThis.AdmSubtitles && document?.querySelectorAll) {
-      const trackEls = Array.from(document.querySelectorAll("video track[src], audio track[src]"))
-      if (trackEls.length > 0) {
-        const subTracks = globalThis.AdmSubtitles.extractDomTrackSubtitles(
-          trackEls.map((el) => ({
-            src: el.getAttribute("src"),
-            srclang: el.getAttribute("srclang") || "",
-            label: el.getAttribute("label") || "",
-            kind: el.getAttribute("kind") || "subtitles",
-            default: el.hasAttribute("default"),
-          })),
-          location.href,
-        )
+    if (liveVideos.length === 0 && liveAudios.length === 0 && liveTracks.length === 0) return
+    if (globalThis.AdmSubtitles && liveTracks.length > 0) {
+      const descriptors = []
+      let sig = ""
+      for (let i = 0; i < liveTracks.length; i++) {
+        const el = liveTracks[i]
+        const src = el.getAttribute("src")
+        if (!src) continue
+        const parentTag = el.parentElement?.tagName
+        if (parentTag !== "VIDEO" && parentTag !== "AUDIO") continue
+        const srclang = el.getAttribute("srclang") || ""
+        const label = el.getAttribute("label") || ""
+        const kind = el.getAttribute("kind") || "subtitles"
+        const isDef = el.hasAttribute("default")
+        sig += `${src}\0${srclang}\0${label}\0${kind}\n`
+        descriptors.push({ src, srclang, label, kind, default: isDef })
+      }
+      if (descriptors.length > 0 && sig !== lastDomTracksSig) {
+        lastDomTracksSig = sig
+        const subTracks = globalThis.AdmSubtitles.extractDomTrackSubtitles(descriptors, location.href)
         if (subTracks.length > 0) reportSniffedSubtitles(subTracks, [], null, null)
       }
     }
@@ -170,8 +255,7 @@
       mediaPanelSettings,
     )
     for (const item of found) {
-      if (reportedDomUrls.has(item.mediaUrl)) continue
-      reportedDomUrls.add(item.mediaUrl)
+      if (!addBoundedSet(reportedDomUrls, item.mediaUrl, MAX_REPORTED_URLS)) continue
       reportSniffedMedia(item, true)
     }
   }
@@ -181,7 +265,7 @@
     domScanTimer = setTimeout(() => {
       domScanTimer = null
       scanDomMedia()
-    }, 450)
+    }, 600)
   }
 
   function syncSiteRules(allRules, autoBest, forceHotkey, bypassHotkey, mediaPanel, subtitlePreferences, captureRules) {
@@ -200,49 +284,78 @@
     if (typeof bypassHotkey === "string" && bypassHotkey.trim()) {
       bypassCaptureHotkey = bypassHotkey.trim()
     }
+    updatePlainKeyTrackingFlag()
     if (mediaPanel !== undefined && globalThis.AdmMediaFilter) {
       mediaPanelSettings = globalThis.AdmMediaFilter.normalizeMediaPanelSettings(mediaPanel)
       window.__adm_floating_bar__?.setMediaPanelSettings(mediaPanelSettings)
       window.__adm_selection_bubble__?.setMediaPanelSettings(mediaPanelSettings)
       reportedDomUrls.clear()
+      reportedMediaSigs.clear()
       scheduleDomMediaScan()
     }
     captureEnricher?.syncRules(captureRules, allRules, matchedRules)
     pushRulesToMainWorld()
   }
 
-  function collectDomLinks(scope) {
-    const raw = []
-    function pushNodeLinks(root) {
-      if (!root?.querySelectorAll) return
-      for (const a of root.querySelectorAll("a[href]")) {
-        raw.push({ href: a.getAttribute("href"), text: a.textContent || "", kind: "link" })
-      }
-      for (const m of root.querySelectorAll("video[src], video source[src]")) {
-        raw.push({ href: m.getAttribute("src"), text: "", kind: "video" })
-      }
-      for (const m of root.querySelectorAll("audio[src], audio source[src]")) {
-        raw.push({ href: m.getAttribute("src"), text: "", kind: "audio" })
-      }
-      for (const img of root.querySelectorAll("img[src]")) {
-        raw.push({ href: img.getAttribute("src"), text: img.getAttribute("alt") || "", kind: "image" })
+  function pushElementLink(el, raw) {
+    const tag = el.tagName
+    if (tag === "A") {
+      raw.push({ href: el.getAttribute("href"), text: el.textContent || "", kind: "link" })
+    } else if (tag === "IMG") {
+      raw.push({ href: el.getAttribute("src"), text: el.getAttribute("alt") || "", kind: "image" })
+    } else if (tag === "VIDEO") {
+      raw.push({ href: el.getAttribute("src"), text: "", kind: "video" })
+    } else if (tag === "AUDIO") {
+      raw.push({ href: el.getAttribute("src"), text: "", kind: "audio" })
+    } else if (tag === "SOURCE") {
+      const parentTag = el.parentElement?.tagName
+      if (parentTag === "VIDEO" || parentTag === "AUDIO") {
+        raw.push({ href: el.getAttribute("src"), text: "", kind: parentTag === "VIDEO" ? "video" : "audio" })
       }
     }
+  }
 
+  function collectDomLinks(scope) {
+    const raw = []
     if (scope === "selection") {
       const sel = window.getSelection()
-      if (sel && sel.rangeCount > 0) {
+      if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+        const visitedEls = new Set()
         for (let i = 0; i < sel.rangeCount; i++) {
-          const frag = sel.getRangeAt(i).cloneContents()
-          pushNodeLinks(frag)
+          const range = sel.getRangeAt(i)
+          const ancestor = range.commonAncestorContainer
+          const anchorWrap = (ancestor.nodeType === 1 ? ancestor : ancestor.parentElement)?.closest?.("a[href]")
+          if (anchorWrap && !visitedEls.has(anchorWrap)) {
+            visitedEls.add(anchorWrap)
+            pushElementLink(anchorWrap, raw)
+          }
+          if (ancestor.nodeType === 1 && typeof ancestor.querySelectorAll === "function") {
+            const candidates = ancestor.querySelectorAll(LINK_SELECTOR)
+            const limit = Math.min(candidates.length, MAX_SELECTION_SCAN_NODES)
+            for (let j = 0; j < limit; j++) {
+              const el = candidates[j]
+              if (visitedEls.has(el)) continue
+              try {
+                if (!range.intersectsNode(el)) continue
+              } catch {
+                continue
+              }
+              visitedEls.add(el)
+              pushElementLink(el, raw)
+            }
+          }
         }
-        const text = sel.toString() || ""
-        for (const m of text.matchAll(/https?:\/\/[^\s"'<>()]+/gi)) {
-          raw.push({ href: m[0], text: "", kind: "link" })
+        const text = (sel.toString() || "").slice(0, MAX_SELECTION_TEXT_SCAN)
+        if (text.includes("http://") || text.includes("https://") || /https?:\/\//i.test(text)) {
+          for (const m of text.matchAll(/https?:\/\/[^\s"'<>()]+/gi)) {
+            raw.push({ href: m[0], text: "", kind: "link" })
+          }
         }
       }
-    } else {
-      pushNodeLinks(document)
+    } else if (document?.querySelectorAll) {
+      for (const el of document.querySelectorAll(LINK_SELECTOR)) {
+        pushElementLink(el, raw)
+      }
     }
 
     return globalThis.AdmBulk ? globalThis.AdmBulk.extractLinksFromEntries(raw, location.href) : []
@@ -268,14 +381,42 @@
     })
     .catch(() => {})
 
+  function mutationMayAddMedia(mutations) {
+    if (liveVideos.length === 0 && liveAudios.length === 0 && liveTracks.length === 0) return false
+    for (let i = 0; i < mutations.length; i++) {
+      const added = mutations[i].addedNodes
+      for (let j = 0; j < added.length; j++) {
+        const n = added[j]
+        if (n.nodeType !== 1) continue
+        const tag = n.tagName
+        if (tag === "VIDEO" || tag === "AUDIO" || tag === "SOURCE" || tag === "TRACK") return true
+        if (n.childElementCount > 0 && n.querySelector?.("video, audio, source, track")) return true
+      }
+    }
+    return false
+  }
+
   function startDomWatcher() {
     scanDomMedia()
-    if (document.body) {
-      const mo = new MutationObserver(() => scheduleDomMediaScan())
+    if (document.body && typeof MutationObserver === "function") {
+      const mo = new MutationObserver((mutations) => {
+        if (!domScanTimer && mutationMayAddMedia(mutations)) {
+          scheduleDomMediaScan()
+        }
+      })
       mo.observe(document.body, { childList: true, subtree: true })
     }
   }
-  document.addEventListener("play", () => captureEnricher?.schedule(true), true)
+  document.addEventListener(
+    "play",
+    () => {
+      handlePossibleSpaNavigation()
+      captureEnricher?.schedule(true)
+    },
+    true,
+  )
+  window.addEventListener("popstate", handlePossibleSpaNavigation)
+  window.addEventListener("hashchange", handlePossibleSpaNavigation)
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", startDomWatcher, { once: true })
   } else {
@@ -347,6 +488,14 @@
       }
     } else if (ev.data.channel === "__ADM_BLOB_BINDING__" && ev.data.blobUrl && ev.data.mediaUrl) {
       window.__adm_floating_bar__?.bindBlobMedia?.(ev.data.blobUrl, ev.data.mediaUrl, ev.data.mime)
+      chrome.runtime
+        .sendMessage({
+          kind: "media_blob_bound",
+          blobUrl: ev.data.blobUrl,
+          mediaUrl: ev.data.mediaUrl,
+          mime: ev.data.mime || "",
+        })
+        .catch(() => {})
     } else if (ev.data.channel === "__ADM_CAPTURE_SNAPSHOT__" && ev.data.globals) {
       captureEnricher?.onGlobalsSnapshot(ev.data.globals)
     } else if (ev.data.channel === "__ADM_RULE_INSPECT__" && globalThis.AdmRules) {
@@ -383,7 +532,10 @@
       )
     } else if (msg?.kind === "tab_media_detected" && msg.entry) {
       window.__adm_floating_bar__?.addMedia(msg.entry)
-      if (!msg.entry.enrichedFilename && !msg.entry.enrichedTitle) captureEnricher?.markTargetAndSchedule()
+      const isNewToTab = addBoundedSet(seenTabMediaUrls, msg.entry.mediaUrl, MAX_REPORTED_URLS)
+      if (isNewToTab && !msg.entry.enrichedFilename && !msg.entry.enrichedTitle) {
+        captureEnricher?.markTargetAndSchedule()
+      }
     } else if (msg?.kind === "tab_media_enriched") {
       window.__adm_floating_bar__?.applyEnrichment?.(msg)
     } else if (msg?.kind === "tab_subtitles_detected" && msg.state) {
@@ -404,6 +556,9 @@
 
   // Cross-platform dual hotkey tracking (customizable force & bypass combos, including Ins/Del keys)
   function computeHotkeyMode(ev) {
+    if (!needsPlainKeyTracking && !ev?.altKey && !ev?.shiftKey && !ev?.ctrlKey && !ev?.metaKey) {
+      return "normal"
+    }
     const state = {
       altKey: !!ev?.altKey,
       shiftKey: !!ev?.shiftKey,
@@ -436,23 +591,35 @@
   window.addEventListener(
     "keydown",
     (ev) => {
-      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key)
-      if (nk) heldKeys.add(nk)
-      syncModifiers(ev)
+      if (needsPlainKeyTracking || ev.altKey || ev.shiftKey || ev.ctrlKey || ev.metaKey || heldKeys.size > 0) {
+        const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key)
+        if (nk) heldKeys.add(nk)
+        syncModifiers(ev)
+      }
     },
     true,
   )
   window.addEventListener(
     "keyup",
     (ev) => {
-      const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key)
-      if (nk) heldKeys.delete(nk)
-      syncModifiers({
-        altKey: ev.altKey,
-        shiftKey: ev.shiftKey,
-        ctrlKey: ev.ctrlKey,
-        metaKey: ev.metaKey,
-      })
+      if (
+        needsPlainKeyTracking ||
+        currentModifierMode !== "normal" ||
+        heldKeys.size > 0 ||
+        ev.altKey ||
+        ev.shiftKey ||
+        ev.ctrlKey ||
+        ev.metaKey
+      ) {
+        const nk = globalThis.AdmBulk?.normalizeHotkeyKey?.(ev.key)
+        if (nk) heldKeys.delete(nk)
+        syncModifiers({
+          altKey: ev.altKey,
+          shiftKey: ev.shiftKey,
+          ctrlKey: ev.ctrlKey,
+          metaKey: ev.metaKey,
+        })
+      }
     },
     true,
   )

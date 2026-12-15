@@ -47,11 +47,14 @@ class AdmSubtitleBridge {
     return this.downSub.matchDownload(item)
   }
 
-  onHeadersReceived(details) {
+  onHeadersReceived(details, preParsedCt = null) {
     if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return
     if (typeof AdmSubtitles === "undefined") return
-    const ctHeader = details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")
-    const classified = AdmSubtitles.classifySubtitleResponse(details.url, ctHeader?.value || "", "")
+    const ctValue =
+      preParsedCt !== null
+        ? preParsedCt
+        : details.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value || ""
+    const classified = AdmSubtitles.classifySubtitleResponse(details.url, ctValue, "")
     if (!classified) return
     const track = {
       id: `net_${classified.formatHint}_${details.url.slice(-24)}`,
@@ -93,11 +96,16 @@ class AdmSubtitleBridge {
     const mergedTracks = AdmSubtitles.mergeAndDeduplicateSubtitles(prev.tracks, payload.tracks || [], {
       replaceProtocol: payload.replaceProtocol || null,
       replaceCid: payload.replaceCid || null,
-    })
+    }).slice(0, 100)
     const translationLanguages =
       Array.isArray(payload.translationLanguages) && payload.translationLanguages.length > 0
         ? payload.translationLanguages
         : prev.translationLanguages
+
+    const nextSig = `${mergedTracks.map((t) => `${t.protocol}:${t.url}`).join("\n")}|${translationLanguages.length}|${timedtextContext?.pot || ""}`
+    if (prev._sig === nextSig && prev.pageUrl === pageUrl && prev.pageTitle === pageTitle) {
+      return
+    }
 
     const next = {
       tracks: mergedTracks,
@@ -105,11 +113,22 @@ class AdmSubtitleBridge {
       pageUrl,
       pageTitle,
       timedtextContext,
+      _sig: nextSig,
     }
     this.tabSubtitles.set(tabId, next)
+    while (this.tabSubtitles.size > 200) {
+      this.tabSubtitles.delete(this.tabSubtitles.keys().next().value)
+    }
 
+    const publicState = {
+      tracks: mergedTracks,
+      translationLanguages,
+      pageUrl,
+      pageTitle,
+      timedtextContext,
+    }
     try {
-      chrome.tabs.sendMessage(tabId, { kind: "tab_subtitles_detected", state: next }).catch(() => {})
+      chrome.tabs.sendMessage(tabId, { kind: "tab_subtitles_detected", state: publicState }).catch(() => {})
     } catch {}
 
     if (mergedTracks.length > 0 && this.bridge.mode !== "disconnected") {

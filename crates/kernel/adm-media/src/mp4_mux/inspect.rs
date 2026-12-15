@@ -5,8 +5,8 @@ use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
 use super::{
-    parse_boxes, read_box_from_span, scan_top_level_boxes, serialize_children, Mp4Box, Mp4MuxError,
-    STREAM_COPY_BUF,
+    Mp4Box, Mp4MuxError, STREAM_COPY_BUF, parse_boxes, read_box_from_span, scan_top_level_boxes,
+    serialize_children,
 };
 
 /// Summary of tracks discovered inside an ISO-BMFF container.
@@ -96,7 +96,10 @@ pub(crate) fn scale_duration(dur: u64, from_ts: u32, to_ts: u32) -> u64 {
     if from_ts == 0 || to_ts == 0 || from_ts == to_ts {
         return dur;
     }
-    ((dur as u128 * to_ts as u128) / from_ts as u128) as u64
+    let num = (dur as u128)
+        .saturating_mul(to_ts as u128)
+        .saturating_add((from_ts as u128) / 2);
+    (num / from_ts as u128).min(u64::MAX as u128) as u64
 }
 
 pub(crate) fn rewrite_mvhd_header(
@@ -185,14 +188,18 @@ fn rescale_edts_payload(payload: &[u8], from_ts: u32, to_ts: u32) -> Result<Vec<
                 if version == 1 {
                     let seg_dur =
                         u64::from_be_bytes(child.payload[off..off + 8].try_into().unwrap());
-                    let scaled = scale_duration(seg_dur, from_ts, to_ts);
-                    child.payload[off..off + 8].copy_from_slice(&scaled.to_be_bytes());
+                    if seg_dur != 0 && seg_dur != u64::MAX {
+                        let scaled = scale_duration(seg_dur, from_ts, to_ts);
+                        child.payload[off..off + 8].copy_from_slice(&scaled.to_be_bytes());
+                    }
                 } else {
                     let seg_dur =
                         u32::from_be_bytes(child.payload[off..off + 4].try_into().unwrap()) as u64;
-                    let scaled =
-                        scale_duration(seg_dur, from_ts, to_ts).min(u32::MAX as u64) as u32;
-                    child.payload[off..off + 4].copy_from_slice(&scaled.to_be_bytes());
+                    if seg_dur != 0 && seg_dur != u32::MAX as u64 {
+                        let scaled =
+                            scale_duration(seg_dur, from_ts, to_ts).min(u32::MAX as u64) as u32;
+                        child.payload[off..off + 4].copy_from_slice(&scaled.to_be_bytes());
+                    }
                 }
             }
         }

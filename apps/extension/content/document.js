@@ -10,9 +10,121 @@
   const SNAPSHOT_CHANNEL = "__ADM_CAPTURE_SNAPSHOT__"
   const FORBIDDEN_GLOBALS = new Set(["__proto__", "prototype", "constructor"])
   const DEFAULT_EXTS = ["mp4", "mkv", "webm", "flv", "ts", "mp3", "aac", "m4a", "flac", "srt", "vtt"]
+  const MAX_MANIFEST_TEXT_BYTES = 256 * 1024
+  const MAX_RULE_TEXT_BYTES = 200_000
+  const MAX_RULE_CONTENT_LENGTH = 2 * 1024 * 1024
+  const MAX_PLAINTEXT_CONTENT_LENGTH = 512 * 1024
+  const PLAINTEXT_SNIFF_BYTES = 4096
+  const MAX_NOTIFIED_MEDIA = 128
+  const MAX_STRUCTURED_URLS = 256
+  const VOLATILE_PARAM_RE = /[?&](?:range|rn|rbuf|bytestart|byteend)=/i
+  const EXPLICIT_MEDIA_EXT_RE = /\.(m3u8|mpd|vtt|srt|ass|ssa|ttml|dfxp)(\?|#|$)/i
+  const BINARY_MEDIA_URL_RE =
+    /\.m4s(\?|#|$)|\/media-(?:video|audio)-|\/videoplayback\?|DASH_AUDIO|DASH_\d+|[?&]mime_type=(?:video|audio)_/i
+  const NON_MEDIA_CT_RE = /^(?:text\/html|text\/css|image\/|font\/|application\/javascript|text\/javascript)/i
+  const STREAMING_CT_RE = /^(?:text\/event-stream|multipart\/x-mixed-replace)/i
+  const RULE_INSPECT_CT_RE = /(?:application\/json|\+json|text\/plain|application\/xml|text\/xml|\+xml)/i
+  const PLAINTEXT_SKIP_URL_RE = /\/(?:log|logs|beacon|metrics|collect|telemetry|analytics|ping|heartbeat)(?:[/?#]|$)/i
+
   let activeSiteRules = []
   let activeCaptureRules = []
   let mediaPanelConfig = { custom_extensions: DEFAULT_EXTS, min_size_kb: 512 }
+  let configuredExtSet = new Set(DEFAULT_EXTS)
+  let configuredExtWildcard = false
+  let compiledRuleMatchers = []
+  let hasUnscopedRule = false
+  let hasYoutubeTimedtextRule = false
+  let declaredGlobalRoots = []
+  let initialCaptionsTimer = null
+  let snapshotTimer = null
+  let lastSnapshotSig = ""
+  const notifiedMedia = new Map()
+  const emittedStructuredUrls = new Set()
+
+  function canonicalMediaKey(rawUrl) {
+    const s = String(rawUrl || "").trim()
+    if (!s || !VOLATILE_PARAM_RE.test(s)) return s
+    try {
+      const u = new URL(s)
+      for (const k of ["range", "rn", "rbuf", "bytestart", "byteend"]) u.searchParams.delete(k)
+      return u.toString()
+    } catch {
+      return s
+    }
+  }
+
+  function rebuildCompiledRules() {
+    const all = [...activeCaptureRules, ...activeSiteRules].filter((r) => r && r.enabled !== false)
+    const matchers = []
+    const seenPatterns = new Set()
+    const roots = new Set()
+    let unscoped = false
+    let ytTimedtext = false
+
+    for (const rule of all) {
+      if (String(rule.subtitle_protocol || "") === "youtube_timedtext") ytTimedtext = true
+      const pats = [...(rule.response_url_patterns || []), ...(rule.subtitle_url_patterns || [])]
+      if (rule.fields && typeof rule.fields === "object") {
+        for (const sources of Object.values(rule.fields)) {
+          for (const src of Array.isArray(sources) ? sources : []) {
+            if (src?.kind === "response_json" && Array.isArray(src.url_patterns)) {
+              pats.push(...src.url_patterns)
+            } else if (src?.kind === "global" && src.path) {
+              const head = String(src.path).replace(/\[.*$/, "").split(".")[0].trim()
+              if (head && !FORBIDDEN_GLOBALS.has(head)) roots.add(head)
+            }
+          }
+        }
+      }
+      if (
+        pats.length === 0 &&
+        ((rule.media_json_paths && rule.media_json_paths.length > 0) ||
+          (rule.media_regexes && rule.media_regexes.length > 0) ||
+          (rule.subtitle_json_paths && rule.subtitle_json_paths.length > 0) ||
+          (rule.subtitle_regexes && rule.subtitle_regexes.length > 0))
+      ) {
+        unscoped = true
+      }
+      for (const raw of pats) {
+        const p = String(raw || "").trim()
+        if (!p || seenPatterns.has(p)) continue
+        seenPatterns.add(p)
+        try {
+          matchers.push({ re: new RegExp(p, "i"), substr: null })
+        } catch {
+          matchers.push({ re: null, substr: p.toLowerCase() })
+        }
+      }
+    }
+
+    compiledRuleMatchers = matchers
+    hasUnscopedRule = unscoped
+    hasYoutubeTimedtextRule = ytTimedtext
+    declaredGlobalRoots = Array.from(roots)
+  }
+
+  function rebuildExtConfig() {
+    const list = Array.isArray(mediaPanelConfig?.custom_extensions) ? mediaPanelConfig.custom_extensions : DEFAULT_EXTS
+    configuredExtSet = new Set(list)
+    configuredExtWildcard = configuredExtSet.has("*")
+  }
+
+  function scheduleInitialPlayerCaptions(delayMs) {
+    if (initialCaptionsTimer) clearTimeout(initialCaptionsTimer)
+    initialCaptionsTimer = setTimeout(() => {
+      initialCaptionsTimer = null
+      emitInitialPlayerCaptions()
+    }, delayMs)
+  }
+
+  function scheduleCaptureSnapshots(delayMs) {
+    if (!declaredGlobalRoots.length) return
+    if (snapshotTimer) clearTimeout(snapshotTimer)
+    snapshotTimer = setTimeout(() => {
+      snapshotTimer = null
+      emitCaptureSnapshots()
+    }, delayMs)
+  }
 
   window.addEventListener("message", (ev) => {
     if (ev.source !== window || ev.data?.channel !== RULES_CHANNEL) return
@@ -20,10 +132,31 @@
     if (Array.isArray(ev.data.captureRules)) activeCaptureRules = ev.data.captureRules
     if (ev.data.mediaPanel && typeof ev.data.mediaPanel === "object") {
       mediaPanelConfig = ev.data.mediaPanel
+      rebuildExtConfig()
     }
+    rebuildCompiledRules()
+    scheduleInitialPlayerCaptions(100)
   })
 
   function notify(url, kind, preview, isDrmHint, extra = {}) {
+    const sizeBytes = typeof extra.sizeBytes === "number" ? extra.sizeBytes : null
+    const isLive = !!extra.isLive
+    const drm = !!isDrmHint
+    if (!preview) {
+      const key = canonicalMediaKey(url)
+      const prev = notifiedMedia.get(key)
+      if (
+        prev &&
+        prev.kind === kind &&
+        prev.isLive === isLive &&
+        prev.drm === drm &&
+        (sizeBytes == null || (prev.sizeBytes != null && sizeBytes <= prev.sizeBytes))
+      ) {
+        return
+      }
+      notifiedMedia.set(key, { kind, sizeBytes: sizeBytes ?? prev?.sizeBytes ?? null, isLive, drm })
+      if (notifiedMedia.size > MAX_NOTIFIED_MEDIA) notifiedMedia.delete(notifiedMedia.keys().next().value)
+    }
     try {
       window.postMessage(
         {
@@ -31,10 +164,10 @@
           url,
           kind,
           contentType: extra.contentType || "",
-          sizeBytes: typeof extra.sizeBytes === "number" ? extra.sizeBytes : null,
+          sizeBytes,
           label: extra.label || null,
-          isDrmHint: !!isDrmHint,
-          isLive: !!extra.isLive,
+          isDrmHint: drm,
+          isLive,
           preview: preview ? String(preview).slice(0, 2048) : null,
         },
         "*",
@@ -68,75 +201,62 @@
 
   function isConfiguredExt(ext) {
     if (!ext) return false
-    const list = Array.isArray(mediaPanelConfig?.custom_extensions) ? mediaPanelConfig.custom_extensions : DEFAULT_EXTS
-    return list.includes("*") || list.includes(ext)
+    return configuredExtWildcard || configuredExtSet.has(ext)
   }
 
-  function getAllActiveRules() {
-    return [...activeCaptureRules, ...activeSiteRules].filter((r) => r && r.enabled !== false)
-  }
-
-  function collectRuleUrlPatterns(rule) {
-    const pats = [...(rule.response_url_patterns || []), ...(rule.subtitle_url_patterns || [])]
-    if (rule.fields && typeof rule.fields === "object") {
-      for (const sources of Object.values(rule.fields)) {
-        for (const src of Array.isArray(sources) ? sources : []) {
-          if (src?.kind === "response_json" && Array.isArray(src.url_patterns)) {
-            pats.push(...src.url_patterns)
-          }
-        }
+  function matchesAnyActiveRuleUrl(url) {
+    if (!compiledRuleMatchers.length) return false
+    let lower = null
+    for (let i = 0; i < compiledRuleMatchers.length; i++) {
+      const m = compiledRuleMatchers[i]
+      if (m.re) {
+        if (m.re.test(url)) return true
+      } else {
+        if (lower === null) lower = String(url || "").toLowerCase()
+        if (lower.includes(m.substr)) return true
       }
     }
-    return pats
+    return false
   }
 
-  function hasActiveSubtitleProtocol(protocol) {
-    return getAllActiveRules().some((r) => String(r.subtitle_protocol || "") === protocol)
-  }
-
-  function looksInspectableText(url, contentType) {
-    const ct = (contentType || "").toLowerCase()
-    if (/\.(m3u8|mpd|vtt|srt|ass|ssa|ttml|dfxp)(\?|#|$)/i.test(url)) return true
-    if (
-      ct.includes("mpegurl") ||
-      ct.includes("dash+xml") ||
-      ct.includes("text/vtt") ||
-      ct.includes("ttml+xml") ||
-      ct.includes("subrip") ||
-      ct.includes("text/srt") ||
-      ct.includes("application/json") ||
-      ct.includes("text/plain") ||
-      ct.includes("application/xml") ||
-      ct.includes("text/xml")
-    ) {
-      return true
-    }
-    return getAllActiveRules().some((r) =>
-      collectRuleUrlPatterns(r).some((p) => {
-        try {
-          return new RegExp(p, "i").test(url)
-        } catch {
-          return url.toLowerCase().includes(String(p).toLowerCase())
-        }
-      }),
+  function isExplicitMediaText(url, ctLower) {
+    if (EXPLICIT_MEDIA_EXT_RE.test(url)) return true
+    return (
+      ctLower.includes("mpegurl") ||
+      ctLower.includes("dash+xml") ||
+      ctLower.includes("text/vtt") ||
+      ctLower.includes("ttml+xml") ||
+      ctLower.includes("subrip") ||
+      ctLower.includes("text/srt")
     )
   }
 
-  function looksBinaryMedia(url, contentType) {
-    const ct = (contentType || "").split(";")[0].trim().toLowerCase()
-    if (ct.startsWith("video/") || ct.startsWith("audio/") || ct === "application/ogg") return true
-    if (/^(text\/html|text\/css|image\/|font\/|application\/javascript|text\/javascript)/i.test(ct)) {
-      return false
-    }
-    if (
-      /\.m4s(\?|#|$)/i.test(url) ||
-      /\/media-(?:video|audio)-/i.test(url) ||
-      /\/videoplayback\?/i.test(url) ||
-      /DASH_AUDIO|DASH_\d+/i.test(url) ||
-      /[?&]mime_type=(?:video|audio)_/i.test(url)
-    ) {
-      return true
-    }
+  function shouldInspectRuleText(url, ctLower, sizeBytes) {
+    if (!compiledRuleMatchers.length && !hasUnscopedRule) return false
+    if (sizeBytes != null && sizeBytes > MAX_RULE_CONTENT_LENGTH) return false
+    if (ctLower && !RULE_INSPECT_CT_RE.test(ctLower)) return false
+    return hasUnscopedRule || matchesAnyActiveRuleUrl(url)
+  }
+
+  function looksPlaintextMediaCandidate(url, ctBase, sizeBytes) {
+    if (ctBase !== "text/plain") return false
+    if (sizeBytes != null && sizeBytes > MAX_PLAINTEXT_CONTENT_LENGTH) return false
+    return !PLAINTEXT_SKIP_URL_RE.test(url)
+  }
+
+  function hasMediaOrSubtitleMagic(head) {
+    if (!head) return false
+    if (head.startsWith("#EXTM3U") || head.startsWith("[Script Info]")) return true
+    if (head.includes("<MPD") || head.includes("<mpd")) return true
+    if (/^WEBVTT(?:\s|$)/i.test(head)) return true
+    if (/^<\?xml[^>]*>[\s\S]{0,200}<tt\b|^<tt\b/i.test(head)) return true
+    return /^\d+\r?\n\d{2}:\d{2}:\d{2},\d{3}\s*-->/m.test(head)
+  }
+
+  function looksBinaryMedia(url, ctBase) {
+    if (ctBase.startsWith("video/") || ctBase.startsWith("audio/") || ctBase === "application/ogg") return true
+    if (NON_MEDIA_CT_RE.test(ctBase)) return false
+    if (BINARY_MEDIA_URL_RE.test(url)) return true
     const ext = extractUrlExt(url)
     return !!(ext && ext !== "m3u8" && ext !== "mpd" && isConfiguredExt(ext))
   }
@@ -161,14 +281,72 @@
     return false
   }
 
-  function classifyAndEmit(url, contentType, text, sizeBytes) {
+  async function readStreamTextBounded(body, maxBytes) {
+    if (!body?.getReader) return ""
+    const reader = body.getReader()
+    const decoder = new TextDecoder()
+    let total = 0
+    let text = ""
+    try {
+      while (total < maxBytes) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value || !value.byteLength) continue
+        const remain = maxBytes - total
+        const slice = value.byteLength > remain ? value.subarray(0, remain) : value
+        text += decoder.decode(slice, { stream: true })
+        total += slice.byteLength
+        if (total >= maxBytes) break
+      }
+      text += decoder.decode()
+    } catch {
+      // ignore stream abort/cancel errors
+    } finally {
+      reader.cancel().catch(() => {})
+    }
+    return text
+  }
+
+  async function sniffPlaintextMediaStream(body, url, ct, sizeBytes) {
+    if (!body?.getReader) return
+    const reader = body.getReader()
+    const decoder = new TextDecoder()
+    let total = 0
+    let text = ""
+    let matchedMagic = false
+    let limit = PLAINTEXT_SNIFF_BYTES
+    try {
+      while (total < limit) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value || !value.byteLength) continue
+        const remain = limit - total
+        const slice = value.byteLength > remain ? value.subarray(0, remain) : value
+        text += decoder.decode(slice, { stream: true })
+        total += slice.byteLength
+        if (!matchedMagic) {
+          const head = text.trimStart()
+          if (head.length >= 16 || total >= PLAINTEXT_SNIFF_BYTES) {
+            if (!hasMediaOrSubtitleMagic(head)) return
+            matchedMagic = true
+            limit = head.startsWith("#EXTM3U") || head.includes("<MPD") ? MAX_MANIFEST_TEXT_BYTES : 32 * 1024
+          }
+        }
+      }
+      text += decoder.decode()
+      if (matchedMagic || hasMediaOrSubtitleMagic(text.trimStart())) {
+        classifyAndEmit(url, ct, text, sizeBytes, false)
+      }
+    } catch {
+      // ignore stream abort/cancel errors
+    } finally {
+      reader.cancel().catch(() => {})
+    }
+  }
+
+  function classifyAndEmit(url, contentType, text, sizeBytes, allowRuleInspect = true) {
     const ct = (contentType || "").split(";")[0].trim().toLowerCase()
     const head = (text || "").trimStart()
-    if (hasActiveSubtitleProtocol("youtube_timedtext") && /\/api\/timedtext/i.test(url)) {
-      try {
-        window.postMessage({ channel: "__ADM_TIMEDTEXT_CONTEXT__", url }, "*")
-      } catch {}
-    }
     if (
       ct.includes("ttml+xml") ||
       /\.(ass|ssa|ttml|dfxp)(\?|#|$)/i.test(url) ||
@@ -221,19 +399,21 @@
       return
     }
 
-    if (text && getAllActiveRules().length > 0) {
-      window.postMessage(
-        {
-          channel: "__ADM_RULE_INSPECT__",
-          url,
-          text: String(text).slice(0, 200_000),
-        },
-        "*",
-      )
+    if (allowRuleInspect && text && (hasUnscopedRule || matchesAnyActiveRuleUrl(url))) {
+      try {
+        window.postMessage(
+          {
+            channel: "__ADM_RULE_INSPECT__",
+            url,
+            text: String(text).slice(0, MAX_RULE_TEXT_BYTES),
+          },
+          "*",
+        )
+      } catch {}
     }
   }
 
-  // 1. Hook window.fetch via resp.clone() (ReadableStream.tee()) on inspectable & media responses
+  // 1. Hook window.fetch with bounded stream reading (never tee unbounded JSON/SSE/media streams)
   const origFetch = window.fetch
   if (typeof origFetch === "function") {
     window.fetch = function (input) {
@@ -241,30 +421,52 @@
       const promise = origFetch.apply(this, arguments)
       return promise.then((resp) => {
         try {
-          if (resp && resp.ok && resp.body && typeof resp.clone === "function") {
+          if (
+            resp &&
+            (resp.status === 200 || resp.status === 206) &&
+            resp.type !== "opaque" &&
+            resp.body &&
+            typeof resp.clone === "function"
+          ) {
             const finalUrl = resp.url || reqUrl
             const ct = resp.headers?.get("content-type") || ""
-            const sizeBytes = parseTotalSize(resp.headers?.get("content-range"), resp.headers?.get("content-length"))
-            if (looksInspectableText(finalUrl, ct)) {
-              resp
-                .clone()
-                .text()
-                .then((txt) => classifyAndEmit(finalUrl, ct, txt, sizeBytes))
-                .catch(() => {})
-            } else if (looksBinaryMedia(finalUrl, ct)) {
-              notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, { contentType: ct, sizeBytes })
+            const ctLower = ct.toLowerCase()
+            const ctBase = ctLower.split(";")[0].trim()
+            if (STREAMING_CT_RE.test(ctBase)) return resp
+
+            if (hasYoutubeTimedtextRule && /\/api\/timedtext/i.test(finalUrl)) {
               try {
-                const reader = resp.clone().body?.getReader?.()
-                if (reader) {
-                  reader
-                    .read()
-                    .then(({ value }) => {
-                      if (value) window.__adm_mse_hook__?.recordChunk(finalUrl, ct, value)
-                      return reader.cancel().catch(() => {})
-                    })
-                    .catch(() => {})
-                }
+                window.postMessage({ channel: "__ADM_TIMEDTEXT_CONTEXT__", url: finalUrl }, "*")
               } catch {}
+            }
+
+            const sizeBytes = parseTotalSize(resp.headers?.get("content-range"), resp.headers?.get("content-length"))
+            if (isExplicitMediaText(finalUrl, ctLower)) {
+              readStreamTextBounded(resp.clone().body, MAX_MANIFEST_TEXT_BYTES).then((txt) => {
+                if (txt) classifyAndEmit(finalUrl, ct, txt, sizeBytes, true)
+              })
+            } else if (shouldInspectRuleText(finalUrl, ctLower, sizeBytes)) {
+              readStreamTextBounded(resp.clone().body, MAX_RULE_TEXT_BYTES).then((txt) => {
+                if (txt) classifyAndEmit(finalUrl, ct, txt, sizeBytes, true)
+              })
+            } else if (looksPlaintextMediaCandidate(finalUrl, ctBase, sizeBytes)) {
+              sniffPlaintextMediaStream(resp.clone().body, finalUrl, ct, sizeBytes)
+            } else if (looksBinaryMedia(finalUrl, ctBase)) {
+              notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, { contentType: ct, sizeBytes })
+              if (window.__adm_mse_hook__?.needsChunkFingerprint?.(finalUrl)) {
+                try {
+                  const reader = resp.clone().body?.getReader?.()
+                  if (reader) {
+                    reader
+                      .read()
+                      .then(({ value }) => {
+                        if (value) window.__adm_mse_hook__?.recordChunk(finalUrl, ct, value)
+                        return reader.cancel().catch(() => {})
+                      })
+                      .catch(() => {})
+                  }
+                } catch {}
+              }
             }
           }
         } catch {}
@@ -273,22 +475,76 @@
     }
   }
 
-  function readXhrHeaders(xhr) {
-    const map = {}
+  // Parse from getAllResponseHeaders() without allocating intermediate objects so unexposed
+  // CORS headers never emit Chromium's "Refused to get unsafe header" console error.
+  function readXhrMediaHeaders(xhr) {
+    let ct = ""
+    let cr = ""
+    let cl = ""
     try {
       const raw = xhr.getAllResponseHeaders() || ""
-      for (const line of raw.split(/\r?\n/)) {
-        const idx = line.indexOf(":")
-        if (idx <= 0) continue
-        const name = line.slice(0, idx).trim().toLowerCase()
-        const val = line.slice(idx + 1).trim()
-        if (name && !(name in map)) map[name] = val
+      let start = 0
+      while (start < raw.length) {
+        let end = raw.indexOf("\n", start)
+        if (end < 0) end = raw.length
+        const lineEnd = end > start && raw.charCodeAt(end - 1) === 13 ? end - 1 : end
+        const colon = raw.indexOf(":", start)
+        if (colon > start && colon < lineEnd) {
+          const name = raw.slice(start, colon).trim().toLowerCase()
+          if (name === "content-type" && !ct) ct = raw.slice(colon + 1, lineEnd).trim()
+          else if (name === "content-range" && !cr) cr = raw.slice(colon + 1, lineEnd).trim()
+          else if (name === "content-length" && !cl) cl = raw.slice(colon + 1, lineEnd).trim()
+        }
+        start = end + 1
       }
     } catch {}
-    return map
+    return { ct, sizeBytes: parseTotalSize(cr, cl) }
   }
 
-  // 2. Hook XMLHttpRequest.prototype.open/send
+  function onXhrLoad() {
+    try {
+      if (this.status !== 200 && this.status !== 206) return
+      const finalUrl = this.responseURL || this.__adm_url || ""
+      if (!finalUrl) return
+      const { ct, sizeBytes } = readXhrMediaHeaders(this)
+      const ctLower = ct.toLowerCase()
+      const ctBase = ctLower.split(";")[0].trim()
+      if (STREAMING_CT_RE.test(ctBase)) return
+
+      if (hasYoutubeTimedtextRule && /\/api\/timedtext/i.test(finalUrl)) {
+        try {
+          window.postMessage({ channel: "__ADM_TIMEDTEXT_CONTEXT__", url: finalUrl }, "*")
+        } catch {}
+      }
+
+      const explicitText = isExplicitMediaText(finalUrl, ctLower)
+      const ruleText = !explicitText && shouldInspectRuleText(finalUrl, ctLower, sizeBytes)
+      const plainCandidate = !explicitText && !ruleText && looksPlaintextMediaCandidate(finalUrl, ctBase, sizeBytes)
+
+      if (explicitText || ruleText || plainCandidate) {
+        let txt = ""
+        if (this.responseType === "" || this.responseType === "text") {
+          txt = this.responseText || ""
+        } else if (ruleText && this.responseType === "json" && this.response != null) {
+          txt = JSON.stringify(this.response)
+        }
+        if (!txt) return
+        if (plainCandidate && !hasMediaOrSubtitleMagic(txt.slice(0, PLAINTEXT_SNIFF_BYTES).trimStart())) return
+        classifyAndEmit(finalUrl, ct, txt, sizeBytes, explicitText || ruleText)
+      } else if (looksBinaryMedia(finalUrl, ctBase)) {
+        notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, { contentType: ct, sizeBytes })
+        if (
+          this.responseType === "arraybuffer" &&
+          this.response instanceof ArrayBuffer &&
+          window.__adm_mse_hook__?.needsChunkFingerprint?.(finalUrl)
+        ) {
+          window.__adm_mse_hook__?.recordChunk(finalUrl, ct, this.response)
+        }
+      }
+    } catch {}
+  }
+
+  // 2. Hook XMLHttpRequest.prototype.open/send with one shared listener (zero per-request closures)
   const origOpen = XMLHttpRequest.prototype.open
   const origSend = XMLHttpRequest.prototype.send
   XMLHttpRequest.prototype.open = function (method, url) {
@@ -296,38 +552,24 @@
     return origOpen.apply(this, arguments)
   }
   XMLHttpRequest.prototype.send = function () {
-    const url = this.__adm_url || ""
-    this.addEventListener("load", () => {
-      try {
-        if (this.status !== 200 && this.status !== 206) return
-        const finalUrl = this.responseURL || url
-        // Parse from getAllResponseHeaders() so unexposed CORS headers never emit
-        // Chromium's "Refused to get unsafe header" console error.
-        const hdrs = readXhrHeaders(this)
-        const ct = hdrs["content-type"] || ""
-        const sizeBytes = parseTotalSize(hdrs["content-range"], hdrs["content-length"])
-        if (looksInspectableText(finalUrl, ct)) {
-          const txt =
-            this.responseType === "" || this.responseType === "text"
-              ? this.responseText
-              : this.responseType === "json" && this.response != null
-                ? JSON.stringify(this.response)
-                : ""
-          classifyAndEmit(finalUrl, ct, txt, sizeBytes)
-        } else if (looksBinaryMedia(finalUrl, ct)) {
-          notify(finalUrl, extractUrlExt(finalUrl) || "", null, false, { contentType: ct, sizeBytes })
-          if (this.responseType === "arraybuffer" && this.response instanceof ArrayBuffer) {
-            window.__adm_mse_hook__?.recordChunk(finalUrl, ct, this.response)
-          }
-        }
-      } catch {}
-    })
+    if (!this.__adm_bound) {
+      this.__adm_bound = true
+      this.addEventListener("load", onXhrLoad)
+    }
     return origSend.apply(this, arguments)
   }
 
   // 3. Emit structured player DASH tracks (Bilibili __playinfo__, YouTube streamingData)
   //    and YouTube caption metadata when present.
-  const emittedStructuredUrls = new Set()
+  function markStructuredEmitted(url) {
+    if (emittedStructuredUrls.has(url)) return false
+    emittedStructuredUrls.add(url)
+    if (emittedStructuredUrls.size > MAX_STRUCTURED_URLS) {
+      emittedStructuredUrls.delete(emittedStructuredUrls.values().next().value)
+    }
+    return true
+  }
+
   function emitStructuredDashTracks() {
     try {
       const dash = window.__playinfo__?.data?.dash
@@ -335,8 +577,7 @@
         function pushBili(arr, fallbackMime) {
           for (const item of Array.isArray(arr) ? arr : []) {
             const url = item?.baseUrl || item?.base_url || item?.backupUrl?.[0]
-            if (!url || emittedStructuredUrls.has(url)) continue
-            emittedStructuredUrls.add(url)
+            if (!url || !markStructuredEmitted(url)) continue
             const mime = item.mimeType || item.mime_type || fallbackMime
             const ct = item.codecs ? `${mime}; codecs="${item.codecs}"` : mime
             const lbl = item.height ? `${item.height}p` : null
@@ -354,8 +595,7 @@
       const formats = window.ytInitialPlayerResponse?.streamingData?.adaptiveFormats
       for (const f of Array.isArray(formats) ? formats : []) {
         const url = f?.url
-        if (!url || emittedStructuredUrls.has(url)) continue
-        emittedStructuredUrls.add(url)
+        if (!url || !markStructuredEmitted(url)) continue
         const ct = f.mimeType || ""
         const sizeBytes = f.contentLength && /^\d+$/.test(String(f.contentLength)) ? Number(f.contentLength) : null
         notify(url, ct.includes("webm") ? "webm" : ct.startsWith("audio/") ? "m4a" : "mp4", null, false, {
@@ -365,21 +605,6 @@
         })
       }
     } catch {}
-  }
-
-  function collectDeclaredGlobalRoots() {
-    const roots = new Set()
-    for (const rule of getAllActiveRules()) {
-      if (!rule.fields || typeof rule.fields !== "object") continue
-      for (const sources of Object.values(rule.fields)) {
-        for (const src of Array.isArray(sources) ? sources : []) {
-          if (src?.kind !== "global" || !src.path) continue
-          const head = String(src.path).replace(/\[.*$/, "").split(".")[0].trim()
-          if (head && !FORBIDDEN_GLOBALS.has(head)) roots.add(head)
-        }
-      }
-    }
-    return Array.from(roots)
   }
 
   function safeReadGlobalRoot(rootName) {
@@ -403,18 +628,20 @@
   }
 
   function emitCaptureSnapshots() {
-    const roots = collectDeclaredGlobalRoots()
-    if (!roots.length) return
+    if (!declaredGlobalRoots.length) return
     const globals = {}
+    let sig = `${location.href}|`
     let count = 0
-    for (const name of roots) {
+    for (const name of declaredGlobalRoots) {
       const snap = safeReadGlobalRoot(name)
       if (snap !== undefined) {
         globals[name] = snap
+        sig += `${name}:${typeof snap === "string" ? `${snap.length}:${snap.slice(0, 64)}` : JSON.stringify(snap).length};`
         count++
       }
     }
-    if (count > 0) {
+    if (count > 0 && sig !== lastSnapshotSig) {
+      lastSnapshotSig = sig
       try {
         window.postMessage({ channel: SNAPSHOT_CHANNEL, url: location.href, globals }, "*")
       } catch {}
@@ -425,7 +652,7 @@
     emitStructuredDashTracks()
     emitCaptureSnapshots()
     try {
-      if (!hasActiveSubtitleProtocol("youtube_timedtext")) return
+      if (!hasYoutubeTimedtextRule) return
       const resp = window.ytInitialPlayerResponse
       if (resp?.captions?.playerCaptionsTracklistRenderer) {
         window.postMessage(
@@ -440,13 +667,9 @@
       }
     } catch {}
   }
-  window.addEventListener("message", (ev) => {
-    if (ev.source === window && ev.data?.channel === RULES_CHANNEL) {
-      setTimeout(emitInitialPlayerCaptions, 100)
-    }
-  })
-  setTimeout(emitInitialPlayerCaptions, 600)
-  window.addEventListener("yt-navigate-finish", () => setTimeout(emitInitialPlayerCaptions, 300))
-  window.addEventListener("popstate", () => setTimeout(emitCaptureSnapshots, 200))
-  window.addEventListener("hashchange", () => setTimeout(emitCaptureSnapshots, 200))
+
+  scheduleInitialPlayerCaptions(600)
+  window.addEventListener("yt-navigate-finish", () => scheduleInitialPlayerCaptions(300))
+  window.addEventListener("popstate", () => scheduleCaptureSnapshots(200))
+  window.addEventListener("hashchange", () => scheduleCaptureSnapshots(200))
 })()

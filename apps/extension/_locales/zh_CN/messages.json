@@ -110,6 +110,9 @@
   "panel_download_started": {
     "message": "已发送至 ADM 开始下载"
   },
+  "panel_drag_tooltip": {
+    "message": "拖动移动位置（双击恢复默认）"
+  },
   "panel_drm_protected": {
     "message": "受 DRM 保护"
   },
@@ -139,6 +142,9 @@
   },
   "panel_record_live": {
     "message": "录制直播"
+  },
+  "panel_reset_pos": {
+    "message": "恢复默认位置"
   },
   "panel_streams_header": {
     "message": "已检测到多个流与媒体文件"

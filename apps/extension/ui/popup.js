@@ -12,6 +12,9 @@ document.getElementById("sec-tasks").textContent = msg("sec_tasks", "Active Task
 
 let currentCaptureEnabled = true
 let lastMediaSignature = null
+let lastSubtitlesSignature = null
+let lastTasksSignature = null
+let refreshInFlight = false
 let lastState = null
 let activeTab = null
 
@@ -398,31 +401,56 @@ function renderTasks(tasks) {
 }
 
 async function refresh() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  activeTab = tab || null
-  const state = await chrome.runtime.sendMessage({ kind: "popup_state", tabId: tab?.id ?? -1 })
-  if (!state) return
-  lastState = state
+  if (refreshInFlight) return
+  refreshInFlight = true
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    activeTab = tab || null
+    const state = await chrome.runtime.sendMessage({ kind: "popup_state", tabId: tab?.id ?? -1 })
+    if (!state) return
+    lastState = state
 
-  const badge = document.getElementById("status")
-  badge.textContent = msg(`status_${state.mode}`, state.mode)
-  badge.className = `badge ${state.mode}`
+    const badge = document.getElementById("status")
+    badge.textContent = msg(`status_${state.mode}`, state.mode)
+    badge.className = `badge ${state.mode}`
 
-  renderCaptureToggle(state.captureEnabled)
+    renderCaptureToggle(state.captureEnabled)
 
-  const sig = (state.media || [])
-    .map(
-      (m) =>
-        `${m.mediaUrl}|${m.enrichedFilename || m.pageTitle || ""}|${(m.enrichedTags || []).join(",")}|${m.isDrmHint ? 1 : 0}|${m.isLive ? 1 : 0}|${m.sizeBytes ?? ""}|${m.pairedAudioUrl || ""}|${(m.candidateAudioTracks || []).length}`,
-    )
-    .join("\n")
-  if (sig !== lastMediaSignature) {
-    lastMediaSignature = sig
-    renderMediaList(state.media || [], tab)
+    const mediaList = state.media || []
+    const sig = mediaList
+      .map(
+        (m) =>
+          `${m.mediaUrl}|${m.enrichedFilename || m.pageTitle || ""}|${(m.enrichedTags || []).join(",")}|${m.isDrmHint ? 1 : 0}|${m.isLive ? 1 : 0}|${m.sizeBytes ?? ""}|${m.pairedAudioUrl || ""}|${(m.candidateAudioTracks || []).length}`,
+      )
+      .join("\n")
+    if (sig !== lastMediaSignature) {
+      lastMediaSignature = sig
+      const activeUrls = new Set(mediaList.map((m) => m.mediaUrl))
+      for (const key of mediaUiState.keys()) {
+        if (!activeUrls.has(key)) mediaUiState.delete(key)
+      }
+      renderMediaList(mediaList, tab)
+    }
+
+    const subSig = `${(state.subtitles?.tracks || []).map((t) => `${t.id}:${t.url}`).join("\n")}|${(state.subtitles?.translationLanguages || []).length}|${mediaList.length > 0 ? 1 : 0}|${tab?.url || ""}`
+    if (subSig !== lastSubtitlesSignature) {
+      lastSubtitlesSignature = subSig
+      renderPopupSubtitles(state, tab)
+    } else {
+      lastPopupSubState = { state, tab }
+    }
+
+    const tasks = state.tasks || []
+    const tasksSig = tasks
+      .map((t) => `${t.task_id}|${t.filename}|${t.status}|${t.downloaded_bytes}|${t.total_bytes}|${t.speed_bps}`)
+      .join("\n")
+    if (tasksSig !== lastTasksSignature) {
+      lastTasksSignature = tasksSig
+      renderTasks(tasks)
+    }
+  } finally {
+    refreshInFlight = false
   }
-  renderPopupSubtitles(state, tab)
-
-  renderTasks(state.tasks || [])
 }
 
 let popupSubRenderer = null

@@ -9,6 +9,8 @@
   "panel_err_download_failed": "Failed to send download to ADM",
   "panel_hide_once": "Hide once",
   "panel_hide_site": "Never show on this site",
+  "panel_drag_tooltip": "Drag to move (double-click to reset)",
+  "panel_reset_pos": "Reset position",
   "panel_probing": "Probing media variants...",
   "panel_streams_header": "Detected streams & files",
   "panel_audio_label": "Audio",

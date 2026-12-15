@@ -3,9 +3,9 @@
 use std::io::{Read, Seek, Write};
 
 use super::{
-    copy_mdat_span, mdat_header_len, parse_boxes, read_box_from_span, read_mvhd_timescale_duration,
-    rewrite_mvhd_header, rewrite_trak_id_and_timescale, scale_duration, select_trak_by_handler,
-    serialize_children, BoxSpan, Mp4Box, Mp4MuxError, STREAM_COPY_BUF,
+    BoxSpan, Mp4Box, Mp4MuxError, STREAM_COPY_BUF, copy_mdat_span, mdat_header_len, parse_boxes,
+    read_box_from_span, read_mvhd_timescale_duration, rewrite_mvhd_header,
+    rewrite_trak_id_and_timescale, scale_duration, select_trak_by_handler, serialize_children,
 };
 
 fn find_single_mdat(spans: &[BoxSpan], label: &'static str) -> Result<BoxSpan, Mp4MuxError> {
@@ -46,12 +46,8 @@ fn shift_trak_chunk_offsets(
                             let mut stbl_children = parse_boxes(&minfc.payload)?;
                             for sc in &mut stbl_children {
                                 if &sc.box_type == b"stco" || &sc.box_type == b"co64" {
-                                    *sc = shift_chunk_table(
-                                        sc,
-                                        old_mdat_start,
-                                        old_mdat_end,
-                                        delta,
-                                    )?;
+                                    *sc =
+                                        shift_chunk_table(sc, old_mdat_start, old_mdat_end, delta)?;
                                     found_chunk_table = true;
                                 }
                             }
@@ -103,7 +99,9 @@ fn shift_chunk_table(
         }
         let shifted = orig as i128 + delta;
         if shifted < 0 || shifted > u64::MAX as i128 {
-            return Err(Mp4MuxError::Malformed("shifted chunk offset overflow".into()));
+            return Err(Mp4MuxError::Malformed(
+                "shifted chunk offset overflow".into(),
+            ));
         }
         let shifted_u64 = shifted as u64;
         if shifted_u64 > u32::MAX as u64 {
@@ -178,16 +176,33 @@ pub(crate) fn mux_regular_mp4_readers<RV: Read + Seek, RA: Read + Seek, W: Write
     let (a_movie_ts, a_movie_dur) = a_mvhd
         .and_then(read_mvhd_timescale_duration)
         .unwrap_or((v_movie_ts, 0));
-    let combined_dur = v_movie_dur.max(scale_duration(a_movie_dur, a_movie_ts, v_movie_ts));
+    let out_movie_ts = v_movie_ts.max(1000);
+    let combined_dur = scale_duration(v_movie_dur, v_movie_ts, out_movie_ts).max(scale_duration(
+        a_movie_dur,
+        a_movie_ts,
+        out_movie_ts,
+    ));
 
     let v_trak = select_trak_by_handler(&v_moov_children, b"vide")
         .ok_or(Mp4MuxError::MissingBox("video trak"))?;
     let a_trak = select_trak_by_handler(&a_moov_children, b"soun")
         .ok_or(Mp4MuxError::MissingBox("audio trak"))?;
 
-    let combined_mvhd = rewrite_mvhd_header(v_mvhd, 3, (combined_dur > 0).then_some(combined_dur))?;
-    let v_trak_base = rewrite_trak_id_and_timescale(v_trak, 1, None)?;
-    let a_trak_base = rewrite_trak_id_and_timescale(a_trak, 2, Some((a_movie_ts, v_movie_ts)))?;
+    let mut combined_mvhd =
+        rewrite_mvhd_header(v_mvhd, 3, (combined_dur > 0).then_some(combined_dur))?;
+    if out_movie_ts != v_movie_ts {
+        if combined_mvhd.payload[0] == 1 && combined_mvhd.payload.len() >= 24 {
+            combined_mvhd.payload[20..24].copy_from_slice(&out_movie_ts.to_be_bytes());
+        } else if combined_mvhd.payload[0] == 0 && combined_mvhd.payload.len() >= 16 {
+            combined_mvhd.payload[12..16].copy_from_slice(&out_movie_ts.to_be_bytes());
+        }
+    }
+    let v_trak_base = rewrite_trak_id_and_timescale(
+        v_trak,
+        1,
+        (out_movie_ts != v_movie_ts).then_some((v_movie_ts, out_movie_ts)),
+    )?;
+    let a_trak_base = rewrite_trak_id_and_timescale(a_trak, 2, Some((a_movie_ts, out_movie_ts)))?;
 
     let ftyp_bytes = ftyp.serialize();
     let v_mdat_payload_len = v_mdat.box_len - v_mdat.header_len;

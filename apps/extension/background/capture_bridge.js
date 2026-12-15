@@ -20,6 +20,32 @@
     return null
   }
 
+  function hasEffectiveEnrichment(reply) {
+    if (!reply || typeof reply !== "object") return false
+    if (
+      (typeof reply.filename === "string" && reply.filename.trim()) ||
+      (typeof reply.title === "string" && reply.title.trim()) ||
+      (typeof reply.category === "string" && reply.category.trim()) ||
+      (typeof reply.subdirectory === "string" && reply.subdirectory.trim())
+    ) {
+      return true
+    }
+    if (
+      (Array.isArray(reply.tags) && reply.tags.length > 0) ||
+      (Array.isArray(reply.preferred_media_urls) && reply.preferred_media_urls.length > 0) ||
+      (Array.isArray(reply.exclude_media_urls) && reply.exclude_media_urls.length > 0) ||
+      (Array.isArray(reply.extra_media) && reply.extra_media.length > 0) ||
+      (Array.isArray(reply.extra_subtitles) && reply.extra_subtitles.length > 0) ||
+      (Array.isArray(reply.matched_plugin_ids) && reply.matched_plugin_ids.length > 0)
+    ) {
+      return true
+    }
+    if (reply.metadata && typeof reply.metadata === "object" && Object.keys(reply.metadata).length > 0) {
+      return true
+    }
+    return false
+  }
+
   function collectCurrentTabEntries(tabMediaMap, tabId, extraMsgMedia) {
     const map = tabMediaMap?.get(tabId)
     const byUrl = new Map()
@@ -107,9 +133,21 @@
       }
     }
 
+    if (!hasEffectiveEnrichment(reply)) {
+      return {
+        ok: true,
+        fallback: false,
+        noop: true,
+        entries: currentEntries,
+        extraSubtitles: [],
+        enrichment: null,
+      }
+    }
+
     const applied = captureApi.applyEnrichmentToTabMedia(currentEntries, reply, activeMediaUrls)
     const nextMap = new Map()
-    for (const item of applied.entries) nextMap.set(item.mediaUrl, item)
+    const MAX_TAB_ENTRIES = 80
+    for (const item of applied.entries.slice(0, MAX_TAB_ENTRIES)) nextMap.set(item.mediaUrl, item)
     if (bridge.tabMedia && tabId >= 0) {
       bridge.tabMedia.set(tabId, nextMap)
       pairingApi?.pairTabMediaEntries?.(nextMap.values())

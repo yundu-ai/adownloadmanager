@@ -3,6 +3,32 @@
   if (window.__adm_shadow_panel_init__) return
   window.__adm_shadow_panel_init__ = true
 
+  const MAX_MEDIA_ITEMS = 80
+  const MAX_PROBE_CACHE = 32
+  const PANEL_POS_STORAGE_KEY = "__adm_panel_pos_v1__"
+  const DRAG_THRESHOLD_PX = 5
+
+  function loadSavedPosition() {
+    try {
+      const raw = window.localStorage?.getItem(PANEL_POS_STORAGE_KEY)
+      if (!raw) return null
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed.left === "number" && typeof parsed.top === "number") {
+        if (Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) {
+          return { left: parsed.left, top: parsed.top }
+        }
+      }
+    } catch {}
+    return null
+  }
+
+  function saveCustomPosition(pos) {
+    try {
+      if (!pos) window.localStorage?.removeItem(PANEL_POS_STORAGE_KEY)
+      else window.localStorage?.setItem(PANEL_POS_STORAGE_KEY, JSON.stringify({ left: pos.left, top: pos.top }))
+    } catch {}
+  }
+
   function t(key, fallback) {
     try {
       return chrome?.i18n?.getMessage?.(key) || fallback
@@ -13,39 +39,75 @@
 
   class AdmMediaFloatingBar {
     constructor() {
-      this.mediaItems = new Map() // mediaUrl -> entry
-      this.probeCache = new Map() // mediaUrl -> MediaProbeResultDto
+      this.mediaItems = new Map() // mediaUrl -> entry (bounded)
+      this.probeCache = new Map() // mediaUrl -> MediaProbeResultDto (bounded)
       this.subtitleState = { tracks: [], translationLanguages: [], timedtextContext: null }
       this.subtitlePreferences = null
-      this.subRenderer = globalThis.AdmSubtitlePanelRenderer
-        ? new globalThis.AdmSubtitlePanelRenderer({
-            onStateChange: () => {
-              if (this.menuOpen) this.renderMenu()
-            },
-            onAfterAction: () => this.closeMenu(),
-          })
-        : null
+      this.subRenderer = null
       this.mediaPanelSettings = globalThis.AdmMediaFilter
         ? globalThis.AdmMediaFilter.normalizeMediaPanelSettings(null)
         : { excluded_domains: [], capture_audio_players: true }
       this.hostEl = null
       this.shadow = null
+      this.wrapEl = null
+      this.barEl = null
+      this.dragHandleEl = null
       this.barBtn = null
       this.hideBtn = null
       this.menuEl = null
       this.toastEl = null
       this.activeMediaEl = null
+      this.activeVideoKey = ""
       this.selectedMediaUrl = null
+      this.userSelectedMediaUrl = null
+      this.preferredMediaUrls = []
       this.menuOpen = false
       this.hiddenForSession = false
       this.autoBestQuality = false
       this.toastTimer = null
-
-      this.mount()
-      this.bindTracking()
+      this.customPos = loadSavedPosition()
+      this.isDragging = false
+      this.suppressNextClick = false
+      this.trackingActive = false
+      this.mo = null
+      this.moTimer = null
+      this.rafId = null
+      this.rafScheduled = false
+      this.pairDirty = false
+      this.menuRenderScheduled = false
+      this.liveVideos = document.getElementsByTagName("video")
+      this.liveAudios = document.getElementsByTagName("audio")
+      this.lastUi = { visible: false, left: "", top: "", right: "", text: "", allDrm: false, anyLive: false }
+      this._onViewportEvent = () => this.scheduleRefreshPosition()
+      this._onDocClick = () => {
+        if (this.menuOpen) this.closeMenu()
+      }
+      this._onDomReady = () => {
+        if (this.trackingActive) this.attachObserver()
+      }
     }
 
-    mount() {
+    ensureSubRenderer() {
+      if (!this.subRenderer && globalThis.AdmSubtitlePanelRenderer) {
+        this.subRenderer = new globalThis.AdmSubtitlePanelRenderer({
+          onStateChange: () => {
+            if (this.menuOpen) this.scheduleMenuRender()
+          },
+          onAfterAction: () => this.closeMenu(),
+        })
+        if (this.subtitlePreferences) this.subRenderer.applyPreferences(this.subtitlePreferences)
+      }
+      return this.subRenderer
+    }
+
+    ensureMounted() {
+      if (this.hostEl) {
+        if (!this.hostEl.isConnected && document.documentElement) {
+          document.documentElement.appendChild(this.hostEl)
+        }
+        return true
+      }
+      if (!document.documentElement) return false
       const host = document.createElement("adm-download-panel")
       host.style.cssText =
         "position:fixed;z-index:2147483647;display:none;pointer-events:auto;font-family:system-ui,sans-serif;"
@@ -57,6 +119,7 @@
         <style>${css}</style>
         <div class="adm-wrap">
           <div class="adm-bar">
+            <button class="adm-drag-handle" type="button" title="" aria-label="Drag">⋮⋮</button>
             <button class="adm-btn" type="button">⬇ ADM</button>
             <button class="adm-hide-btn" type="button" title="">×</button>
           </div>
@@ -66,30 +129,294 @@
       `
       this.hostEl = host
       this.shadow = shadow
+      this.wrapEl = shadow.querySelector(".adm-wrap")
+      this.barEl = shadow.querySelector(".adm-bar")
+      this.dragHandleEl = shadow.querySelector(".adm-drag-handle")
       this.barBtn = shadow.querySelector(".adm-btn")
       this.hideBtn = shadow.querySelector(".adm-hide-btn")
       this.toastEl = shadow.querySelector(".adm-toast")
       this.menuEl = shadow.querySelector(".adm-menu")
+      this.dragHandleEl.title = t("panel_drag_tooltip", "Drag to move (double-click to reset)")
       this.hideBtn.title = t("panel_hide_once", "Hide once")
 
+      this.bindDragHandlers()
       this.barBtn.addEventListener("click", (e) => {
         e.stopPropagation()
+        if (this.suppressNextClick) {
+          this.suppressNextClick = false
+          return
+        }
         this.onButtonClick()
+      })
+      this.dragHandleEl.addEventListener("click", (e) => e.stopPropagation())
+      this.dragHandleEl.addEventListener("dblclick", (e) => {
+        e.stopPropagation()
+        this.resetCustomPosition()
       })
       this.hideBtn.addEventListener("click", (e) => {
         e.stopPropagation()
         this.hideForSession()
       })
       this.menuEl.addEventListener("click", (e) => e.stopPropagation())
-      document.addEventListener("click", () => this.closeMenu())
+      document.addEventListener("click", this._onDocClick)
+      document.documentElement.appendChild(host)
+      return true
+    }
 
-      const attach = () => {
-        if (!this.hostEl.isConnected && document.documentElement) {
-          document.documentElement.appendChild(this.hostEl)
+    bindDragHandlers() {
+      if (!this.barEl) return
+      let pointerId = null
+      let startX = 0
+      let startY = 0
+      let origLeft = 0
+      let origTop = 0
+      let moved = false
+
+      const finishDrag = (ev) => {
+        if (pointerId === null || (ev && ev.pointerId !== pointerId)) return
+        if (typeof this.barEl.releasePointerCapture === "function") {
+          try {
+            this.barEl.releasePointerCapture(pointerId)
+          } catch {}
         }
+        pointerId = null
+        this.isDragging = false
+        this.barEl.classList.remove("dragging")
+        if (moved && this.customPos) {
+          this.suppressNextClick = true
+          saveCustomPosition(this.customPos)
+          if (this.menuOpen) this.updateMenuPlacement()
+          setTimeout(() => {
+            this.suppressNextClick = false
+          }, 0)
+        }
+        moved = false
       }
-      if (document.documentElement) attach()
-      else document.addEventListener("DOMContentLoaded", attach, { once: true })
+
+      this.barEl.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0 && ev.pointerType === "mouse") return
+        if (ev.target === this.hideBtn) return
+        const rect = this.barEl.getBoundingClientRect()
+        pointerId = ev.pointerId
+        startX = ev.clientX
+        startY = ev.clientY
+        origLeft = rect.left
+        origTop = rect.top
+        moved = false
+        if (typeof this.barEl.setPointerCapture === "function") {
+          try {
+            this.barEl.setPointerCapture(pointerId)
+          } catch {}
+        }
+      })
+
+      this.barEl.addEventListener("pointermove", (ev) => {
+        if (pointerId === null || ev.pointerId !== pointerId) return
+        const dx = ev.clientX - startX
+        const dy = ev.clientY - startY
+        if (!moved) {
+          if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
+          moved = true
+          this.isDragging = true
+          this.barEl.classList.add("dragging")
+          if (this.menuOpen) this.closeMenu()
+        }
+        ev.preventDefault()
+        const barRect = this.barEl.getBoundingClientRect()
+        const raw = { left: origLeft + dx, top: origTop + dy }
+        const clamped = globalThis.AdmPanelModel?.clampPanelPosition
+          ? globalThis.AdmPanelModel.clampPanelPosition(
+              raw,
+              { width: barRect.width || 120, height: barRect.height || 32 },
+              { width: window.innerWidth, height: window.innerHeight },
+              8,
+            )
+          : { left: Math.max(8, Math.round(raw.left)), top: Math.max(8, Math.round(raw.top)) }
+        this.customPos = clamped
+        this.applyFixedCoords(clamped.left, clamped.top, null)
+      })
+
+      this.barEl.addEventListener("pointerup", finishDrag)
+      this.barEl.addEventListener("pointercancel", finishDrag)
+    }
+
+    resetCustomPosition() {
+      this.customPos = null
+      saveCustomPosition(null)
+      this.lastUi.left = ""
+      this.lastUi.right = ""
+      this.lastUi.top = ""
+      this.scheduleRefreshPosition()
+      if (this.menuOpen) this.scheduleMenuRender()
+    }
+
+    applyFixedCoords(leftPx, topPx, rightPx) {
+      if (!this.hostEl) return
+      const nextTop = `${Math.round(topPx)}px`
+      const nextLeft = leftPx != null ? `${Math.round(leftPx)}px` : "auto"
+      const nextRight = rightPx != null ? `${Math.round(rightPx)}px` : "auto"
+      if (this.lastUi.top !== nextTop) {
+        this.hostEl.style.top = nextTop
+        this.lastUi.top = nextTop
+      }
+      if (this.lastUi.left !== nextLeft) {
+        this.hostEl.style.left = nextLeft
+        this.lastUi.left = nextLeft
+      }
+      if (this.lastUi.right !== nextRight) {
+        this.hostEl.style.right = nextRight
+        this.lastUi.right = nextRight
+      }
+    }
+
+    updateMenuPlacement() {
+      if (!this.wrapEl || !this.barEl) return
+      const barRect = this.barEl.getBoundingClientRect()
+      const placement = globalThis.AdmPanelModel?.computeMenuPlacement
+        ? globalThis.AdmPanelModel.computeMenuPlacement(
+            barRect,
+            { width: window.innerWidth, height: window.innerHeight },
+            { width: 300, height: 340 },
+          )
+        : { openUp: false, alignLeft: false }
+      this.wrapEl.classList.toggle("open-up", placement.openUp)
+      this.wrapEl.classList.toggle("align-left", placement.alignLeft)
+    }
+
+    shouldTrack() {
+      if (this.hiddenForSession) return false
+      const count = this.mediaItems.size + (this.subtitleState.tracks?.length || 0)
+      if (count <= 0) return false
+      if (globalThis.AdmMediaFilter?.isPanelExcludedPage?.(location.href, this.mediaPanelSettings)) {
+        return false
+      }
+      return true
+    }
+
+    attachObserver() {
+      if (!this.mo || !document.body) return
+      try {
+        this.mo.observe(document.body, { childList: true, subtree: true })
+      } catch {}
+    }
+
+    updateTrackingState() {
+      const want = this.shouldTrack()
+      if (want === this.trackingActive) return
+      if (want) {
+        this.trackingActive = true
+        window.addEventListener("scroll", this._onViewportEvent, { passive: true, capture: true })
+        window.addEventListener("resize", this._onViewportEvent, { passive: true })
+        document.addEventListener("fullscreenchange", this._onViewportEvent)
+        document.addEventListener("play", this._onViewportEvent, true)
+        document.addEventListener("playing", this._onViewportEvent, true)
+        document.addEventListener("loadedmetadata", this._onViewportEvent, true)
+        document.addEventListener("pause", this._onViewportEvent, true)
+        if (!this.mo && typeof MutationObserver === "function") {
+          this.mo = new MutationObserver((mutations) => {
+            if (this.moTimer) return
+            let hasElementChange = false
+            for (let i = 0; i < mutations.length; i++) {
+              const m = mutations[i]
+              if (m.target === this.hostEl) continue
+              if (m.addedNodes.length > 0 || m.removedNodes.length > 0) {
+                for (let j = 0; j < m.addedNodes.length; j++) {
+                  if (m.addedNodes[j].nodeType === 1) {
+                    hasElementChange = true
+                    break
+                  }
+                }
+                if (!hasElementChange) {
+                  for (let j = 0; j < m.removedNodes.length; j++) {
+                    if (m.removedNodes[j].nodeType === 1) {
+                      hasElementChange = true
+                      break
+                    }
+                  }
+                }
+                if (hasElementChange) break
+              }
+            }
+            if (!hasElementChange) return
+            this.moTimer = setTimeout(() => {
+              this.moTimer = null
+              this.scheduleRefreshPosition()
+            }, 200)
+          })
+        }
+        if (document.body) this.attachObserver()
+        else document.addEventListener("DOMContentLoaded", this._onDomReady, { once: true })
+      } else {
+        this.trackingActive = false
+        window.removeEventListener("scroll", this._onViewportEvent, true)
+        window.removeEventListener("resize", this._onViewportEvent)
+        document.removeEventListener("fullscreenchange", this._onViewportEvent)
+        document.removeEventListener("play", this._onViewportEvent, true)
+        document.removeEventListener("playing", this._onViewportEvent, true)
+        document.removeEventListener("loadedmetadata", this._onViewportEvent, true)
+        document.removeEventListener("pause", this._onViewportEvent, true)
+        document.removeEventListener("DOMContentLoaded", this._onDomReady)
+        if (this.mo) this.mo.disconnect()
+        if (this.moTimer) {
+          clearTimeout(this.moTimer)
+          this.moTimer = null
+        }
+        if (this.rafId != null) {
+          cancelAnimationFrame(this.rafId)
+          this.rafId = null
+        }
+        this.rafScheduled = false
+      }
+    }
+
+    scheduleRefreshPosition() {
+      if (this.rafScheduled) return
+      this.rafScheduled = true
+      const run = () => {
+        this.rafScheduled = false
+        this.rafId = null
+        this.flushPair()
+        this.refreshPosition()
+      }
+      if (typeof requestAnimationFrame === "function") {
+        this.rafId = requestAnimationFrame(run)
+      } else {
+        this.rafId = setTimeout(run, 16)
+      }
+    }
+
+    scheduleMenuRender() {
+      if (!this.menuOpen || this.menuRenderScheduled) return
+      this.menuRenderScheduled = true
+      queueMicrotask(() => {
+        this.menuRenderScheduled = false
+        if (this.menuOpen) this.renderMenu()
+      })
+    }
+
+    flushPair() {
+      if (!this.pairDirty) return
+      this.pairDirty = false
+      if (this.mediaItems.size > 1) {
+        globalThis.AdmStreamPairing?.pairTabMediaEntries(this.mediaItems.values())
+      }
+    }
+
+    pruneMediaItems() {
+      if (this.mediaItems.size <= MAX_MEDIA_ITEMS) return
+      for (const key of this.mediaItems.keys()) {
+        if (this.mediaItems.size <= MAX_MEDIA_ITEMS) break
+        if (key === this.selectedMediaUrl || key === this.userSelectedMediaUrl) continue
+        this.mediaItems.delete(key)
+        this.probeCache.delete(key)
+      }
+    }
+
+    setProbeCache(url, result) {
+      this.probeCache.set(url, result)
+      if (this.probeCache.size > MAX_PROBE_CACHE) {
+        this.probeCache.delete(this.probeCache.keys().next().value)
+      }
     }
 
     addMedia(entry) {
@@ -103,20 +430,26 @@
       const knownBlob = this.blobTracker?.getBlobForMediaUrl?.(merged.mediaUrl)
       if (knownBlob && !merged.boundBlobUrl) merged.boundBlobUrl = knownBlob
       this.mediaItems.set(entry.mediaUrl, merged)
-      globalThis.AdmStreamPairing?.pairTabMediaEntries(this.mediaItems.values())
-      this.refreshPosition()
-      if (this.menuOpen) this.renderMenu()
+      this.pruneMediaItems()
+      this.pairDirty = true
+      this.updateTrackingState()
+      this.scheduleRefreshPosition()
+      if (this.menuOpen) this.scheduleMenuRender()
     }
 
     bindBlobMedia(blobUrl, mediaUrl, mime) {
       if (!globalThis.AdmEnrichmentView?.syncBlobBindingToPanel(this, blobUrl, mediaUrl, mime)) return
-      this.refreshPosition()
+      this.pairDirty = false // syncBlobBindingToPanel already paired
+      this.scheduleRefreshPosition()
       if (this.activeMediaEl?.currentSrc === blobUrl) window.__adm_capture_enricher__?.schedule?.(true)
-      if (this.menuOpen) this.renderMenu()
+      if (this.menuOpen) this.scheduleMenuRender()
     }
 
     getActiveBoundUrls() {
-      const target = this.activeMediaEl || this.findTargetMediaElement(this.mediaPanelSettings)
+      this.flushPair()
+      const target = this.activeMediaEl?.isConnected
+        ? this.activeMediaEl
+        : this.findTargetMediaElement(this.mediaPanelSettings)
       return (
         globalThis.AdmActiveBinding?.resolveActiveBoundUrls(target, this.blobTracker, this.mediaItems.values())
           ?.matchedUrls || []
@@ -125,10 +458,12 @@
 
     applyEnrichment(payload) {
       if (!globalThis.AdmEnrichmentView?.applyEnrichmentToPanel(this, payload)) return
+      this.pruneMediaItems()
       if (Array.isArray(payload?.enrichment?.preferredMediaUrls))
         this.preferredMediaUrls = payload.enrichment.preferredMediaUrls
-      this.refreshPosition()
-      if (this.menuOpen) this.renderMenu()
+      this.updateTrackingState()
+      this.scheduleRefreshPosition()
+      if (this.menuOpen) this.scheduleMenuRender()
     }
 
     setAutoBestQuality(val) {
@@ -137,15 +472,18 @@
 
     setSubtitles(state) {
       if (!state) return
+      const tracks = Array.isArray(state.tracks) ? state.tracks : []
+      if (tracks.length === 0 && (this.subtitleState.tracks?.length || 0) === 0) return
       this.subtitleState = {
-        tracks: Array.isArray(state.tracks) ? state.tracks : [],
+        tracks,
         translationLanguages: Array.isArray(state.translationLanguages) ? state.translationLanguages : [],
         timedtextContext: state.timedtextContext || null,
         pageUrl: state.pageUrl || location.href,
         pageTitle: state.pageTitle || document.title,
       }
-      this.refreshPosition()
-      if (this.menuOpen) this.renderMenu()
+      this.updateTrackingState()
+      this.scheduleRefreshPosition()
+      if (this.menuOpen) this.scheduleMenuRender()
     }
 
     setSubtitlePreferences(prefs) {
@@ -159,13 +497,18 @@
       } else if (settings && typeof settings === "object") {
         this.mediaPanelSettings = settings
       }
-      this.refreshPosition()
+      this.updateTrackingState()
+      if (this.trackingActive || this.lastUi.visible) this.scheduleRefreshPosition()
     }
 
     hideForSession() {
       this.hiddenForSession = true
       this.closeMenu()
-      if (this.hostEl) this.hostEl.style.display = "none"
+      this.updateTrackingState()
+      if (this.hostEl && this.lastUi.visible) {
+        this.hostEl.style.display = "none"
+        this.lastUi.visible = false
+      }
     }
 
     excludeCurrentSitePermanently() {
@@ -184,13 +527,22 @@
     }
 
     showToast(text, isError = false) {
-      if (!this.toastEl) return
+      if (!this.ensureMounted() || !this.toastEl) return
       this.toastEl.textContent = text
       this.toastEl.classList.toggle("error", !!isError)
       this.toastEl.classList.add("show")
+      if (!this.lastUi.visible) {
+        if (this.barEl) this.barEl.style.display = "none"
+        this.applyFixedCoords(null, 16, 16)
+        this.hostEl.style.display = "block"
+      }
       if (this.toastTimer) clearTimeout(this.toastTimer)
       this.toastTimer = setTimeout(() => {
         this.toastEl?.classList.remove("show")
+        if (!this.lastUi.visible && this.hostEl) {
+          this.hostEl.style.display = "none"
+          if (this.barEl) this.barEl.style.display = "inline-flex"
+        }
       }, 3500)
     }
 
@@ -200,7 +552,13 @@
     }
 
     findTargetMediaElement(mediaPanelSettings = this.mediaPanelSettings) {
-      const elements = Array.from(document.querySelectorAll("video, audio"))
+      const vLen = this.liveVideos.length
+      const captureAudio = mediaPanelSettings?.capture_audio_players !== false
+      const aLen = captureAudio ? this.liveAudios.length : 0
+      if (vLen === 0 && aLen === 0) return null
+      const elements = []
+      for (let i = 0; i < vLen; i++) elements.push(this.liveVideos[i])
+      for (let i = 0; i < aLen; i++) elements.push(this.liveAudios[i])
       if (globalThis.AdmPanelModel) {
         return globalThis.AdmPanelModel.pickTargetMediaElement(
           elements,
@@ -219,7 +577,16 @@
     }
 
     refreshPosition() {
-      if (!this.hostEl) return
+      const subCount = (this.subtitleState.tracks || []).length
+      if (this.hiddenForSession || (this.mediaItems.size === 0 && subCount === 0)) {
+        if (this.hostEl && this.lastUi.visible) {
+          this.hostEl.style.display = "none"
+          this.lastUi.visible = false
+          this.closeMenu()
+        }
+        return
+      }
+
       const target = this.findTargetMediaElement(this.mediaPanelSettings)
       const nextKey = target ? `${target.currentSrc || target.src || ""}` : ""
       const activeChanged = target !== this.activeMediaEl || (nextKey && nextKey !== this.activeVideoKey)
@@ -230,7 +597,7 @@
         this.selectedMediaUrl = null
         if (target) window.__adm_capture_enricher__?.schedule?.(true)
       }
-      const subCount = (this.subtitleState.tracks || []).length
+
       const visible = globalThis.AdmPanelModel
         ? globalThis.AdmPanelModel.shouldShowPanel({
             pageUrl: location.href,
@@ -242,15 +609,40 @@
         : !this.hiddenForSession && Boolean(target) && (this.mediaItems.size > 0 || subCount > 0)
 
       if (!visible) {
-        this.hostEl.style.display = "none"
-        this.closeMenu()
+        if (this.hostEl && this.lastUi.visible) {
+          this.hostEl.style.display = "none"
+          this.lastUi.visible = false
+          this.closeMenu()
+        }
         return
       }
 
-      const rect = target.getBoundingClientRect()
-      this.hostEl.style.display = "block"
-      this.hostEl.style.top = `${Math.max(8, rect.top + 8)}px`
-      this.hostEl.style.right = `${Math.max(8, window.innerWidth - rect.right + 8)}px`
+      if (!this.ensureMounted()) return
+      if (this.barEl && this.barEl.style.display === "none") {
+        this.barEl.style.display = "inline-flex"
+      }
+      if (!this.lastUi.visible) {
+        this.hostEl.style.display = "block"
+        this.lastUi.visible = true
+      }
+      if (!this.isDragging) {
+        if (this.customPos) {
+          const barRect = this.barEl?.getBoundingClientRect?.()
+          const clamped = globalThis.AdmPanelModel?.clampPanelPosition
+            ? globalThis.AdmPanelModel.clampPanelPosition(
+                this.customPos,
+                { width: barRect?.width || 120, height: barRect?.height || 32 },
+                { width: window.innerWidth, height: window.innerHeight },
+                8,
+              )
+            : this.customPos
+          this.applyFixedCoords(clamped.left, clamped.top, null)
+        } else {
+          const rect = target.getBoundingClientRect()
+          this.applyFixedCoords(null, Math.max(8, rect.top + 8), Math.max(8, window.innerWidth - rect.right + 8))
+        }
+      }
+      if (this.menuOpen) this.updateMenuPlacement()
 
       const values = Array.from(this.mediaItems.values())
       const ui = globalThis.AdmPanelModel?.computeFloatingButtonAppearance(values, this.subtitleState, t) || {
@@ -258,12 +650,23 @@
         anyLive: false,
         text: `⬇ ADM (${values.length})`,
       }
-      this.barBtn.classList.toggle("drm", ui.allDrm)
-      this.barBtn.classList.toggle("live", !ui.allDrm && ui.anyLive)
-      this.barBtn.textContent = ui.text
+      if (this.lastUi.allDrm !== ui.allDrm) {
+        this.barBtn.classList.toggle("drm", ui.allDrm)
+        this.lastUi.allDrm = ui.allDrm
+      }
+      const showLive = !ui.allDrm && ui.anyLive
+      if (this.lastUi.anyLive !== showLive) {
+        this.barBtn.classList.toggle("live", showLive)
+        this.lastUi.anyLive = showLive
+      }
+      if (this.lastUi.text !== ui.text) {
+        this.barBtn.textContent = ui.text
+        this.lastUi.text = ui.text
+      }
     }
 
     resolveSelectedEntry() {
+      this.flushPair()
       return globalThis.AdmEnrichmentView?.resolveSelectedEntryForPanel
         ? globalThis.AdmEnrichmentView.resolveSelectedEntryForPanel(this)
         : { selectorItems: [], selected: null }
@@ -274,6 +677,7 @@
         this.closeMenu()
         return
       }
+      this.flushPair()
       this.refreshPosition()
       const { selected } = this.resolveSelectedEntry()
       const hasSubs = (this.subtitleState.tracks || []).length > 0
@@ -283,12 +687,13 @@
         return
       }
       this.menuOpen = true
+      this.updateMenuPlacement()
       this.menuEl.classList.add("open")
       await this.renderMenu()
     }
 
     appendSubtitleSection(hasVideo) {
-      this.subRenderer?.renderInto(this.menuEl, {
+      this.ensureSubRenderer()?.renderInto(this.menuEl, {
         subtitleState: this.subtitleState,
         subtitlePreferences: this.subtitlePreferences,
         hasVideo,
@@ -298,9 +703,10 @@
     }
 
     async renderMenu() {
+      if (!this.menuEl) return
       const { selectorItems, selected } = this.resolveSelectedEntry()
       if (!selected) {
-        this.menuEl.innerHTML = ""
+        this.menuEl.textContent = ""
         this.appendSubtitleSection(false)
         this.appendMenuFooter()
         return
@@ -309,7 +715,7 @@
         ? globalThis.AdmMediaFilter.isManifestKind(selected.mediaKind)
         : selected.mediaKind === "hls" || selected.mediaKind === "dash"
 
-      this.menuEl.innerHTML = ""
+      this.menuEl.textContent = ""
       this.appendStreamTabs(selectorItems, selected.mediaUrl)
 
       const bodyWrap = document.createElement("div")
@@ -317,7 +723,10 @@
 
       let probeResult = this.probeCache.get(selected.mediaUrl) || null
       if (!probeResult && isManifest) {
-        bodyWrap.innerHTML = `<div class="adm-status">${t("panel_probing", "Probing media variants...")}</div>`
+        const statusDiv = document.createElement("div")
+        statusDiv.className = "adm-status"
+        statusDiv.textContent = t("panel_probing", "Probing media variants...")
+        bodyWrap.appendChild(statusDiv)
         this.appendMenuFooter()
         try {
           const resp = await chrome.runtime.sendMessage({
@@ -328,10 +737,10 @@
           })
           if (resp?.ok && resp.result) {
             probeResult = resp.result
-            this.probeCache.set(selected.mediaUrl, probeResult)
+            this.setProbeCache(selected.mediaUrl, probeResult)
             if (probeResult.is_live) {
               selected.isLive = true
-              this.refreshPosition()
+              this.scheduleRefreshPosition()
             }
             if (globalThis.AdmSubtitles) {
               const mSubs = globalThis.AdmSubtitles.mapManifestProbeSubtitles(probeResult)
@@ -346,7 +755,7 @@
           }
         } catch {}
         if (!this.menuOpen || this.selectedMediaUrl !== selected.mediaUrl) return
-        this.menuEl.innerHTML = ""
+        this.menuEl.textContent = ""
         this.appendStreamTabs(this.resolveSelectedEntry().selectorItems, selected.mediaUrl)
         this.menuEl.appendChild(bodyWrap)
       }
@@ -361,10 +770,11 @@
             items: [{ label: selected.mediaUrl, manifestUrl: selected.mediaUrl, selection: null }],
           }
 
-      bodyWrap.innerHTML = ""
+      bodyWrap.textContent = ""
       globalThis.AdmEnrichmentView?.appendEnrichedHeaderToMenu?.(bodyWrap, selected)
       if (model.drmProtected) {
         this.barBtn.classList.add("drm")
+        this.lastUi.allDrm = true
         const drmDiv = document.createElement("div")
         drmDiv.className = "adm-drm"
         drmDiv.textContent = model.drmMessage
@@ -476,6 +886,7 @@
         t,
         () => this.hideForSession(),
         () => this.excludeCurrentSitePermanently(),
+        this.customPos ? () => this.resetCustomPosition() : null,
       )
     }
 
@@ -504,25 +915,6 @@
           const fb = globalThis.AdmPanelModel?.formatDownloadFeedback({ ok: false, error: String(err) }, isLive, t)
           if (fb) this.showToast(fb.text, true)
         })
-    }
-
-    bindTracking() {
-      const update = () => this.refreshPosition()
-      window.addEventListener("scroll", update, { passive: true, capture: true })
-      window.addEventListener("resize", update, { passive: true })
-      document.addEventListener("fullscreenchange", update)
-      document.addEventListener("play", update, true)
-      document.addEventListener("playing", update, true)
-      document.addEventListener("loadedmetadata", update, true)
-      document.addEventListener("pause", update, true)
-      const mo = new MutationObserver(() => this.refreshPosition())
-      function startObserve() {
-        if (document.body) {
-          mo.observe(document.body, { childList: true, subtree: true })
-        }
-      }
-      if (document.body) startObserve()
-      else document.addEventListener("DOMContentLoaded", startObserve, { once: true })
     }
   }
 

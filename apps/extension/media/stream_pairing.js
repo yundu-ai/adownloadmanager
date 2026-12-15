@@ -167,6 +167,7 @@
       role: "muxed_or_unknown",
       platform: "generic",
       groupKey: null,
+      batchKey: null,
       codec: formatCodecLabel(codecsParam),
       container: null,
       kindHint: null,
@@ -192,7 +193,9 @@
       const fid = u.searchParams.get("fid")
       const traceL = u.searchParams.get("l")
       if (fid) base.groupKey = `dy:fid:${fid}`
-      else if (traceL && traceL.length >= 14) base.groupKey = `dy:l:${traceL.slice(0, 20)}`
+      // `l=` is the feed API request logid shared across all videos in one recommendation batch;
+      // treat it as a weak batch hint rather than an exact single-video group key.
+      if (traceL && traceL.length >= 14) base.batchKey = `dy:l:${traceL.slice(0, 20)}`
       const br = Number(u.searchParams.get("br") || u.searchParams.get("bt") || 0)
       if (mAud || qMimeType.startsWith("audio_") || ct.startsWith("audio/")) {
         const codec = formatCodecLabel(mAud?.[1] || codecsParam) || "AAC"
@@ -451,50 +454,75 @@
     return base
   }
 
-  function samePageContext(aPageUrl, bPageUrl) {
-    if (!aPageUrl || !bPageUrl) return true
+  function extractPageKey(pageUrl) {
+    if (!pageUrl) return ""
     try {
-      const a = new URL(aPageUrl)
-      const b = new URL(bPageUrl)
-      return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search
+      const u = new URL(pageUrl)
+      return `${u.origin}${u.pathname}${u.search}`
     } catch {
-      return aPageUrl === bPageUrl
+      return String(pageUrl)
     }
   }
 
-  function scoreAudioCandidate(videoEntry, audioEntry) {
+  function samePageContext(aPageUrl, bPageUrl) {
+    if (!aPageUrl || !bPageUrl) return true
+    if (aPageUrl === bPageUrl) return true
+    return extractPageKey(aPageUrl) === extractPageKey(bPageUrl)
+  }
+
+  function buildPairingDescriptor(entry) {
+    const meta = entry.trackMeta || analyzeStreamTrack(entry.mediaUrl, entry.mime || "")
+    const u = safeParseUrl(entry.mediaUrl)
+    return {
+      entry,
+      meta,
+      pageKey: extractPageKey(entry.pageUrl),
+      rootDomain: u ? extractRegistrableDomain(u.hostname) : "",
+      fam: containerFamily(meta.container || entry.mediaKind),
+      blob: entry.boundBlobUrl || null,
+      detectedAt: Number(entry.detectedAt) || 0,
+      audioLabel: meta.role === "audio_only" ? formatAudioOptionLabel(entry) : null,
+    }
+  }
+
+  function scoreDescriptors(vDesc, aDesc) {
+    const videoEntry = vDesc.entry
+    const audioEntry = aDesc.entry
     if (!videoEntry || !audioEntry || videoEntry.mediaUrl === audioEntry.mediaUrl) return -1
-    if (!samePageContext(videoEntry.pageUrl, audioEntry.pageUrl)) return -1
-    const vMeta = videoEntry.trackMeta || analyzeStreamTrack(videoEntry.mediaUrl, videoEntry.mime || "")
-    const aMeta = audioEntry.trackMeta || analyzeStreamTrack(audioEntry.mediaUrl, audioEntry.mime || "")
+    if (vDesc.pageKey && aDesc.pageKey && vDesc.pageKey !== aDesc.pageKey) return -1
+    const vMeta = vDesc.meta
+    const aMeta = aDesc.meta
     if (aMeta.role !== "audio_only") return -1
 
     let score = 0
     const sameGroup = Boolean(vMeta.groupKey && aMeta.groupKey && vMeta.groupKey === aMeta.groupKey)
+    const sameBatch = Boolean(vMeta.batchKey && aMeta.batchKey && vMeta.batchKey === aMeta.batchKey)
     if (sameGroup) score += 1000
+    else if (sameBatch) score += 150
     if (vMeta.platform !== "generic" && vMeta.platform === aMeta.platform) score += 250
 
-    const vBlob = videoEntry.boundBlobUrl || null
-    const aBlob = audioEntry.boundBlobUrl || null
-    if (vBlob && aBlob) {
-      if (vBlob !== aBlob) return -1
+    if (vDesc.blob && aDesc.blob) {
+      if (vDesc.blob !== aDesc.blob) return -1
       score += 10000
+    } else if (aDesc.blob && !vDesc.blob) {
+      // Never steal an audio track already bound to another video element's MediaSource.
+      return -1
+    } else if (vDesc.blob && !aDesc.blob && !sameGroup) {
+      // When the video already has an active MSE blob binding, avoid grabbing an unbound audio
+      // from another preloaded card unless an exact strong groupKey (e.g. fid/cid) matches.
+      return -1
     }
 
-    const vUrl = safeParseUrl(videoEntry.mediaUrl)
-    const aUrl = safeParseUrl(audioEntry.mediaUrl)
-    const sameRoot = Boolean(
-      vUrl && aUrl && extractRegistrableDomain(vUrl.hostname) === extractRegistrableDomain(aUrl.hostname),
-    )
+    const sameRoot = Boolean(vDesc.rootDomain && aDesc.rootDomain && vDesc.rootDomain === aDesc.rootDomain)
     if (sameRoot) score += 120
 
-    const vFam = containerFamily(vMeta.container || videoEntry.mediaKind)
-    const aFam = containerFamily(aMeta.container || audioEntry.mediaKind)
+    const vFam = vDesc.fam
+    const aFam = aDesc.fam
     const compat = vFam === aFam
     score += vFam === "mp4" && aFam === "mp4" ? 180 : vFam === "webm" && aFam === "webm" ? 150 : 20
 
-    const vt = Number(videoEntry.detectedAt) || 0
-    const at = Number(audioEntry.detectedAt) || 0
+    const vt = vDesc.detectedAt
+    const at = aDesc.detectedAt
     const dt = vt > 0 && at > 0 ? Math.abs(vt - at) : 0
     if (dt <= 3000) score += 220
     else if (dt <= 10000) score += 140
@@ -504,8 +532,16 @@
     score += Math.min(50, Math.max(0, Number(aMeta.qualityScore) || 0))
 
     const strongForUnknown =
-      sameGroup || (sameRoot && compat && dt <= 10000 && (vMeta.platform !== "generic" || (vt > 0 && at > 0)))
+      sameGroup ||
+      sameBatch ||
+      (sameRoot && compat && dt <= 10000 && (vMeta.platform !== "generic" || (vt > 0 && at > 0)))
     return vMeta.role !== "video_only" && !strongForUnknown ? -1 : score
+  }
+
+  function scoreAudioCandidate(videoEntry, audioEntry) {
+    if (!videoEntry || !audioEntry || videoEntry.mediaUrl === audioEntry.mediaUrl) return -1
+    if (!samePageContext(videoEntry.pageUrl, audioEntry.pageUrl)) return -1
+    return scoreDescriptors(buildPairingDescriptor(videoEntry), buildPairingDescriptor(audioEntry))
   }
 
   function formatAudioOptionLabel(audioEntry) {
@@ -521,37 +557,45 @@
     return parts.join(" · ")
   }
 
+  const SKIP_PAIR_KINDS = new Set(["hls", "dash", "srt", "vtt"])
+
   function pairTabMediaEntries(entries) {
     const list = Array.from(entries || []).filter((e) => e && e.mediaUrl)
-    const skip = new Set(["hls", "dash", "srt", "vtt"])
-    const audioEntries = []
+    const videoDescs = []
+    const audioDescs = []
 
-    for (const entry of list) {
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i]
       const kind = String(entry.mediaKind || "").toLowerCase()
-      if (skip.has(kind)) continue
+      if (SKIP_PAIR_KINDS.has(kind)) continue
       if (!entry.trackMeta) entry.trackMeta = analyzeStreamTrack(entry.mediaUrl, entry.mime || "", { mediaKind: kind })
       entry.trackRole = entry.trackMeta.role
       if (!entry.label && entry.trackMeta.label) entry.label = entry.trackMeta.label
-      if (entry.trackMeta.role === "audio_only") audioEntries.push(entry)
+      const desc = buildPairingDescriptor(entry)
+      if (entry.trackMeta.role === "audio_only") audioDescs.push(desc)
+      else videoDescs.push(desc)
     }
 
     const changed = []
-    for (const entry of list) {
-      const kind = String(entry.mediaKind || "").toLowerCase()
-      if (skip.has(kind) || entry.trackRole === "audio_only") continue
-      const ranked = audioEntries
-        .map((a) => ({ entry: a, score: scoreAudioCandidate(entry, a) }))
-        .filter((x) => x.score > 0)
-        .sort((a, b) => b.score - a.score)
+    for (let i = 0; i < videoDescs.length; i++) {
+      const vDesc = videoDescs[i]
+      const entry = vDesc.entry
+      const ranked = []
+      for (let j = 0; j < audioDescs.length; j++) {
+        const aDesc = audioDescs[j]
+        const score = scoreDescriptors(vDesc, aDesc)
+        if (score > 0) ranked.push({ desc: aDesc, score })
+      }
+      if (ranked.length > 1) ranked.sort((a, b) => b.score - a.score)
 
-      const best = ranked[0]?.entry || null
-      const nextUrl = best ? best.mediaUrl : null
-      const nextLabel = best ? formatAudioOptionLabel(best) : null
+      const best = ranked[0]?.desc || null
+      const nextUrl = best ? best.entry.mediaUrl : null
+      const nextLabel = best ? best.audioLabel : null
       const nextCandidates = ranked.slice(0, 6).map((x) => ({
-        url: x.entry.mediaUrl,
-        label: formatAudioOptionLabel(x.entry),
-        kind: x.entry.mediaKind || "m4a",
-        sizeBytes: x.entry.sizeBytes ?? null,
+        url: x.desc.entry.mediaUrl,
+        label: x.desc.audioLabel,
+        kind: x.desc.entry.mediaKind || "m4a",
+        sizeBytes: x.desc.entry.sizeBytes ?? null,
       }))
       const prevSig = `${entry.pairedAudioUrl || ""}|${(entry.candidateAudioTracks || []).map((c) => c.url).join(",")}`
       const nextSig = `${nextUrl || ""}|${nextCandidates.map((c) => c.url).join(",")}`

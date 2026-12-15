@@ -2,7 +2,19 @@
 // `chrome.webRequest.onBeforeRequest` + `onBeforeSendHeaders` so ADM can take over
 // form-submitted and API POST downloads with exact method, headers, and multipart payloads.
 ;(function (root) {
-  const DEFAULT_MAX_BODY_BYTES = 8 * 1024 * 1024 // 8 MiB
+  const DEFAULT_MAX_BODY_BYTES = 8 * 1024 * 1024 // 8 MiB per entry
+  const DEFAULT_MAX_TOTAL_BYTES = 16 * 1024 * 1024 // 16 MiB aggregate memory budget
+  const IGNORED_POST_TYPES = new Set([
+    "ping",
+    "csp_report",
+    "image",
+    "stylesheet",
+    "script",
+    "font",
+    "websocket",
+    "media",
+  ])
+  const SHARED_ENCODER = new TextEncoder()
   const PRESERVED_POST_HEADERS = {
     "content-type": "Content-Type",
     "x-csrf-token": "X-CSRF-Token",
@@ -27,7 +39,6 @@
   }
 
   function buildMultipartFormDataBody(formData, boundary) {
-    const encoder = new TextEncoder()
     const chunks = []
     for (const [key, rawValues] of Object.entries(formData || {})) {
       const values = Array.isArray(rawValues) ? rawValues : rawValues == null ? [] : [rawValues]
@@ -37,10 +48,10 @@
           `--${boundary}\r\n` +
           `Content-Disposition: form-data; name="${safeName}"\r\n\r\n` +
           `${String(value ?? "")}\r\n`
-        chunks.push(encoder.encode(part))
+        chunks.push(SHARED_ENCODER.encode(part))
       }
     }
-    chunks.push(encoder.encode(`--${boundary}--\r\n`))
+    chunks.push(SHARED_ENCODER.encode(`--${boundary}--\r\n`))
 
     let totalLen = 0
     for (const c of chunks) totalLen += c.byteLength
@@ -64,6 +75,7 @@
 
   function encodeRequestBody(requestBody, maxBodyBytes) {
     // Prefer exact raw bytes when available so multipart boundaries & binary file uploads stay intact.
+    // Defer base64 encoding until consume() so 99%+ non-download POST traffic pays zero base64 CPU/memory.
     if (Array.isArray(requestBody.raw) && requestBody.raw.length > 0) {
       let totalLen = 0
       const parts = []
@@ -83,7 +95,8 @@
           offset += p.byteLength
         }
         return {
-          base64: bytesToBase64(merged),
+          rawBytes: merged,
+          byteLength: totalLen,
           contentType: null,
           isFormEncoded: false,
           isMultipart: false,
@@ -99,10 +112,11 @@
       for (const [key, values] of Object.entries(cloned)) {
         for (const v of values) params.append(key, v)
       }
-      const bytes = new TextEncoder().encode(params.toString())
+      const bytes = SHARED_ENCODER.encode(params.toString())
       if (bytes.byteLength > maxBodyBytes) return null
       return {
-        base64: bytesToBase64(bytes),
+        rawBytes: bytes,
+        byteLength: bytes.byteLength,
         contentType: "application/x-www-form-urlencoded",
         isFormEncoded: true,
         isMultipart: false,
@@ -125,11 +139,12 @@
   }
 
   function toPublicEntry(entry) {
+    const postBodyB64 = entry.rawBytes ? bytesToBase64(entry.rawBytes) : ""
     return {
       url: entry.url,
       requestId: entry.requestId,
       method: entry.method,
-      postBodyB64: entry.postBodyB64,
+      postBodyB64,
       contentType: entry.contentType,
       headers: { ...entry.headers },
       isFormEncoded: entry.isFormEncoded,
@@ -139,18 +154,49 @@
   }
 
   class PostRequestCache {
-    constructor({ ttlMs = 60_000, maxEntries = 100, maxBodyBytes = DEFAULT_MAX_BODY_BYTES } = {}) {
+    constructor({
+      ttlMs = 60_000,
+      maxEntries = 100,
+      maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
+      maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
+    } = {}) {
       this.ttlMs = ttlMs
       this.maxEntries = maxEntries
       this.maxBodyBytes = maxBodyBytes
+      this.maxTotalBytes = maxTotalBytes
+      this.totalBytes = 0
       this.byUrl = new Map() // url -> Entry[] (FIFO queue)
       this.byRequestId = new Map() // requestId -> Entry
       this.order = new Set() // insertion-ordered entries for O(1) eviction
+      this._pruneTimer = null
+    }
+
+    _schedulePrune(now = Date.now()) {
+      if (this._pruneTimer) return
+      if (this.order.size === 0) return
+      const oldest = this.order.values().next().value
+      if (!oldest) return
+      const delay = Math.max(50, oldest.ts + this.ttlMs - now + 50)
+      this._pruneTimer = setTimeout(() => {
+        this._pruneTimer = null
+        this.prune(Date.now())
+        if (this.order.size > 0) this._schedulePrune(Date.now())
+      }, delay)
+      if (typeof this._pruneTimer?.unref === "function") this._pruneTimer.unref()
+    }
+
+    _clearPruneTimerIfEmpty() {
+      if (this.order.size === 0 && this._pruneTimer) {
+        clearTimeout(this._pruneTimer)
+        this._pruneTimer = null
+      }
     }
 
     _removeEntry(entry) {
       if (!entry) return
-      this.order.delete(entry)
+      if (this.order.delete(entry)) {
+        this.totalBytes = Math.max(0, this.totalBytes - (entry.byteLength || 0))
+      }
       if (entry.requestId && this.byRequestId.get(entry.requestId) === entry) {
         this.byRequestId.delete(entry.requestId)
       }
@@ -160,10 +206,19 @@
         if (idx >= 0) queue.splice(idx, 1)
         if (queue.length === 0) this.byUrl.delete(entry.url)
       }
+      this._clearPruneTimerIfEmpty()
+    }
+
+    _enforceBudget() {
+      while (this.order.size > this.maxEntries || (this.totalBytes > this.maxTotalBytes && this.order.size > 1)) {
+        const oldest = this.order.values().next().value
+        this._removeEntry(oldest)
+      }
     }
 
     record(details) {
       if (!details || String(details.method || "").toUpperCase() !== "POST") return
+      if (details.type && IGNORED_POST_TYPES.has(details.type)) return
       if (!details.url || !details.requestBody) return
 
       const encoded = encodeRequestBody(details.requestBody, this.maxBodyBytes)
@@ -181,7 +236,8 @@
         url: details.url,
         requestId: details.requestId || null,
         method: "POST",
-        postBodyB64: encoded.base64,
+        rawBytes: encoded.rawBytes,
+        byteLength: encoded.byteLength,
         contentType: encoded.contentType,
         headers,
         isFormEncoded: encoded.isFormEncoded,
@@ -205,11 +261,10 @@
         this.byRequestId.set(entry.requestId, entry)
       }
       this.order.add(entry)
+      this.totalBytes += entry.byteLength
 
-      while (this.order.size > this.maxEntries) {
-        const oldest = this.order.values().next().value
-        this._removeEntry(oldest)
-      }
+      this._enforceBudget()
+      this._schedulePrune(now)
     }
 
     attachRequestHeaders(details) {
@@ -253,15 +308,20 @@
           this._removeEntry(entry)
           return
         }
-        entry.postBodyB64 = bytesToBase64(rebuilt)
+        this.totalBytes = Math.max(0, this.totalBytes - (entry.byteLength || 0)) + rebuilt.byteLength
+        entry.rawBytes = rebuilt
+        entry.byteLength = rebuilt.byteLength
+        entry.rawFormData = null
         entry.contentType = effectiveCt
         entry.headers["Content-Type"] = effectiveCt
         entry.isMultipart = true
         entry.isFormEncoded = false
+        this._enforceBudget()
         return
       }
 
       if (/^application\/x-www-form-urlencoded\b/i.test(incomingContentType)) {
+        entry.rawFormData = null
         entry.contentType = incomingContentType
         entry.headers["Content-Type"] = incomingContentType
       }
@@ -302,14 +362,19 @@
       for (const entry of Array.from(this.order)) {
         if (now - entry.ts > this.ttlMs) {
           this._removeEntry(entry)
+        } else {
+          // `this.order` is insertion-ordered; once an entry is still fresh, all later entries are fresh too.
+          break
         }
       }
+      this._clearPruneTimerIfEmpty()
     }
   }
 
   root.PostRequestCache = PostRequestCache
   root.AdmPostCache = {
     DEFAULT_MAX_BODY_BYTES,
+    DEFAULT_MAX_TOTAL_BYTES,
     PRESERVED_POST_HEADERS,
     buildMultipartFormDataBody,
     extractMultipartBoundary,

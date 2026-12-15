@@ -145,6 +145,12 @@
     .adm-sel-toast.show { display: block; }
   `
 
+  function isEditableTarget(el) {
+    if (!el || el.nodeType !== 1) return false
+    const tag = el.tagName
+    return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable === true
+  }
+
   class AdmSelectionBubbleController {
     constructor() {
       this.mediaPanelSettings = root.AdmMediaFilter
@@ -155,17 +161,28 @@
       this.debounceTimer = null
       this.toastTimer = null
       this.visible = false
+      this.pointerDown = false
+      this.scrollBound = false
+      this._onScrollHide = () => {
+        if (this.visible) this.hide(false)
+      }
       this.hostEl = null
       this.pillEl = null
       this.actionBtn = null
       this.closeBtn = null
       this.toastEl = null
 
-      this.mount()
       this.bindEvents()
     }
 
-    mount() {
+    ensureMounted() {
+      if (this.hostEl) {
+        if (!this.hostEl.isConnected && document.documentElement) {
+          document.documentElement.appendChild(this.hostEl)
+        }
+        return true
+      }
+      if (!document.documentElement) return false
       const host = document.createElement("adm-selection-bubble")
       host.style.cssText = "position:fixed;z-index:2147483647;left:0;top:0;display:none;pointer-events:auto;"
       const shadow = host.attachShadow({ mode: "open" })
@@ -210,13 +227,8 @@
         this.hide(true)
       })
 
-      const attach = () => {
-        if (!this.hostEl.isConnected && document.documentElement) {
-          document.documentElement.appendChild(this.hostEl)
-        }
-      }
-      if (document.documentElement) attach()
-      else document.addEventListener("DOMContentLoaded", attach, { once: true })
+      document.documentElement.appendChild(host)
+      return true
     }
 
     setMediaPanelSettings(settings) {
@@ -231,8 +243,7 @@
     }
 
     showToast(text, isError = false) {
-      if (!this.toastEl || !text) return
-      this.ensureAttached()
+      if (!text || !this.ensureMounted() || !this.toastEl) return
       this.toastEl.textContent = text
       this.toastEl.classList.toggle("err", !!isError)
       this.toastEl.classList.add("show")
@@ -250,9 +261,13 @@
       }, 3200)
     }
 
-    ensureAttached() {
-      if (this.hostEl && !this.hostEl.isConnected && document.documentElement) {
-        document.documentElement.appendChild(this.hostEl)
+    setScrollHideActive(active) {
+      if (active === this.scrollBound) return
+      this.scrollBound = active
+      if (active) {
+        window.addEventListener("scroll", this._onScrollHide, { passive: true, capture: true })
+      } else {
+        window.removeEventListener("scroll", this._onScrollHide, true)
       }
     }
 
@@ -261,6 +276,7 @@
         this.dismissedSig = buildSelectionSignature(this.currentLinks)
       }
       this.visible = false
+      this.setScrollHideActive(false)
       this.currentLinks = []
       if (this.hostEl) {
         if (this.toastEl?.classList.contains("show")) {
@@ -273,8 +289,9 @@
 
     isInsideHost(ev) {
       if (!this.hostEl || !ev) return false
+      if (ev.target === this.hostEl) return true
       const path = typeof ev.composedPath === "function" ? ev.composedPath() : []
-      return ev.target === this.hostEl || path.includes(this.hostEl)
+      return path.includes(this.hostEl)
     }
 
     scheduleCheck() {
@@ -282,7 +299,7 @@
       this.debounceTimer = setTimeout(() => {
         this.debounceTimer = null
         this.evaluateSelection()
-      }, 150)
+      }, 180)
     }
 
     evaluateSelection() {
@@ -290,10 +307,14 @@
         this.hide(false)
         return
       }
+      if (isEditableTarget(document.activeElement)) {
+        if (this.visible) this.hide(false)
+        return
+      }
       const sel = window.getSelection?.()
       if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
         this.dismissedSig = ""
-        this.hide(false)
+        if (this.visible) this.hide(false)
         return
       }
       const collector = window.__adm_collect_dom_links__
@@ -308,16 +329,16 @@
         dismissed: Boolean(sig && sig === this.dismissedSig),
       })
       if (!allowed) {
-        this.hide(false)
+        if (this.visible) this.hide(false)
         return
       }
       const rect = getSelectionBoundingRect(sel)
       if (!rect) {
-        this.hide(false)
+        if (this.visible) this.hide(false)
         return
       }
 
-      this.ensureAttached()
+      if (!this.ensureMounted()) return
       this.currentLinks = links
       this.actionBtn.textContent = `⬇ ${formatBubbleLabel(links.length)}`
       this.pillEl.style.display = "inline-flex"
@@ -333,11 +354,14 @@
       this.hostEl.style.left = `${pos.left}px`
       this.hostEl.style.top = `${pos.top}px`
       this.visible = true
+      this.setScrollHideActive(true)
     }
 
     bindEvents() {
       const onPossibleSelection = (ev) => {
+        if (this.mediaPanelSettings?.show_selection_bubble === false) return
         if (this.isInsideHost(ev)) return
+        if (isEditableTarget(ev?.target) || isEditableTarget(document.activeElement)) return
         const sel = window.getSelection?.()
         if (!sel || sel.isCollapsed) {
           if (this.debounceTimer) {
@@ -351,25 +375,50 @@
         this.scheduleCheck()
       }
 
-      document.addEventListener("mouseup", onPossibleSelection, true)
       document.addEventListener(
-        "keyup",
+        "mousedown",
         (ev) => {
-          if (ev.key === "Escape") {
-            this.hide(true)
-            return
+          this.pointerDown = true
+          if (this.visible && !this.isInsideHost(ev)) {
+            this.hide(false)
           }
+        },
+        true,
+      )
+      document.addEventListener(
+        "mouseup",
+        (ev) => {
+          this.pointerDown = false
           onPossibleSelection(ev)
         },
         true,
       )
-      document.addEventListener("selectionchange", onPossibleSelection, true)
       document.addEventListener(
-        "mousedown",
+        "keyup",
         (ev) => {
-          if (this.visible && !this.isInsideHost(ev)) {
-            this.hide(false)
+          if (ev.key === "Escape") {
+            if (this.visible) this.hide(true)
+            return
           }
+          if (
+            ev.shiftKey ||
+            ev.ctrlKey ||
+            ev.metaKey ||
+            ev.key === "Shift" ||
+            ev.key === "a" ||
+            ev.key === "A" ||
+            String(ev.key || "").startsWith("Arrow")
+          ) {
+            onPossibleSelection(ev)
+          }
+        },
+        true,
+      )
+      document.addEventListener(
+        "selectionchange",
+        (ev) => {
+          if (this.pointerDown) return
+          onPossibleSelection(ev)
         },
         true,
       )

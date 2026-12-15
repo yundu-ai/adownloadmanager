@@ -187,13 +187,34 @@ function buildOfferDownloadPayload(item, { cookies, proxyOverride, postEntry, us
   }
 }
 
+const BULK_SESSION_TTL_MS = 30 * 60 * 1000
+const MAX_BULK_SESSIONS = 20
+const MAX_TAB_MEDIA_ENTRIES = 80
+const MAX_TRACKED_MEDIA_TABS = 200
+
+function pruneBulkSessions(bulkSessions, now = Date.now()) {
+  if (!bulkSessions) return
+  for (const [id, sess] of bulkSessions.entries()) {
+    if (sess && typeof sess.createdAt === "number" && now - sess.createdAt > BULK_SESSION_TTL_MS) {
+      bulkSessions.delete(id)
+    }
+  }
+  while (bulkSessions.size > MAX_BULK_SESSIONS) {
+    bulkSessions.delete(bulkSessions.keys().next().value)
+  }
+}
+
 function openBulkPickerWithLinks({ links = [], pageUrl = "", pageTitle = "" }, bulkSessions) {
-  const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const now = Date.now()
+  pruneBulkSessions(bulkSessions, now)
+  const sessionId = `${now}_${Math.random().toString(36).slice(2, 8)}`
   bulkSessions.set(sessionId, {
     links: Array.isArray(links) ? links : [],
     pageUrl: pageUrl || "",
     pageTitle: pageTitle || "",
+    createdAt: now,
   })
+  pruneBulkSessions(bulkSessions, now)
   chrome.tabs.create({
     url: chrome.runtime.getURL(`ui/bulk_picker.html?session=${encodeURIComponent(sessionId)}`),
   })
@@ -238,6 +259,7 @@ async function probeBulkSizesRequest(urls, concurrency = 6, options = {}) {
 }
 
 async function getBulkSessionWithQueues(sessionId, bulkSessions, requestFn) {
+  pruneBulkSessions(bulkSessions)
   const sess = bulkSessions.get(sessionId)
   if (!sess) return { ok: false }
   let queues = [{ queue_id: "main", name: "Main Queue" }]
@@ -436,7 +458,12 @@ async function downloadMediaRequest(msg, requestFn) {
 }
 
 function mergeTabMediaEntry(tabMediaMap, tabId, entry) {
-  if (!tabMediaMap.has(tabId)) tabMediaMap.set(tabId, new Map())
+  if (!tabMediaMap.has(tabId)) {
+    tabMediaMap.set(tabId, new Map())
+    while (tabMediaMap.size > MAX_TRACKED_MEDIA_TABS) {
+      tabMediaMap.delete(tabMediaMap.keys().next().value)
+    }
+  }
   const map = tabMediaMap.get(tabId)
   const existing = map.get(entry.mediaUrl)
   if (existing) {
@@ -462,6 +489,10 @@ function mergeTabMediaEntry(tabMediaMap, tabId, entry) {
     if (entry.detectedAt) existing.detectedAt = entry.detectedAt
     if (entry.trackMeta && !existing.trackMeta) existing.trackMeta = entry.trackMeta
     if (entry.trackRole && !existing.trackRole) existing.trackRole = entry.trackRole
+    if (entry.boundBlobUrl && existing.boundBlobUrl !== entry.boundBlobUrl) {
+      existing.boundBlobUrl = entry.boundBlobUrl
+      changed = true
+    }
     if (entry.enrichedFilename && !existing.enrichedFilename) {
       existing.enrichedFilename = entry.enrichedFilename
       changed = true
@@ -473,6 +504,9 @@ function mergeTabMediaEntry(tabMediaMap, tabId, entry) {
     return { isNew: false, changed, entry: existing }
   }
   map.set(entry.mediaUrl, entry)
+  while (map.size > MAX_TAB_MEDIA_ENTRIES) {
+    map.delete(map.keys().next().value)
+  }
   return { isNew: true, changed: true, entry }
 }
 
@@ -494,6 +528,9 @@ if (typeof module !== "undefined" && module.exports) {
     buildOfferDownloadPayload,
     openBulkPickerWithLinks,
     openBulkPickerForTab,
+    pruneBulkSessions,
+    MAX_TAB_MEDIA_ENTRIES,
+    MAX_BULK_SESSIONS,
     probeSingleUrlSize,
     probeBulkSizesRequest,
     getBulkSessionWithQueues,

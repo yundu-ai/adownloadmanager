@@ -3,9 +3,10 @@
 use std::io::{Read, Seek, Write};
 
 use super::{
-    copy_mdat_span, mdat_header_len, parse_boxes, read_box_from_span, read_mvhd_timescale_duration,
-    rewrite_mvhd_header, rewrite_trak_id_and_timescale, scale_duration, select_trak_by_handler,
-    serialize_children, trak_id, trak_timescale, BoxSpan, Mp4Box, Mp4MuxError, STREAM_COPY_BUF,
+    BoxSpan, Mp4Box, Mp4MuxError, STREAM_COPY_BUF, copy_mdat_span, mdat_header_len, parse_boxes,
+    read_box_from_span, read_mvhd_timescale_duration, rewrite_mvhd_header,
+    rewrite_trak_id_and_timescale, scale_duration, select_trak_by_handler, serialize_children,
+    trak_id, trak_timescale,
 };
 
 struct FragmentEntry {
@@ -28,7 +29,8 @@ fn extract_or_default_trex(
                     && u32::from_be_bytes(b.payload[4..8].try_into().unwrap()) == orig_id
             })
         });
-        if let Some(trex) = matching.or_else(|| mvex_children.iter().find(|b| &b.box_type == b"trex"))
+        if let Some(trex) =
+            matching.or_else(|| mvex_children.iter().find(|b| &b.box_type == b"trex"))
         {
             let mut payload = trex.payload.clone();
             if payload.len() >= 8 {
@@ -114,13 +116,14 @@ fn extract_moof_decode_time(moof: &Mp4Box) -> Option<u64> {
     }
 }
 
-/// Rewrite `mfhd.sequence_number`, `traf -> tfhd.track_ID`, and (when `base-data-offset-present`
-/// flag `0x000001` is set) relocate `tfhd.base_data_offset` to match the new `mdat` payload offset.
+/// Rewrite `mfhd.sequence_number`, `traf -> tfhd.track_ID`, optional `tfdt` origin shift,
+/// and (when `base-data-offset-present` flag `0x000001` is set) relocate `tfhd.base_data_offset`.
 fn rewrite_moof(
     moof: &Mp4Box,
     track_id: u32,
     seq_num: u32,
     mdat_payload_delta: i128,
+    tfdt_subtract: u64,
 ) -> Result<Mp4Box, Mp4MuxError> {
     let mut children = parse_boxes(&moof.payload)?;
     for child in &mut children {
@@ -143,6 +146,16 @@ fn rewrite_moof(
                             ));
                         }
                         tc.payload[8..16].copy_from_slice(&(new_bdo as u64).to_be_bytes());
+                    }
+                } else if &tc.box_type == b"tfdt" && tfdt_subtract > 0 && tc.payload.len() >= 8 {
+                    if tc.payload[0] == 1 && tc.payload.len() >= 12 {
+                        let old_t = u64::from_be_bytes(tc.payload[4..12].try_into().unwrap());
+                        let new_t = old_t.saturating_sub(tfdt_subtract);
+                        tc.payload[4..12].copy_from_slice(&new_t.to_be_bytes());
+                    } else if tc.payload[0] == 0 {
+                        let old_t = u32::from_be_bytes(tc.payload[4..8].try_into().unwrap()) as u64;
+                        let new_t = old_t.saturating_sub(tfdt_subtract) as u32;
+                        tc.payload[4..8].copy_from_slice(&new_t.to_be_bytes());
                     }
                 }
             }
@@ -182,6 +195,7 @@ fn write_fragment<R: Read + Seek, W: Write>(
     track_id: u32,
     seq: u32,
     out_offset: u64,
+    tfdt_subtract: u64,
     out: &mut W,
     copy_buf: &mut [u8],
 ) -> Result<u64, Mp4MuxError> {
@@ -193,7 +207,7 @@ fn write_fragment<R: Read + Seek, W: Write>(
     let new_mdat_payload_off = out_offset + new_moof_len + mdat_header_len(new_mdat_payload_len);
     let mdat_delta = new_mdat_payload_off as i128 - old_mdat_payload_off as i128;
 
-    let rewritten = rewrite_moof(&moof, track_id, seq, mdat_delta)?.serialize();
+    let rewritten = rewrite_moof(&moof, track_id, seq, mdat_delta, tfdt_subtract)?.serialize();
     out.write_all(&rewritten)?;
     let mut written = rewritten.len() as u64;
     written += copy_mdat_span(reader, entry.mdat_span, out, copy_buf)?;
@@ -261,7 +275,8 @@ pub(crate) fn mux_fragmented_readers<RV: Read + Seek, RA: Read + Seek, W: Write>
     let a_trak_2 = rewrite_trak_id_and_timescale(a_trak, 2, Some((a_movie_ts, v_movie_ts)))?;
 
     let mut mvex_children = Vec::new();
-    if let Some(mehd) = build_combined_mehd(&v_moov_children, &a_moov_children, v_movie_ts, a_movie_ts)
+    if let Some(mehd) =
+        build_combined_mehd(&v_moov_children, &a_moov_children, v_movie_ts, a_movie_ts)
     {
         mvex_children.push(mehd);
     }
@@ -291,14 +306,30 @@ pub(crate) fn mux_fragmented_readers<RV: Read + Seek, RA: Read + Seek, W: Write>
     let has_tfdt = v_frags.iter().all(|f| f.decode_time.is_some())
         && a_frags.iter().all(|f| f.decode_time.is_some());
 
+    let (v_tfdt_sub, a_tfdt_sub) = if has_tfdt {
+        let v0 = v_frags[0].decode_time.unwrap();
+        let a0 = a_frags[0].decode_time.unwrap();
+        let v_sec = v0 as f64 / v_ts as f64;
+        let a_sec = a0 as f64 / a_ts as f64;
+        if (v_sec - a_sec).abs() > 1.0 {
+            (v0, a0)
+        } else {
+            (0, 0)
+        }
+    } else {
+        (0, 0)
+    };
+
     let mut seq = 1u32;
     if has_tfdt {
         let (mut vi, mut ai) = (0usize, 0usize);
         while vi < v_frags.len() || ai < a_frags.len() {
             let take_video = match (v_frags.get(vi), a_frags.get(ai)) {
                 (Some(vf), Some(af)) => {
-                    let vt = vf.decode_time.unwrap() as u128 * a_ts as u128;
-                    let at = af.decode_time.unwrap() as u128 * v_ts as u128;
+                    let vt =
+                        (vf.decode_time.unwrap().saturating_sub(v_tfdt_sub)) as u128 * a_ts as u128;
+                    let at =
+                        (af.decode_time.unwrap().saturating_sub(a_tfdt_sub)) as u128 * v_ts as u128;
                     vt <= at
                 }
                 (Some(_), None) => true,
@@ -312,6 +343,7 @@ pub(crate) fn mux_fragmented_readers<RV: Read + Seek, RA: Read + Seek, W: Write>
                     1,
                     seq,
                     written,
+                    v_tfdt_sub,
                     out,
                     &mut copy_buf,
                 )?;
@@ -323,6 +355,7 @@ pub(crate) fn mux_fragmented_readers<RV: Read + Seek, RA: Read + Seek, W: Write>
                     2,
                     seq,
                     written,
+                    a_tfdt_sub,
                     out,
                     &mut copy_buf,
                 )?;
@@ -334,11 +367,11 @@ pub(crate) fn mux_fragmented_readers<RV: Read + Seek, RA: Read + Seek, W: Write>
         let max_len = v_frags.len().max(a_frags.len());
         for i in 0..max_len {
             if let Some(vf) = v_frags.get(i) {
-                written += write_fragment(video, vf, 1, seq, written, out, &mut copy_buf)?;
+                written += write_fragment(video, vf, 1, seq, written, 0, out, &mut copy_buf)?;
                 seq += 1;
             }
             if let Some(af) = a_frags.get(i) {
-                written += write_fragment(audio, af, 2, seq, written, out, &mut copy_buf)?;
+                written += write_fragment(audio, af, 2, seq, written, 0, out, &mut copy_buf)?;
                 seq += 1;
             }
         }
