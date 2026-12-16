@@ -1,30 +1,39 @@
 import { strToU8, zipSync } from "fflate"
 
-import type { PluginVersionRow } from "@adm/db"
+import { getPluginArchiveFromD1, type PluginVersionRow, putPluginArchiveToD1 } from "@adm/db"
 import { sha256Hex } from "@adm/plugin-contract"
 
-import { getPluginsBucket } from "./runtime"
+import { getDatabase, getPluginsBucket } from "./runtime"
 
-export function buildPluginR2Key(pluginId: string, version: string): string {
+export function buildPluginArchiveKey(pluginId: string, version: string): string {
   return `plugins/${pluginId}/${version}/${pluginId}-${version}.zip`
 }
 
-export async function putPluginArchiveToR2(
-  r2Key: string,
+/**
+ * Stores a plugin `.zip` archive in R2 when `PLUGINS_BUCKET` is bound, or in D1
+ * (`plugin_archive_chunks`) by default so the hub runs without requiring R2.
+ */
+export async function putPluginArchive(
+  archiveKey: string,
   bytes: Uint8Array,
   metadata: { pluginId: string; version: string; sha256: string },
 ): Promise<void> {
   const bucket = getPluginsBucket()
-  await bucket.put(r2Key, bytes, {
-    httpMetadata: {
-      contentType: "application/zip",
-    },
-    customMetadata: {
-      pluginId: metadata.pluginId,
-      version: metadata.version,
-      sha256: metadata.sha256,
-    },
-  })
+  if (bucket) {
+    await bucket.put(archiveKey, bytes, {
+      httpMetadata: {
+        contentType: "application/zip",
+      },
+      customMetadata: {
+        pluginId: metadata.pluginId,
+        version: metadata.version,
+        sha256: metadata.sha256,
+      },
+    })
+    return
+  }
+
+  await putPluginArchiveToD1(getDatabase(), archiveKey, bytes, metadata.sha256)
 }
 
 function buildSeedFallbackArchive(version: PluginVersionRow): Uint8Array<ArrayBuffer> {
@@ -68,15 +77,29 @@ export async function getOrMaterializePluginArchive(version: PluginVersionRow): 
   sizeBytes: number
   filename: string
 }> {
-  const bucket = getPluginsBucket()
   const filename = `${version.pluginId}-${version.version}.zip`
-  const existing = await bucket.get(version.r2Key)
+  const bucket = getPluginsBucket()
 
-  if (existing) {
+  if (bucket) {
+    const existingR2 = await bucket.get(version.r2Key)
+    if (existingR2) {
+      return {
+        body: existingR2.body,
+        sha256: existingR2.customMetadata?.sha256 || version.sha256,
+        sizeBytes: existingR2.size,
+        filename,
+      }
+    }
+  }
+
+  // Always check D1 as primary store (when R2 is disabled) and fallback store
+  // (for packages uploaded before R2 is enabled later).
+  const existingD1 = await getPluginArchiveFromD1(getDatabase(), version.r2Key)
+  if (existingD1) {
     return {
-      body: existing.body,
-      sha256: existing.customMetadata?.sha256 || version.sha256,
-      sizeBytes: existing.size,
+      body: existingD1.bytes,
+      sha256: existingD1.sha256 || version.sha256,
+      sizeBytes: existingD1.sizeBytes,
       filename,
     }
   }
@@ -84,7 +107,7 @@ export async function getOrMaterializePluginArchive(version: PluginVersionRow): 
   // Materialize seed packages on first download so local & initial deployments serve real ZIP archives.
   const archiveBytes = buildSeedFallbackArchive(version)
   const computedHash = await sha256Hex(archiveBytes)
-  await putPluginArchiveToR2(version.r2Key, archiveBytes, {
+  await putPluginArchive(version.r2Key, archiveBytes, {
     pluginId: version.pluginId,
     version: version.version,
     sha256: computedHash,

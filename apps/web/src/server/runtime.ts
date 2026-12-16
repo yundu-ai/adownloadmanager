@@ -39,8 +39,8 @@ export function getDatabase(): AdmDatabase {
   return createDb(cfEnv.DB)
 }
 
-export function getPluginsBucket(): R2Bucket {
-  return cfEnv.PLUGINS_BUCKET
+export function getPluginsBucket(): R2Bucket | undefined {
+  return (cfEnv as unknown as { PLUGINS_BUCKET?: R2Bucket }).PLUGINS_BUCKET
 }
 
 export function logInfo(event: string, fields: Record<string, unknown> = {}): void {

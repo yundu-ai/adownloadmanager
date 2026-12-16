@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
   return {
     worker: {
       name: "adownloadmanager",
-      entrypoint: "@tanstack/react-start/server-entry",
+      entrypoint: "./src/worker.ts",
       compatibilityDate: "2026-12-08",
       compatibilityFlags: ["nodejs_compat"],
       // Custom domain binding; `cf deploy` provisions the DNS record and certificate.
@@ -46,11 +46,12 @@ export default defineConfig(({ mode }) => {
       env: {
         DB: bindings.d1({
           name: "adm-plugin-hub",
-          id: "f4b6effe-6740-48f8-93fa-1a8955acac8b",
+          id: "8fff1f50-f810-4c15-9161-4a8fa1ce1888",
         }),
-        PLUGINS_BUCKET: bindings.r2({
-          name: "adm-plugin-packages",
-        }),
+        // Plugin .zip archives are stored in D1 (`plugin_archive_chunks`) by default.
+        // When R2 is enabled later, uncomment `PLUGINS_BUCKET` below — new uploads will
+        // go to R2 automatically while existing D1 archives continue to serve as fallback:
+        // PLUGINS_BUCKET: bindings.r2({ name: "adm-plugin-packages" }),
         // Production OAuth redirects must target the public domain, never localhost.
         SITE_URL: bindings.text(process.env.SITE_URL ?? (isProd ? SITE_ORIGIN : LOCAL_SITE_URL)),
         GITHUB_REPO: bindings.text(process.env.GITHUB_REPO ?? GITHUB_REPO_SLUG),

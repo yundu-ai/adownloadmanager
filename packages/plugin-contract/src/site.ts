@@ -9,7 +9,12 @@
  * `pnpm run schemas:sync`, add a D1 migration rewriting stored absolute URLs,
  * then deploy.
  */
-export const SITE_ORIGIN = "https://adownloadmanager.yunduapi.dev"
+export const SITE_ORIGIN = "https://adownloadmanager.ironside.rs"
+
+/**
+ * Previous public origins that permanently redirect (`308`) to `SITE_ORIGIN`.
+ */
+export const LEGACY_SITE_ORIGINS = ["https://adownloadmanager.yunduapi.dev"] as const
 
 /**
  * Canonical `owner/repo` slug of the public ADM repository.

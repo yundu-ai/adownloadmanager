@@ -30,4 +30,12 @@ export {
   submitPluginVersion,
 } from "./queries/submissions.js"
 export type { PendingReviewItem, SubmitPluginVersionInput } from "./queries/submissions.js"
+export {
+  D1_ARCHIVE_CHUNK_BYTES,
+  getPluginArchiveFromD1,
+  putPluginArchiveToD1,
+  reassembleArchiveFromBase64Chunks,
+  splitArchiveIntoBase64Chunks,
+} from "./queries/archives.js"
+export type { StoredPluginArchive } from "./queries/archives.js"
 export * from "./schema.js"

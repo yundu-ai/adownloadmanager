@@ -3,9 +3,9 @@ import { createFileRoute } from "@tanstack/react-router"
 import { submitPluginVersion } from "@adm/db"
 import { inspectPluginArchive, MAX_PLUGIN_ARCHIVE_BYTES, PluginArchiveError } from "@adm/plugin-contract"
 
-import { getSessionUserFromRequest } from "../../../../server/auth"
-import { getDatabase, logError, logInfo } from "../../../../server/runtime"
-import { buildPluginR2Key, putPluginArchiveToR2 } from "../../../../server/storage"
+import { getSessionUserFromRequest } from "@/server/auth"
+import { getDatabase, logError, logInfo } from "@/server/runtime"
+import { buildPluginArchiveKey, putPluginArchive } from "@/server/storage"
 
 export const Route = createFileRoute("/api/v1/plugins/upload")({
   server: {
@@ -45,9 +45,9 @@ export const Route = createFileRoute("/api/v1/plugins/upload")({
         try {
           const bytes = new Uint8Array(await archiveField.arrayBuffer())
           const inspection = await inspectPluginArchive(bytes)
-          const r2Key = buildPluginR2Key(inspection.manifest.id, inspection.manifest.version)
+          const r2Key = buildPluginArchiveKey(inspection.manifest.id, inspection.manifest.version)
 
-          await putPluginArchiveToR2(r2Key, bytes, {
+          await putPluginArchive(r2Key, bytes, {
             pluginId: inspection.manifest.id,
             version: inspection.manifest.version,
             sha256: inspection.sha256,

@@ -18,7 +18,7 @@ export type PluginSchemaName = (typeof PLUGIN_SCHEMA_NAMES)[number];
 export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> = {
   "after_download.request.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/after_download.request.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/after_download.request.schema.json",
   "title": "after_download Request",
   "type": "object",
   "additionalProperties": false,
@@ -67,7 +67,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "after_download.response.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/after_download.response.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/after_download.response.schema.json",
   "title": "after_download Response",
   "type": "object",
   "additionalProperties": false,
@@ -90,7 +90,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "before_download.request.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/before_download.request.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/before_download.request.schema.json",
   "title": "before_download Request",
   "type": "object",
   "additionalProperties": false,
@@ -134,7 +134,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "before_download.response.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/before_download.response.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/before_download.response.schema.json",
   "title": "before_download Response",
   "type": "object",
   "additionalProperties": false,
@@ -177,7 +177,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "capture_enrich.request.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/capture_enrich.request.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/capture_enrich.request.schema.json",
   "title": "on_capture_enrich Request",
   "type": "object",
   "additionalProperties": false,
@@ -296,7 +296,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "capture_enrich.response.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/capture_enrich.response.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/capture_enrich.response.schema.json",
   "title": "on_capture_enrich Response",
   "type": "object",
   "additionalProperties": false,
@@ -436,7 +436,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "manifest.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/manifest.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/manifest.schema.json",
   "title": "ADM Plugin Manifest",
   "description": "Manifest schema for an ADM unified plugin package (declarative, JS, TS, or WebAssembly Component Model WIT).",
   "type": "object",
@@ -847,7 +847,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "resolve_url.request.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/resolve_url.request.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/resolve_url.request.schema.json",
   "title": "on_resolve_url Request",
   "type": "object",
   "additionalProperties": false,
@@ -875,7 +875,7 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
 },
   "resolve_url.response.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/resolve_url.response.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/resolve_url.response.schema.json",
   "title": "on_resolve_url Response",
   "type": "object",
   "additionalProperties": false,

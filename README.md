@@ -46,7 +46,7 @@ adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
 - **`packaging/`** — Cross-Platform Installers & Portable Bundles
   - Windows NSIS silent installer + Portable ZIP, macOS `ADM.app` + `.dmg`, Linux `.deb` + `.AppImage` + Portable tarball, and `.github/workflows/release.yml`
 - **`apps/web` & `packages/*`** — Official Website & ADM Plugin Hub (pnpm Workspace + Cloudflare Workers)
-  - **`apps/web`** (`@adm/web`): Full-stack TanStack Start app deployed on Cloudflare Workers (`cloudflare.config.ts`) with D1 (Drizzle ORM), R2 plugin package storage, GitHub OAuth publishing & moderation workbench, bilingual (`zh-CN` / `en`) docs, OS-aware download center, and machine-readable `/api/v1/registry.json` + `/schemas/plugin/*` endpoints
+  - **`apps/web`** (`@adm/web`): Full-stack TanStack Start app deployed on Cloudflare Workers (`cloudflare.config.ts`) with D1 (Drizzle ORM + chunked `.zip` archive storage, with optional R2 `PLUGINS_BUCKET` upgrade), GitHub OAuth publishing & moderation workbench, bilingual (`zh-CN` / `en`) docs, OS-aware download center, and machine-readable `/api/v1/registry.json` + `/schemas/plugin/*` endpoints
   - **`packages/plugin-contract`** (`@adm/plugin-contract`): Workers-safe JSON Schema Draft 2020-12 validator (`@cfworker/json-schema`), permission risk analyzer, and `.zip` archive inspector generated from root `/schemas/plugin/*.schema.json`
   - **`packages/db`** (`@adm/db`): Cloudflare D1 Drizzle ORM schema, SQL migrations, seed data, and query layer
 
@@ -128,7 +128,7 @@ cp apps/web/.dev.vars.example apps/web/.dev.vars
 pnpm run dev
 ```
 
-Production deployment serves the site at the origin defined once in `packages/plugin-contract/src/site.ts` (`https://adownloadmanager.yunduapi.dev` today), which also drives the Worker custom domain, `SITE_URL`, the OAuth callback, and the schema `$id`s. The Worker and its bindings are configured solely by `apps/web/cloudflare.config.ts` (the `cf` CLI reads it, so no `wrangler.jsonc` is kept); deploying runs `pnpm --filter @adm/web run deploy` (`vite build` + `cf deploy --prebuilt`), which also provisions the DNS record and TLS certificate for the domain.
+Production deployment serves the site at the origin defined once in `packages/plugin-contract/src/site.ts` (`https://adownloadmanager.ironside.rs` today), which also drives the Worker custom domain, `SITE_URL`, the OAuth callback, and the schema `$id`s. The Worker and its bindings are configured solely by `apps/web/cloudflare.config.ts` (the `cf` CLI reads it, so no `wrangler.jsonc` is kept); deploying runs `pnpm --filter @adm/web run deploy` (`vite build` + `cf deploy --prebuilt`), which also provisions the DNS record and TLS certificate for the domain.
 
 Configure GitHub OAuth with `cf workers secrets update GITHUB_CLIENT_ID --worker adownloadmanager` and `cf workers secrets update GITHUB_CLIENT_SECRET --worker adownloadmanager`, and register `<SITE_ORIGIN>/api/auth/github/callback` as the callback URL of the GitHub OAuth app. Remote D1 migrations run via `pnpm --filter @adm/web run db:migrate:remote`, which resolves the D1 database ID from `cloudflare.config.ts` instead of duplicating it.
 

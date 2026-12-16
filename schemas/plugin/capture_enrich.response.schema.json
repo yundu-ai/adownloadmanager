@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/capture_enrich.response.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/capture_enrich.response.schema.json",
   "title": "on_capture_enrich Response",
   "type": "object",
   "additionalProperties": false,

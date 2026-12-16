@@ -8,7 +8,7 @@ export {
 } from "./archive.js"
 export { MANIFEST_SCHEMA, PLUGIN_SCHEMA_NAMES, PLUGIN_SCHEMAS, type PluginSchemaName } from "./generated/schemas.js"
 export { analyzePermissionRisk } from "./risk.js"
-export { GITHUB_REPO_SLUG, MANIFEST_SCHEMA_URL, SCHEMA_BASE_URL, SITE_ORIGIN } from "./site.js"
+export { GITHUB_REPO_SLUG, LEGACY_SITE_ORIGINS, MANIFEST_SCHEMA_URL, SCHEMA_BASE_URL, SITE_ORIGIN } from "./site.js"
 export type {
   JsonPrimitive,
   JsonValue,

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://adownloadmanager.yunduapi.dev/schemas/plugin/resolve_url.request.schema.json",
+  "$id": "https://adownloadmanager.ironside.rs/schemas/plugin/resolve_url.request.schema.json",
   "title": "on_resolve_url Request",
   "type": "object",
   "additionalProperties": false,

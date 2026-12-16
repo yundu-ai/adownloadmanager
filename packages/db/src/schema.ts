@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 
 export const users = sqliteTable(
   "users",
@@ -118,7 +118,25 @@ export const pluginAuditLogs = sqliteTable(
   (table) => [index("plugin_audit_logs_plugin_idx").on(table.pluginId)],
 )
 
+export const pluginArchiveChunks = sqliteTable(
+  "plugin_archive_chunks",
+  {
+    archiveKey: text("archive_key").notNull(),
+    chunkIndex: integer("chunk_index").notNull(),
+    chunkCount: integer("chunk_count").notNull(),
+    chunkBase64: text("chunk_base64").notNull(),
+    sha256: text("sha256").notNull(),
+    totalBytes: integer("total_bytes").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.archiveKey, table.chunkIndex] }),
+    index("plugin_archive_chunks_key_idx").on(table.archiveKey),
+  ],
+)
+
 export type UserRow = typeof users.$inferSelect
 export type PluginRow = typeof plugins.$inferSelect
 export type PluginVersionRow = typeof pluginVersions.$inferSelect
 export type PluginAuditLogRow = typeof pluginAuditLogs.$inferSelect
+export type PluginArchiveChunkRow = typeof pluginArchiveChunks.$inferSelect
