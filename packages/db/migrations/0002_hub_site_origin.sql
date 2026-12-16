@@ -3,9 +3,9 @@
 -- absolute URLs, so a future domain move needs a follow-up migration like this.
 
 UPDATE plugins
-SET homepage = replace(homepage, 'https://adm.dev', 'https://adownloadmanager.yunduapi.dev')
+SET homepage = replace(homepage, 'https://adm.dev', 'https://adownloadmanager.ironside.rs')
 WHERE homepage LIKE 'https://adm.dev/%';
 
 UPDATE plugin_versions
-SET manifest_json = replace(manifest_json, 'https://adm.dev', 'https://adownloadmanager.yunduapi.dev')
+SET manifest_json = replace(manifest_json, 'https://adm.dev', 'https://adownloadmanager.ironside.rs')
 WHERE manifest_json LIKE '%https://adm.dev/%';

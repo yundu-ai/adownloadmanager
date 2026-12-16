@@ -4,7 +4,7 @@ import type { HTMLAttributes } from "react"
 export type ShineBorderProps = HTMLAttributes<HTMLDivElement>
 
 /**
- * Pure Tailwind CSS v4 animated border highlight adapted from yunduapi's ShineBorder.
+ * Pure Tailwind CSS v4 animated border highlight adapted from ironside.rs's ShineBorder.
  * Uses longhand mask properties so Tailwind utility order never resets mask-composite.
  */
 export function ShineBorder({ className, ...props }: ShineBorderProps) {
