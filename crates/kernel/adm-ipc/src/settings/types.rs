@@ -274,7 +274,7 @@ impl Default for UiPreferences {
     }
 }
 
-pub(crate) fn percent_encode_userinfo(raw: &str) -> String {
+pub fn percent_encode_userinfo(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.bytes() {
         let safe = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~');

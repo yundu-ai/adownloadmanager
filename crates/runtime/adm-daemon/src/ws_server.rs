@@ -2,9 +2,10 @@ use adm_ipc::{is_authorized_ws_client, Envelope, MessageBody};
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::broadcast;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use tracing::{info, warn};
 
 use crate::manager::DownloadManager;
@@ -26,11 +27,42 @@ pub async fn run_ws_server_on_listener(
     manager.set_ws_listening(true);
     info!(%addr, "ADM WebSocket IPC server listening");
 
+    // Serialize each broadcast Envelope once into a ref-counted Utf8Bytes frame and fan it out
+    // to all connected WebSocket clients instead of re-serializing per connection.
+    let (ws_json_tx, _) = broadcast::channel::<Utf8Bytes>(256);
+    let fanout_tx = ws_json_tx.clone();
+    let mut events_rx = manager.subscribe_events();
+    let fanout_task = tokio::spawn(async move {
+        loop {
+            match events_rx.recv().await {
+                Ok(env) => {
+                    if fanout_tx.receiver_count() == 0 {
+                        continue;
+                    }
+                    if let Ok(json) = serde_json::to_string(&env) {
+                        let _ = fanout_tx.send(Utf8Bytes::from(json));
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
+    struct AbortOnDrop(tokio::task::JoinHandle<()>);
+    impl Drop for AbortOnDrop {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let _fanout_guard = AbortOnDrop(fanout_task);
+
     loop {
         let (stream, peer) = listener.accept().await?;
         let mgr = manager.clone();
+        let ws_events_rx = ws_json_tx.subscribe();
         tokio::spawn(async move {
-            if let Err(e) = handle_ws_connection(stream, peer, mgr).await {
+            if let Err(e) = handle_ws_connection(stream, peer, mgr, ws_events_rx).await {
                 warn!(%peer, error = %e, "WebSocket session ended");
             }
         });
@@ -41,6 +73,7 @@ async fn handle_ws_connection(
     stream: TcpStream,
     peer: SocketAddr,
     manager: DownloadManager,
+    mut ws_events_rx: broadcast::Receiver<Utf8Bytes>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let expected_token = manager.auth_token().to_string();
 
@@ -74,7 +107,6 @@ async fn handle_ws_connection(
 
     info!(%peer, "WebSocket client connected");
     let (mut ws_write, mut ws_read) = ws_stream.split();
-    let mut events_rx = manager.subscribe_events();
     let mut is_gui_client = false;
 
     struct GuiGuard {
@@ -148,10 +180,9 @@ async fn handle_ws_connection(
                 let json = serde_json::to_string(&reply)?;
                 ws_write.send(Message::Text(json.into())).await?;
             }
-            event = events_rx.recv() => {
-                if let Ok(env) = event {
-                    let json = serde_json::to_string(&env)?;
-                    ws_write.send(Message::Text(json.into())).await?;
+            event = ws_events_rx.recv() => {
+                if let Ok(payload) = event {
+                    ws_write.send(Message::Text(payload)).await?;
                 }
             }
         }

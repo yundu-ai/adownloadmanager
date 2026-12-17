@@ -1,10 +1,13 @@
 use boa_engine::object::ObjectInitializer;
-use boa_engine::property::Attribute;
+use boa_engine::property::{Attribute, PropertyKey};
+use boa_engine::script::Script;
 use boa_engine::{
-    js_string, Context, JsArgs, JsError, JsNativeError, JsResult, JsValue, NativeFunction, Source,
+    js_string, Context, JsArgs, JsError, JsNativeError, JsObject, JsResult, JsValue,
+    NativeFunction, Source,
 };
 use serde_json::Value;
-use std::sync::mpsc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::host::{PluginHostBridge, PluginHttpRequest};
@@ -12,6 +15,82 @@ use crate::runtime::HookKind;
 use crate::{PluginError, Result};
 
 const JS_RECURSION_LIMIT: usize = 128;
+const MAX_IDLE_WORKERS: usize = 4;
+const MAX_CACHED_FACTORIES: usize = 32;
+
+const FREEZE_INTRINSICS_SCRIPT: &str = r#"
+(function() {
+  var targets = [
+    Object.prototype,
+    Array.prototype,
+    String.prototype,
+    Number.prototype,
+    Boolean.prototype,
+    Function.prototype,
+    RegExp.prototype,
+    Date.prototype,
+    Map.prototype,
+    Set.prototype,
+    Error.prototype,
+    JSON,
+    Math
+  ];
+  for (var i = 0; i < targets.length; i++) {
+    if (targets[i]) Object.freeze(targets[i]);
+  }
+})();
+"#;
+
+struct JsRequest {
+    source: String,
+    hook: HookKind,
+    request: Value,
+    bridge: PluginHostBridge,
+    resp_tx: mpsc::SyncSender<Result<Option<Value>>>,
+}
+
+struct JsWorker {
+    req_tx: mpsc::SyncSender<JsRequest>,
+}
+
+impl JsWorker {
+    fn spawn() -> Result<Self> {
+        let (req_tx, req_rx) = mpsc::sync_channel::<JsRequest>(1);
+        std::thread::Builder::new()
+            .name("adm-js-worker".to_string())
+            .spawn(move || {
+                let mut runtime = JsWorkerRuntime::new();
+                while let Ok(req) = req_rx.recv() {
+                    let res = runtime.execute(&req.source, req.hook, &req.request, req.bridge);
+                    let _ = req.resp_tx.send(res);
+                }
+            })
+            .map_err(|e| PluginError::Runtime(format!("failed to spawn JS sandbox worker: {e}")))?;
+        Ok(Self { req_tx })
+    }
+}
+
+fn worker_pool() -> &'static Mutex<Vec<JsWorker>> {
+    static POOL: OnceLock<Mutex<Vec<JsWorker>>> = OnceLock::new();
+    POOL.get_or_init(|| Mutex::new(Vec::with_capacity(MAX_IDLE_WORKERS)))
+}
+
+fn acquire_worker() -> Result<JsWorker> {
+    if let Ok(mut guard) = worker_pool().lock() {
+        if let Some(worker) = guard.pop() {
+            return Ok(worker);
+        }
+    }
+    JsWorker::spawn()
+}
+
+fn release_worker(worker: JsWorker) {
+    if let Ok(mut guard) = worker_pool().lock() {
+        if guard.len() < MAX_IDLE_WORKERS {
+            guard.push(worker);
+        }
+    }
+}
 
 /// Execute a JS plugin hook inside an isolated `boa_engine` context with strict loop,
 /// recursion, and wall-clock timeout limits.
@@ -22,21 +101,195 @@ pub fn invoke_js_hook(
     bridge: PluginHostBridge,
     timeout_ms: u64,
 ) -> Result<Option<Value>> {
-    let source = source.to_string();
-    let request = request.clone();
-    let (tx, rx) = mpsc::channel();
+    let worker = acquire_worker()?;
+    let (resp_tx, resp_rx) = mpsc::sync_channel(1);
+    let req = JsRequest {
+        source: source.to_string(),
+        hook,
+        request: request.clone(),
+        bridge,
+        resp_tx,
+    };
 
-    std::thread::spawn(move || {
-        let res = run_js_in_context(&source, hook, &request, bridge);
-        let _ = tx.send(res);
-    });
+    let worker = match worker.req_tx.send(req) {
+        Ok(()) => worker,
+        Err(mpsc::SendError(req)) => {
+            // Stale worker exited; retry once with a fresh worker.
+            let fresh = JsWorker::spawn()?;
+            fresh.req_tx.send(req).map_err(|_| {
+                PluginError::Runtime("JS sandbox worker terminated unexpectedly".to_string())
+            })?;
+            fresh
+        }
+    };
 
-    match rx.recv_timeout(Duration::from_millis(timeout_ms)) {
-        Ok(res) => res,
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(PluginError::Timeout(timeout_ms)),
-        Err(mpsc::RecvTimeoutError::Disconnected) => Err(PluginError::Runtime(
-            "JS sandbox worker terminated unexpectedly".to_string(),
-        )),
+    match resp_rx.recv_timeout(Duration::from_millis(timeout_ms)) {
+        Ok(res) => {
+            release_worker(worker);
+            res
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            // Do not return a timed-out worker to the pool; drop it so future calls get a clean worker.
+            drop(worker);
+            Err(PluginError::Timeout(timeout_ms))
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            drop(worker);
+            Err(PluginError::Runtime(
+                "JS sandbox worker terminated unexpectedly".to_string(),
+            ))
+        }
+    }
+}
+
+struct JsWorkerRuntime {
+    ctx: Context,
+    initial_globals: HashSet<PropertyKey>,
+    factory_cache: HashMap<String, JsObject>,
+}
+
+impl JsWorkerRuntime {
+    fn new() -> Self {
+        let mut ctx = Context::default();
+        let _ = ctx.eval(Source::from_bytes(FREEZE_INTRINSICS_SCRIPT.as_bytes()));
+        let initial_globals = ctx
+            .global_object()
+            .own_property_keys(&mut ctx)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        Self {
+            ctx,
+            initial_globals,
+            factory_cache: HashMap::new(),
+        }
+    }
+
+    fn execute(
+        &mut self,
+        source: &str,
+        hook: HookKind,
+        request: &Value,
+        bridge: PluginHostBridge,
+    ) -> Result<Option<Value>> {
+        self.ctx
+            .runtime_limits_mut()
+            .set_loop_iteration_limit(hook.js_loop_limit());
+        self.ctx
+            .runtime_limits_mut()
+            .set_recursion_limit(JS_RECURSION_LIMIT);
+
+        let result = self.execute_inner(source, hook, request, bridge);
+
+        // Always clean up globalThis after each invocation so plugins cannot leak state across calls.
+        self.ctx
+            .runtime_limits_mut()
+            .set_loop_iteration_limit(u64::MAX);
+        if self.cleanup_globals().is_err() {
+            *self = Self::new();
+        }
+        result
+    }
+
+    fn execute_inner(
+        &mut self,
+        source: &str,
+        hook: HookKind,
+        request: &Value,
+        bridge: PluginHostBridge,
+    ) -> Result<Option<Value>> {
+        install_adm_host_object(&mut self.ctx, bridge)?;
+
+        let factory = self.get_or_compile_factory(source)?;
+        let global_this = JsValue::from(self.ctx.global_object());
+        let hooks_val = factory
+            .call(&global_this, &[], &mut self.ctx)
+            .map_err(|e| PluginError::Runtime(format!("JS evaluation error: {e}")))?;
+
+        let Some(hooks_obj) = hooks_val.as_object() else {
+            return Ok(None);
+        };
+        let fn_name = hook.js_fn_name();
+        let hook_val = hooks_obj
+            .get(js_string!(fn_name), &mut self.ctx)
+            .map_err(|e| PluginError::Runtime(format!("JS lookup '{fn_name}' failed: {e}")))?;
+        let Some(callable) = hook_val.as_callable() else {
+            return Ok(None);
+        };
+
+        let req_js = json_value_to_js(request, &mut self.ctx)
+            .map_err(|e| PluginError::Runtime(format!("JS request conversion failed: {e}")))?;
+        let out = callable
+            .call(&JsValue::undefined(), &[req_js], &mut self.ctx)
+            .map_err(|e| {
+                let msg = e.to_string();
+                if msg.contains("Permission denied") || msg.contains("not permitted") {
+                    PluginError::PermissionDenied(msg)
+                } else {
+                    PluginError::Runtime(format!("JS hook '{fn_name}' failed: {msg}"))
+                }
+            })?;
+
+        if out.is_null() || out.is_undefined() {
+            return Ok(None);
+        }
+        let parsed = out
+            .to_json(&mut self.ctx)
+            .map_err(|e| {
+                PluginError::Runtime(format!("JS hook '{fn_name}' returned non-JSON value: {e}"))
+            })?
+            .unwrap_or(Value::Null);
+        if parsed.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(parsed))
+    }
+
+    fn get_or_compile_factory(&mut self, source: &str) -> Result<JsObject> {
+        if let Some(cached) = self.factory_cache.get(source) {
+            return Ok(cached.clone());
+        }
+
+        // Validate standalone script syntax in an isolated context so top-level `let`/`const`
+        // declarations never pollute the reusable worker's global lexical scope.
+        let mut syntax_ctx = Context::default();
+        Script::parse(Source::from_bytes(source.as_bytes()), None, &mut syntax_ctx)
+            .map_err(|e| PluginError::Runtime(format!("JS evaluation error: {e}")))?;
+
+        let wrapped = format!(
+            "(function() {{\n{source}\n;return {{\n\
+             on_capture_enrich: typeof on_capture_enrich === 'function' ? on_capture_enrich : globalThis.on_capture_enrich,\n\
+             on_resolve_url: typeof on_resolve_url === 'function' ? on_resolve_url : globalThis.on_resolve_url,\n\
+             before_download: typeof before_download === 'function' ? before_download : globalThis.before_download,\n\
+             after_download: typeof after_download === 'function' ? after_download : globalThis.after_download\n\
+             }};\n}})"
+        );
+        let val = self
+            .ctx
+            .eval(Source::from_bytes(wrapped.as_bytes()))
+            .map_err(|e| PluginError::Runtime(format!("JS evaluation error: {e}")))?;
+        let factory = val
+            .as_object()
+            .ok_or_else(|| PluginError::Runtime("JS factory compilation failed".to_string()))?
+            .clone();
+
+        if self.factory_cache.len() >= MAX_CACHED_FACTORIES {
+            self.factory_cache.clear();
+        }
+        self.factory_cache
+            .insert(source.to_string(), factory.clone());
+        Ok(factory)
+    }
+
+    fn cleanup_globals(&mut self) -> JsResult<()> {
+        let global = self.ctx.global_object();
+        let keys = global.own_property_keys(&mut self.ctx)?;
+        for key in keys {
+            if !self.initial_globals.contains(&key) {
+                global.delete_property_or_throw(key, &mut self.ctx)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -46,73 +299,6 @@ fn json_value_to_js(value: &Value, ctx: &mut Context) -> JsResult<JsValue> {
 
 fn map_host_error(err: PluginError) -> JsError {
     JsError::from_native(JsNativeError::error().with_message(err.to_string()))
-}
-
-/// Resolve a top-level hook function whether declared via `function foo()` (global object property)
-/// or lexical `const foo = (...) => ...` / `let foo = ...` (global lexical environment).
-fn lookup_hook_binding(ctx: &mut Context, fn_name: &str) -> Result<JsValue> {
-    let global_val = ctx
-        .global_object()
-        .get(js_string!(fn_name), ctx)
-        .map_err(|e| PluginError::Runtime(format!("JS lookup '{fn_name}' failed: {e}")))?;
-    if global_val.is_callable() {
-        return Ok(global_val);
-    }
-
-    let probe = format!("typeof {fn_name} === 'function' ? {fn_name} : undefined");
-    ctx.eval(Source::from_bytes(probe.as_bytes()))
-        .map_err(|e| PluginError::Runtime(format!("JS lookup '{fn_name}' failed: {e}")))
-}
-
-fn run_js_in_context(
-    source: &str,
-    hook: HookKind,
-    request: &Value,
-    bridge: PluginHostBridge,
-) -> Result<Option<Value>> {
-    let mut ctx = Context::default();
-    ctx.runtime_limits_mut()
-        .set_loop_iteration_limit(hook.js_loop_limit());
-    ctx.runtime_limits_mut()
-        .set_recursion_limit(JS_RECURSION_LIMIT);
-
-    install_adm_host_object(&mut ctx, bridge)?;
-
-    ctx.eval(Source::from_bytes(source.as_bytes()))
-        .map_err(|e| PluginError::Runtime(format!("JS evaluation error: {e}")))?;
-
-    let fn_name = hook.js_fn_name();
-    let hook_val = lookup_hook_binding(&mut ctx, fn_name)?;
-    let Some(callable) = hook_val.as_callable() else {
-        return Ok(None);
-    };
-
-    let req_js = json_value_to_js(request, &mut ctx)
-        .map_err(|e| PluginError::Runtime(format!("JS request conversion failed: {e}")))?;
-    let out = callable
-        .call(&JsValue::undefined(), &[req_js], &mut ctx)
-        .map_err(|e| {
-            let msg = e.to_string();
-            if msg.contains("Permission denied") || msg.contains("not permitted") {
-                PluginError::PermissionDenied(msg)
-            } else {
-                PluginError::Runtime(format!("JS hook '{fn_name}' failed: {msg}"))
-            }
-        })?;
-
-    if out.is_null() || out.is_undefined() {
-        return Ok(None);
-    }
-    let parsed = out
-        .to_json(&mut ctx)
-        .map_err(|e| {
-            PluginError::Runtime(format!("JS hook '{fn_name}' returned non-JSON value: {e}"))
-        })?
-        .unwrap_or(Value::Null);
-    if parsed.is_null() {
-        return Ok(None);
-    }
-    Ok(Some(parsed))
 }
 
 fn install_adm_host_object(ctx: &mut Context, bridge: PluginHostBridge) -> Result<()> {
@@ -219,7 +405,7 @@ fn install_adm_host_object(ctx: &mut Context, bridge: PluginHostBridge) -> Resul
         .function(run_proc_fn, js_string!("runProcess"), 2)
         .build();
 
-    ctx.register_global_property(js_string!("adm"), adm_obj, Attribute::READONLY)
+    ctx.register_global_property(js_string!("adm"), adm_obj, Attribute::CONFIGURABLE)
         .map_err(|e| PluginError::Runtime(format!("failed to register adm host object: {e}")))?;
     Ok(())
 }

@@ -26,3 +26,6 @@ clap.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+proptest = { workspace = true }

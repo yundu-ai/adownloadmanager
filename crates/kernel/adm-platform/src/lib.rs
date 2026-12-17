@@ -17,6 +17,7 @@ pub use antivirus::{
 pub use fake_os::FakeOsPlatform;
 pub use instance_lock::{LockError, SingleInstanceLock};
 pub use mobile::{MobileHostBridge, MobileOsKind, MobilePlatform, RecordingMobileHostBridge};
+pub use notify::path_to_file_uri;
 pub use os::{
     BrowserKind, FfmpegInfo, OsPlatform, PlatformAction, PlatformError, PowerAction, RealOsPlatform,
 };

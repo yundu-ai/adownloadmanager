@@ -159,6 +159,9 @@ impl AdaptiveCongestionController {
     /// Wait until any active shared backoff deadline expires (used by probe / single-stream retries).
     pub async fn wait_if_backed_off(&self, control: &DownloadControl) -> Result<()> {
         loop {
+            let cancel_notified = control.cancelled_notified();
+            tokio::pin!(cancel_notified);
+            cancel_notified.as_mut().enable();
             if control.is_cancelled() {
                 return Err(AdmError::Cancelled);
             }
@@ -170,7 +173,7 @@ impl AdaptiveCongestionController {
                 return Ok(());
             };
             tokio::select! {
-                _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                _ = &mut cancel_notified => return Err(AdmError::Cancelled),
                 _ = tokio::time::sleep_until(until) => {}
             }
         }
@@ -186,20 +189,23 @@ impl AdaptiveCongestionController {
         work_notify: &Notify,
     ) -> Result<Option<CongestionPermit>> {
         loop {
+            // Register notifications before checking state to prevent lost wakeups.
+            let cancel_notified = control.cancelled_notified();
+            let c_notified = self.notify.notified();
+            let w_notified = work_notify.notified();
+            tokio::pin!(cancel_notified);
+            tokio::pin!(c_notified);
+            tokio::pin!(w_notified);
+            cancel_notified.as_mut().enable();
+            c_notified.as_mut().enable();
+            w_notified.as_mut().enable();
+
             if control.is_cancelled() {
                 return Err(AdmError::Cancelled);
             }
             if !has_work() {
                 return Ok(None);
             }
-
-            // Register notifications before checking state to prevent lost wakeups.
-            let c_notified = self.notify.notified();
-            let w_notified = work_notify.notified();
-            tokio::pin!(c_notified);
-            tokio::pin!(w_notified);
-            c_notified.as_mut().enable();
-            w_notified.as_mut().enable();
 
             let wait_until = {
                 let mut st = self.inner.lock().unwrap();
@@ -229,7 +235,7 @@ impl AdaptiveCongestionController {
 
             if let Some(deadline) = wait_until {
                 tokio::select! {
-                    _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                    _ = &mut cancel_notified => return Err(AdmError::Cancelled),
                     _ = &mut w_notified => {
                         if !has_work() {
                             return Ok(None);
@@ -240,7 +246,7 @@ impl AdaptiveCongestionController {
             } else {
                 // Parked surplus worker: wait for permit release, AIMD restoration, or completion.
                 tokio::select! {
-                    _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                    _ = &mut cancel_notified => return Err(AdmError::Cancelled),
                     _ = &mut c_notified => {}
                     _ = &mut w_notified => {
                         if !has_work() {
@@ -440,5 +446,32 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(5)).await;
         let err = ctl2.on_rate_limited(Some("0"), "http://ex/a").unwrap_err();
         assert!(matches!(err, AdmError::HttpStatus { status: 429, .. }));
+    }
+
+    #[tokio::test]
+    async fn wait_if_backed_off_exits_immediately_on_pre_or_concurrent_cancel() {
+        let ctl = AdaptiveCongestionController::new(2);
+        ctl.on_rate_limited(Some("60"), "http://ex/slow").unwrap();
+
+        // Already-cancelled control must return immediately without sleeping 60s.
+        let cancelled = DownloadControl::new(None);
+        cancelled.cancel();
+        let started = Instant::now();
+        let err = ctl.wait_if_backed_off(&cancelled).await.unwrap_err();
+        assert!(matches!(err, AdmError::Cancelled));
+        assert!(started.elapsed() < Duration::from_secs(1));
+
+        // Concurrent cancellation while waiting must also wake immediately.
+        let race_ctl = DownloadControl::new(None);
+        let race_clone = race_ctl.clone();
+        let canceller = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            race_clone.cancel();
+        });
+        let started2 = Instant::now();
+        let err2 = ctl.wait_if_backed_off(&race_ctl).await.unwrap_err();
+        canceller.await.unwrap();
+        assert!(matches!(err2, AdmError::Cancelled));
+        assert!(started2.elapsed() < Duration::from_secs(1));
     }
 }

@@ -333,9 +333,6 @@ pub enum MessageBody {
         task_id: String,
         #[serde(default)] delete_file: bool,
     },
-    DeleteAllTasks {
-        #[serde(default)] delete_files: bool,
-    },
     /// Remove only completed/skipped tasks from store & memory without touching unfinished tasks.
     ClearCompletedTasks {
         #[serde(default)] delete_files: bool,

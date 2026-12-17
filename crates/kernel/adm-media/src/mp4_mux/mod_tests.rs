@@ -336,3 +336,110 @@ fn streaming_mux_fmp4_files_matches_in_memory_and_handles_large_mdat() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn parse_boxes_rejects_64bit_size_addition_overflow() {
+    let mut data = Vec::with_capacity(32);
+    data.extend_from_slice(&8u32.to_be_bytes());
+    data.extend_from_slice(b"free");
+    data.extend_from_slice(&1u32.to_be_bytes());
+    data.extend_from_slice(b"free");
+    data.extend_from_slice(&(u64::MAX - 7).to_be_bytes());
+    data.extend_from_slice(&[0u8; 8]);
+    assert_eq!(data.len(), 32);
+
+    assert!(matches!(parse_boxes(&data), Err(Mp4MuxError::Malformed(_))));
+}
+
+#[test]
+fn fmp4_mux_relocates_bdo_and_trun_offset_when_64bit_headers_shrink() {
+    fn make_64bit_header_box(box_type: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let total64 = 16u64 + payload.len() as u64;
+        let mut out = Vec::with_capacity(total64 as usize);
+        out.extend_from_slice(&1u32.to_be_bytes());
+        out.extend_from_slice(box_type);
+        out.extend_from_slice(&total64.to_be_bytes());
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn build_fmp4_with_64bit_frag(handler: &[u8; 4], use_bdo: bool, fill: u8) -> Vec<u8> {
+        let base = make_synthetic_fmp4_with_opts(1, handler, 1000, None, None, use_bdo, &[]);
+        let moof_offset = base.len() as u64;
+        let mut mfhd_p = vec![0u8; 8];
+        mfhd_p[4..8].copy_from_slice(&1u32.to_be_bytes());
+
+        let tfhd = if use_bdo {
+            let mut p = vec![0u8; 16];
+            p[3] = 0x01; // base-data-offset-present
+            p[4..8].copy_from_slice(&1u32.to_be_bytes());
+            p[8..16].copy_from_slice(&moof_offset.to_be_bytes());
+            Mp4Box::new(*b"tfhd", p)
+        } else {
+            let mut p = vec![0u8; 8];
+            p[1] = 0x02; // default-base-is-moof
+            p[4..8].copy_from_slice(&1u32.to_be_bytes());
+            Mp4Box::new(*b"tfhd", p)
+        };
+
+        let make_trun = |data_off: i32| {
+            let mut p = Vec::new();
+            p.extend_from_slice(&[0, 0, 0x02, 0x01]); // data_offset(0x1) | sample_size(0x200)
+            p.extend_from_slice(&1u32.to_be_bytes());
+            p.extend_from_slice(&data_off.to_be_bytes());
+            p.extend_from_slice(&64u32.to_be_bytes());
+            Mp4Box::new(*b"trun", p)
+        };
+
+        let est_payload = serialize_children(&[
+            Mp4Box::new(*b"mfhd", mfhd_p.clone()),
+            Mp4Box::new(*b"traf", serialize_children(&[tfhd.clone(), make_trun(0)])),
+        ]);
+        // Both moof and mdat use 16-byte 64-bit headers in input.
+        let moof_len64 = 16 + est_payload.len();
+        let data_off = (moof_len64 + 16) as i32;
+        let real_payload = serialize_children(&[
+            Mp4Box::new(*b"mfhd", mfhd_p),
+            Mp4Box::new(*b"traf", serialize_children(&[tfhd, make_trun(data_off)])),
+        ]);
+        let mut out = base;
+        out.extend_from_slice(&make_64bit_header_box(b"moof", &real_payload));
+        out.extend_from_slice(&make_64bit_header_box(b"mdat", &vec![fill; 64]));
+        out
+    }
+
+    // Video uses explicit base_data_offset; audio uses default-base-is-moof + trun.data_offset.
+    // Neither has stsd, so mux_fmp4_tracks routes through fmp4::mux_fragmented_readers.
+    let video = build_fmp4_with_64bit_frag(b"vide", true, 0xAA);
+    let audio = build_fmp4_with_64bit_frag(b"soun", false, 0xBB);
+    let muxed = mux_fmp4_tracks(&video, &audio).unwrap();
+
+    let mut cur = Cursor::new(&muxed);
+    let spans = scan_top_level_boxes(&mut cur).unwrap();
+    let pairs: Vec<(BoxSpan, BoxSpan)> = spans
+        .windows(2)
+        .filter(|w| &w[0].box_type == b"moof" && &w[1].box_type == b"mdat")
+        .map(|w| (w[0], w[1]))
+        .collect();
+    assert_eq!(pairs.len(), 2);
+
+    for (idx, (moof_sp, mdat_sp)) in pairs.into_iter().enumerate() {
+        let moof = read_box_from_span(&mut cur, moof_sp).unwrap();
+        let traf = parse_boxes(&moof.payload)
+            .unwrap()
+            .into_iter()
+            .find(|b| &b.box_type == b"traf")
+            .unwrap();
+        let traf_kids = parse_boxes(&traf.payload).unwrap();
+        let tfhd = traf_kids.iter().find(|b| &b.box_type == b"tfhd").unwrap();
+        let trun = traf_kids.iter().find(|b| &b.box_type == b"trun").unwrap();
+        let trun_off = i32::from_be_bytes(trun.payload[8..12].try_into().unwrap()) as i128;
+        let expected_mdat_payload = (mdat_sp.box_offset + mdat_sp.header_len) as i128;
+        if idx == 0 {
+            let bdo = u64::from_be_bytes(tfhd.payload[8..16].try_into().unwrap()) as i128;
+            assert_eq!(bdo + trun_off, expected_mdat_payload);
+        } else {
+            assert_eq!(moof_sp.box_offset as i128 + trun_off, expected_mdat_payload);
+        }
+    }
+}

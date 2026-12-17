@@ -78,10 +78,45 @@ export async function inspectPluginArchive(bytes: Uint8Array): Promise<PluginArc
     )
   }
 
+  let totalEntryCount = 0
+  let declaredUncompressed = 0
   let unzipped: Record<string, Uint8Array>
   try {
-    unzipped = unzipSync(bytes)
+    unzipped = unzipSync(bytes, {
+      filter(file) {
+        if (file.name.endsWith("/")) {
+          return false
+        }
+        totalEntryCount += 1
+        if (totalEntryCount > MAX_PLUGIN_ARCHIVE_FILES) {
+          throw new PluginArchiveError(
+            "TOO_MANY_FILES",
+            `Plugin archive contains more than ${MAX_PLUGIN_ARCHIVE_FILES} files.`,
+          )
+        }
+        declaredUncompressed += file.originalSize
+        if (declaredUncompressed > MAX_PLUGIN_UNCOMPRESSED_BYTES) {
+          throw new PluginArchiveError(
+            "UNCOMPRESSED_TOO_LARGE",
+            "Uncompressed plugin contents exceed the 25 MiB safety cap.",
+          )
+        }
+        const cleanPath = normalizeArchiveEntryPath(file.name)
+        if (
+          !cleanPath ||
+          cleanPath.startsWith("__MACOSX/") ||
+          cleanPath.endsWith("/.DS_Store") ||
+          cleanPath === ".DS_Store"
+        ) {
+          return false
+        }
+        return true
+      },
+    })
   } catch (error) {
+    if (error instanceof PluginArchiveError) {
+      throw error
+    }
     throw new PluginArchiveError(
       "INVALID_ZIP",
       error instanceof Error ? `Failed to read ZIP archive: ${error.message}` : "Invalid ZIP archive.",
@@ -126,7 +161,12 @@ export async function inspectPluginArchive(bytes: Uint8Array): Promise<PluginArc
     throw new PluginArchiveError("MISSING_MANIFEST", "Plugin archive must include a manifest.json at the archive root.")
   }
 
-  const manifestRaw = new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes)
+  let manifestRaw: string
+  try {
+    manifestRaw = new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes)
+  } catch {
+    throw new PluginArchiveError("INVALID_MANIFEST", "manifest.json is not valid UTF-8.")
+  }
   const validation = parseAndValidateManifestJson(manifestRaw)
   if (!validation.valid) {
     throw new PluginArchiveError(

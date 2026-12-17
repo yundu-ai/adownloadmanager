@@ -389,19 +389,24 @@ impl MediaDownloader {
                         return Err(e);
                     }
                 };
-                frag_store.write_fragment(&job.key, &bytes)?;
+                if let Err(e) = frag_store.write_fragment(&job.key, &bytes) {
+                    trk.mark_failed(seg_idx);
+                    return Err(e.into());
+                }
                 trk.mark_done(seg_idx, bytes.len() as u64);
                 Ok::<(), MediaPipelineError>(())
             }));
         }
 
-        let handles = std::mem::take(&mut tasks.0);
-        for t in handles {
+        tasks.0.reverse();
+        while let Some(t) = tasks.0.pop() {
             t.await.map_err(|e| {
                 MediaPipelineError::Unsupported(format!("segment task panicked: {e}"))
             })??;
         }
-        store.concat_fragments_to_file(&concat_keys, dest)?;
+        store
+            .concat_fragments_to_file_async(concat_keys, dest.to_path_buf())
+            .await?;
         Ok(jobs.len())
     }
 }

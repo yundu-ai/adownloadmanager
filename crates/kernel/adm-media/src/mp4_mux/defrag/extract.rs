@@ -110,7 +110,7 @@ fn extract_stsd_and_brand(trak: &Mp4Box) -> Option<(Mp4Box, Option<[u8; 4]>)> {
     Some((stsd, brand))
 }
 
-fn parse_trak_edits(trak: &Mp4Box) -> Vec<EditEntry> {
+pub(super) fn parse_trak_edits(trak: &Mp4Box) -> Vec<EditEntry> {
     let Ok(kids) = parse_boxes(&trak.payload) else {
         return Vec::new();
     };
@@ -127,8 +127,10 @@ fn parse_trak_edits(trak: &Mp4Box) -> Vec<EditEntry> {
         return Vec::new();
     }
     let ver = elst.payload[0];
-    let count = u32::from_be_bytes(elst.payload[4..8].try_into().unwrap()) as usize;
     let step = if ver == 1 { 20 } else { 12 };
+    let max_entries = elst.payload.len().saturating_sub(8) / step;
+    let count = (u32::from_be_bytes(elst.payload[4..8].try_into().unwrap()) as usize)
+        .min(max_entries);
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
         let off = 8 + i * step;
@@ -403,12 +405,16 @@ pub(super) fn extract_track_samples<R: Read + Seek>(
                 .and_then(read_tfdt_value)
             {
                 let base = *first_tfdt.get_or_insert(tfdt_val);
-                let expected_rel = tfdt_val as i64 - base as i64;
-                if !samples.is_empty() && expected_rel != cur_dts {
-                    let gap = expected_rel - cur_dts;
+                if let Ok(expected_rel) = i64::try_from(tfdt_val as i128 - base as i128)
+                    && !samples.is_empty()
+                    && expected_rel != cur_dts
+                    && let Some(gap) = expected_rel.checked_sub(cur_dts)
+                {
                     let last = samples.last_mut().unwrap();
-                    let adjusted = last.duration as i64 + gap;
-                    if adjusted >= 1 && adjusted <= u32::MAX as i64 {
+                    if let Some(adjusted) = (last.duration as i64).checked_add(gap)
+                        && adjusted >= 1
+                        && adjusted <= u32::MAX as i64
+                    {
                         last.duration = adjusted as u32;
                         cur_dts = expected_rel;
                     }

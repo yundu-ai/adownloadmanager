@@ -128,6 +128,18 @@ pub fn verify_file_checksum(
     }))
 }
 
+pub(crate) fn md5_bytes(data: &[u8]) -> [u8; 16] {
+    let mut h = Md5Hasher::new();
+    h.update(data);
+    h.finalize()
+}
+
+pub(crate) fn sha256_bytes(data: &[u8]) -> [u8; 32] {
+    let mut h = Sha256Hasher::new();
+    h.update(data);
+    h.finalize()
+}
+
 struct Md5Hasher {
     state: [u32; 4],
     buf: [u8; 64],

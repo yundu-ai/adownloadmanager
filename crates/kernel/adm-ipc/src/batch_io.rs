@@ -328,37 +328,78 @@ pub fn parse_ef2(content: &str) -> Result<Vec<BatchTransferEntry>, String> {
     Ok(entries)
 }
 
+fn sanitize_ef2_value(raw: &str) -> String {
+    raw.replace(['\r', '\n'], " ").trim().to_string()
+}
+
+fn sanitize_ef2_key(raw: &str) -> String {
+    raw.replace(['\r', '\n', ':'], "").trim().to_string()
+}
+
+fn is_reserved_ef2_key(lower_key: &str) -> bool {
+    matches!(
+        lower_key,
+        "referer"
+            | "cookie"
+            | "cookies"
+            | "user-agent"
+            | "authorization"
+            | "username"
+            | "user"
+            | "password"
+            | "pass"
+            | "description"
+            | "filename"
+    )
+}
+
 /// Serialize entries to canonical IDM `.ef2` format.
 pub fn serialize_ef2(entries: &[BatchTransferEntry]) -> String {
     let mut out = String::new();
     for e in entries {
-        let u = e.url.trim();
+        let u = e.url.replace(['\r', '\n'], "");
+        let u = u.trim();
         if u.is_empty() {
             continue;
         }
         out.push_str("<\n");
         out.push_str(u);
         out.push('\n');
-        if let Some(f) = e.filename.as_deref().filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("filename: {}\n", f.trim()));
+        if let Some(f) = e.filename.as_deref().map(sanitize_ef2_value).filter(|s| !s.is_empty()) {
+            out.push_str(&format!("filename: {f}\n"));
         }
-        if let Some(r) = e.referer.as_deref().filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("referer: {}\n", r.trim()));
+        if let Some(r) = e.referer.as_deref().map(sanitize_ef2_value).filter(|s| !s.is_empty()) {
+            out.push_str(&format!("referer: {r}\n"));
         }
-        if let Some(c) = e.cookies.as_deref().filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("cookie: {}\n", c.trim()));
+        if let Some(c) = e.cookies.as_deref().map(sanitize_ef2_value).filter(|s| !s.is_empty()) {
+            out.push_str(&format!("cookie: {c}\n"));
         }
-        if let Some(ua) = e.user_agent.as_deref().filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("User-Agent: {}\n", ua.trim()));
+        if let Some(ua) = e.user_agent.as_deref().map(sanitize_ef2_value).filter(|s| !s.is_empty()) {
+            out.push_str(&format!("User-Agent: {ua}\n"));
         }
-        if let Some(user) = e.username.as_deref().filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("username: {}\n", user.trim()));
+        if let Some(user) = e.username.as_deref().map(sanitize_ef2_value).filter(|s| !s.is_empty()) {
+            out.push_str(&format!("username: {user}\n"));
         }
-        if let Some(pass) = e.password.as_deref().filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("password: {}\n", pass.trim()));
+        if let Some(pass) = e.password.as_deref().map(sanitize_ef2_value).filter(|s| !s.is_empty()) {
+            out.push_str(&format!("password: {pass}\n"));
         }
-        if let Some(desc) = e.description.as_deref().filter(|s| !s.trim().is_empty()) {
-            out.push_str(&format!("description: {}\n", desc.trim()));
+        if let Some(desc) = e.description.as_deref().map(sanitize_ef2_value).filter(|s| !s.is_empty()) {
+            out.push_str(&format!("description: {desc}\n"));
+        }
+        if !e.headers.is_empty() {
+            let mut sorted: Vec<(&String, &String)> = e.headers.iter().collect();
+            sorted.sort_by(|a, b| a.0.cmp(b.0));
+            for (raw_k, raw_v) in sorted {
+                let k = sanitize_ef2_key(raw_k);
+                if k.is_empty() || is_reserved_ef2_key(&k.to_ascii_lowercase()) {
+                    continue;
+                }
+                let v = sanitize_ef2_value(raw_v);
+                if v.is_empty() {
+                    continue;
+                }
+                out.push_str(&format!("{k}: {v}\n"));
+            }
         }
         out.push_str(">\n");
     }

@@ -284,6 +284,13 @@ fn canonicalize_allowing_new_leaf(path: &Path, for_write: bool) -> Result<PathBu
     if path.exists() {
         return Ok(std::fs::canonicalize(path)?);
     }
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err(PluginError::PermissionDenied(
+                "dangling symlink target is not permitted".to_string(),
+            ));
+        }
+    }
     if !for_write {
         return Err(PluginError::PermissionDenied(format!(
             "file does not exist: {}",
@@ -304,4 +311,50 @@ fn canonicalize_allowing_new_leaf(path: &Path, for_write: bool) -> Result<PathBu
     }
     let canon_parent = std::fs::canonicalize(parent)?;
     Ok(canon_parent.join(file_name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adm_ipc::PluginFsPermissionDto;
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_dangling_symlink_write_escape() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let data_root = tmp.path().join("data");
+        let plugin_data_dir = data_root.join("plugin_data").join("community.test");
+        let outside_dir = tmp.path().join("outside");
+        std::fs::create_dir_all(&plugin_data_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+
+        let outside_target = outside_dir.join("escaped.txt");
+        let dangling_link = plugin_data_dir.join("escape_link.txt");
+        symlink(&outside_target, &dangling_link).unwrap();
+
+        let guard = PermissionGuard {
+            plugin_id: "community.test".to_string(),
+            granted: PluginPermissionsDto {
+                fs: Some(PluginFsPermissionDto {
+                    plugin_data: true,
+                    download_artifacts: false,
+                }),
+                ..Default::default()
+            },
+            data_root,
+            plugin_data_dir,
+            allowed_artifact_dirs: Vec::new(),
+        };
+
+        let err = guard
+            .resolve_allowed_fs_path("escape_link.txt", true)
+            .expect_err("dangling symlink must be rejected");
+        assert!(
+            matches!(err, PluginError::PermissionDenied(ref msg) if msg.contains("dangling symlink")),
+            "unexpected error: {err:?}"
+        );
+        assert!(!outside_target.exists());
+    }
 }

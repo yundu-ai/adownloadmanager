@@ -24,6 +24,7 @@ use protocol::FtpControl;
 pub use protocol::{FtpDataMode, FtpProxy};
 use segmented::download_ftp_segmented;
 use wire::percent_decode_path;
+pub use wire::write_ftp_line;
 
 /// Optional FTP download configuration (TLS root store, proxy failover list, data mode).
 #[derive(Clone, Default)]

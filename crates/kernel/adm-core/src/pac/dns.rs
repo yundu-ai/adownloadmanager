@@ -98,6 +98,21 @@ pub fn clear_dns_cache() {
     }
 }
 
+pub(crate) fn current_scoped_dns_overrides() -> Option<HashMap<String, Option<String>>> {
+    SCOPED_DNS_OVERRIDES.with(|cell| cell.borrow().clone())
+}
+
+pub(crate) fn has_active_dns_overrides() -> bool {
+    let has_scoped = SCOPED_DNS_OVERRIDES.with(|cell| cell.borrow().is_some());
+    if has_scoped {
+        return true;
+    }
+    global_overrides()
+        .read()
+        .map(|map| !map.is_empty())
+        .unwrap_or(false)
+}
+
 /// Resolve `host` to an IP address string (preferring IPv4) using overrides, TTL cache, or OS DNS.
 pub fn dns_resolve(host: &str) -> Option<String> {
     let norm = normalize_lookup_host(host);

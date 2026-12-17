@@ -144,14 +144,9 @@ fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
 }
 
 /// Derive the in-progress temporary `.admpart` path beside `output_path` (zero-copy default).
+/// Always appends `.admpart` so targets literally ending in `.admpart` still use a distinct
+/// staging file (`test.admpart.admpart`).
 pub fn part_path_for(output_path: &Path) -> PathBuf {
-    if output_path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("admpart"))
-    {
-        return output_path.to_path_buf();
-    }
     let mut name = output_path.as_os_str().to_os_string();
     name.push(".admpart");
     PathBuf::from(name)
@@ -379,6 +374,15 @@ pub fn finalize_part_file(
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
+    }
+
+    if part_path == target_path {
+        remove_companion_checkpoint(part_path);
+        return Ok(FinalizeOutcome {
+            final_path: target_path.to_path_buf(),
+            skipped: false,
+            renamed: false,
+        });
     }
 
     match policy {

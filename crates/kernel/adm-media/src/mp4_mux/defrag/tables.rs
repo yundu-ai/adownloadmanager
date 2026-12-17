@@ -53,8 +53,10 @@ pub(super) fn normalize_track_pts_and_edits(
         for e in &track.orig_edits {
             let mut media_time = e.media_time;
             if media_time >= 0 {
-                let first_tfdt_i64 = track.first_tfdt as i64;
-                if first_tfdt_i64 > 0 && media_time >= first_tfdt_i64 {
+                if let Ok(first_tfdt_i64) = i64::try_from(track.first_tfdt)
+                    && first_tfdt_i64 > 0
+                    && media_time >= first_tfdt_i64
+                {
                     media_time -= first_tfdt_i64;
                 }
                 media_time = media_time.saturating_add(pts_shift);
@@ -92,7 +94,9 @@ pub(super) fn normalize_track_pts_and_edits(
     if entries.is_empty() {
         return (None, full_movie_dur);
     }
-    let total_tkhd_dur: u64 = entries.iter().map(|e| e.seg_dur).sum();
+    let total_tkhd_dur: u64 = entries
+        .iter()
+        .fold(0u64, |acc, e| acc.saturating_add(e.seg_dur));
     let use_v1 = entries.iter().any(|e| {
         e.seg_dur > u32::MAX as u64
             || e.media_time < i32::MIN as i64
@@ -253,14 +257,16 @@ pub(super) fn rebuild_standard_trak(spec: &StandardTrakBuild<'_>) -> Result<Mp4B
             continue;
         }
         if &child.box_type == b"tkhd" {
-            let ver = child.payload[0];
-            if ver == 1 && child.payload.len() >= 36 {
-                child.payload[20..24].copy_from_slice(&spec.track_id.to_be_bytes());
-                child.payload[28..36].copy_from_slice(&spec.tkhd_dur.to_be_bytes());
-            } else if ver == 0 && child.payload.len() >= 24 {
-                child.payload[12..16].copy_from_slice(&spec.track_id.to_be_bytes());
-                let clamped = spec.tkhd_dur.min(u32::MAX as u64) as u32;
-                child.payload[20..24].copy_from_slice(&clamped.to_be_bytes());
+            if !child.payload.is_empty() {
+                let ver = child.payload[0];
+                if ver == 1 && child.payload.len() >= 36 {
+                    child.payload[20..24].copy_from_slice(&spec.track_id.to_be_bytes());
+                    child.payload[28..36].copy_from_slice(&spec.tkhd_dur.to_be_bytes());
+                } else if ver == 0 && child.payload.len() >= 24 {
+                    child.payload[12..16].copy_from_slice(&spec.track_id.to_be_bytes());
+                    let clamped = spec.tkhd_dur.min(u32::MAX as u64) as u32;
+                    child.payload[20..24].copy_from_slice(&clamped.to_be_bytes());
+                }
             }
             out_kids.push(child);
             if let Some(edts) = spec.edts_box {
@@ -320,4 +326,145 @@ pub(super) fn build_standard_ftyp(codec_brand: Option<[u8; 4]>) -> Mp4Box {
     }
     p.extend_from_slice(b"mp41");
     Mp4Box::new(*b"ftyp", p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mp4_mux::defrag::extract::{extract_track_samples, parse_trak_edits};
+    use crate::mp4_mux::scan_top_level_boxes;
+    use std::io::Cursor;
+
+    #[test]
+    fn elst_with_huge_entry_count_does_not_oom() {
+        let mut elst_p = vec![0u8; 16];
+        elst_p[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
+        let edts = Mp4Box::new(*b"edts", Mp4Box::new(*b"elst", elst_p).serialize());
+        let trak = Mp4Box::new(*b"trak", edts.serialize());
+        assert!(parse_trak_edits(&trak).is_empty());
+    }
+
+    #[test]
+    fn rebuild_standard_trak_handles_empty_tkhd_payload() {
+        let orig_trak = Mp4Box::new(*b"trak", Mp4Box::new(*b"tkhd", Vec::new()).serialize());
+        let track = ExtractedTrack {
+            samples: vec![SampleRec {
+                file_offset: 0,
+                size: 16,
+                duration: 1000,
+                cto: 0,
+                is_sync: true,
+            }],
+            first_tfdt: 0,
+            total_media_dur: 1000,
+            has_non_sync: false,
+            timescale: 1000,
+            orig_edits: Vec::new(),
+            stsd: Mp4Box::new(*b"stsd", vec![0u8; 16]),
+            codec_brand: None,
+        };
+        let rebuilt = rebuild_standard_trak(&StandardTrakBuild {
+            orig_trak: &orig_trak,
+            track_id: 1,
+            tkhd_dur: 1000,
+            edts_box: None,
+            track: &track,
+            is_video: true,
+            chunk_counts: &[1],
+            chunk_offsets: &[0],
+        })
+        .unwrap();
+        let kids = parse_boxes(&rebuilt.payload).unwrap();
+        assert_eq!(&kids[0].box_type, b"tkhd");
+        assert!(kids[0].payload.is_empty());
+    }
+
+    #[test]
+    fn huge_tfdt_and_elst_durations_do_not_overflow() {
+        let mut track = ExtractedTrack {
+            samples: vec![SampleRec {
+                file_offset: 0,
+                size: 16,
+                duration: 1000,
+                cto: 0,
+                is_sync: true,
+            }],
+            first_tfdt: u64::MAX,
+            total_media_dur: 1000,
+            has_non_sync: false,
+            timescale: 1000,
+            orig_edits: vec![
+                EditEntry {
+                    seg_dur: u64::MAX - 10,
+                    media_time: 0,
+                    rate_int: 1,
+                    rate_frac: 0,
+                },
+                EditEntry {
+                    seg_dur: u64::MAX - 10,
+                    media_time: 0,
+                    rate_int: 1,
+                    rate_frac: 0,
+                },
+            ],
+            stsd: Mp4Box::new(*b"stsd", vec![0u8; 16]),
+            codec_brand: None,
+        };
+        let (edts, tkhd_dur) = normalize_track_pts_and_edits(&mut track, 1000, 1000, 0);
+        assert!(edts.is_some());
+        assert_eq!(tkhd_dur, u64::MAX);
+
+        // Also test extract_track_samples with an extreme tfdt jump (0 -> u64::MAX).
+        let mut mdhd_p = vec![0u8; 24];
+        mdhd_p[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        let mut stsd_p = vec![0u8; 8];
+        stsd_p[4..8].copy_from_slice(&1u32.to_be_bytes());
+        stsd_p.extend_from_slice(&Mp4Box::new(*b"avc1", vec![0u8; 24]).serialize());
+        let stbl = Mp4Box::new(*b"stbl", Mp4Box::new(*b"stsd", stsd_p).serialize());
+        let mdia = Mp4Box::new(
+            *b"mdia",
+            serialize_children(&[
+                Mp4Box::new(*b"mdhd", mdhd_p),
+                Mp4Box::new(*b"minf", stbl.serialize()),
+            ]),
+        );
+        let mut tkhd_p = vec![0u8; 84];
+        tkhd_p[12..16].copy_from_slice(&1u32.to_be_bytes());
+        let trak = Mp4Box::new(
+            *b"trak",
+            serialize_children(&[Mp4Box::new(*b"tkhd", tkhd_p), mdia]),
+        );
+
+        let make_frag = |tfdt: u64| -> Vec<u8> {
+            let mut tfhd_p = vec![0u8; 8];
+            tfhd_p[1] = 0x02;
+            tfhd_p[4..8].copy_from_slice(&1u32.to_be_bytes());
+            let mut tfdt_p = vec![0u8; 12];
+            tfdt_p[0] = 1;
+            tfdt_p[4..12].copy_from_slice(&tfdt.to_be_bytes());
+            let mut trun_p = vec![0, 0, 0x03, 0x00]; // duration | size
+            trun_p.extend_from_slice(&1u32.to_be_bytes());
+            trun_p.extend_from_slice(&512u32.to_be_bytes());
+            trun_p.extend_from_slice(&8u32.to_be_bytes());
+            let traf = Mp4Box::new(
+                *b"traf",
+                serialize_children(&[
+                    Mp4Box::new(*b"tfhd", tfhd_p),
+                    Mp4Box::new(*b"tfdt", tfdt_p),
+                    Mp4Box::new(*b"trun", trun_p),
+                ]),
+            );
+            let moof = Mp4Box::new(*b"moof", traf.serialize());
+            let mdat = Mp4Box::new(*b"mdat", vec![0x42; 8]);
+            serialize_children(&[moof, mdat])
+        };
+        let mut buf = make_frag(0);
+        buf.extend_from_slice(&make_frag(u64::MAX));
+        let mut cur = Cursor::new(&buf);
+        let spans = scan_top_level_boxes(&mut cur).unwrap();
+        let extracted = extract_track_samples(&mut cur, &spans, buf.len() as u64, &trak, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(extracted.samples.len(), 2);
+    }
 }

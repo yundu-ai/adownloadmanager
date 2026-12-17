@@ -92,7 +92,7 @@ pub(crate) fn read_mvhd_timescale_duration(mvhd: &Mp4Box) -> Option<(u32, u64)> 
     }
 }
 
-pub(crate) fn scale_duration(dur: u64, from_ts: u32, to_ts: u32) -> u64 {
+pub fn scale_duration(dur: u64, from_ts: u32, to_ts: u32) -> u64 {
     if from_ts == 0 || to_ts == 0 || from_ts == to_ts {
         return dur;
     }

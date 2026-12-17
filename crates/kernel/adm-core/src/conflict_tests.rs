@@ -206,3 +206,31 @@ fn precheck_disk_conflict_evaluates_all_policies_and_respects_temp_dir_and_check
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn target_ending_in_admpart_uses_distinct_part_path_and_finalizes_safely() {
+    let dir = temp_dir("admpart_suffix");
+
+    for policy in [ConflictPolicy::Skip, ConflictPolicy::AutoRename, ConflictPolicy::Ask] {
+        let target = dir.join(format!("fresh_{policy:?}.admpart"));
+        let part = part_path_for(&target);
+        assert_ne!(part, target, "part path must be distinct from .admpart target");
+        std::fs::write(&part, b"fresh-payload").unwrap();
+
+        let out = finalize_part_file(&part, &target, policy).unwrap();
+        assert!(!out.skipped, "fresh .admpart target must not be skipped under {policy:?}");
+        assert!(!out.renamed, "fresh .admpart target must not be renamed under {policy:?}");
+        assert_eq!(out.final_path, target);
+        assert_eq!(std::fs::read(&target).unwrap(), b"fresh-payload");
+        assert!(!part.exists());
+    }
+
+    // Defensive check: if a caller explicitly passes part_path == target_path, Skip must NOT delete it.
+    let same = dir.join("already_in_place.admpart");
+    std::fs::write(&same, b"keep-me").unwrap();
+    let out = finalize_part_file(&same, &same, ConflictPolicy::Skip).unwrap();
+    assert!(!out.skipped);
+    assert_eq!(std::fs::read(&same).unwrap(), b"keep-me");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

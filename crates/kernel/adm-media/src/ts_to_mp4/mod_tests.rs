@@ -175,3 +175,40 @@ fn streaming_file_ts_to_mp4_matches_slice_and_cleans_temp_files() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+
+    /// P-24: `build_mdhd` emits v0 for durations fitting in u32 and v1 (64-bit) above u32::MAX
+    /// with exact timescale and zero duration truncation.
+    #[test]
+    fn p24_build_mdhd_version_and_exact_duration(
+        timescale in proptest::prelude::any::<u32>(),
+        duration in proptest::prelude::prop_oneof![
+            0u64..=(u32::MAX as u64),
+            ((u32::MAX as u64) + 1)..=u64::MAX,
+        ],
+    ) {
+        let raw = mp4_writer::build_mdhd(timescale, duration);
+        let boxes = parse_boxes(&raw).expect("valid mdhd box");
+        proptest::prop_assert_eq!(boxes.len(), 1);
+        proptest::prop_assert_eq!(&boxes[0].box_type, b"mdhd");
+        let p = &boxes[0].payload;
+
+        if duration <= u32::MAX as u64 {
+            proptest::prop_assert_eq!(p[0], 0);
+            proptest::prop_assert_eq!(p.len(), 24);
+            let parsed_ts = u32::from_be_bytes(p[12..16].try_into().unwrap());
+            let parsed_dur = u32::from_be_bytes(p[16..20].try_into().unwrap()) as u64;
+            proptest::prop_assert_eq!(parsed_ts, timescale);
+            proptest::prop_assert_eq!(parsed_dur, duration);
+        } else {
+            proptest::prop_assert_eq!(p[0], 1);
+            proptest::prop_assert_eq!(p.len(), 36);
+            let parsed_ts = u32::from_be_bytes(p[20..24].try_into().unwrap());
+            let parsed_dur = u64::from_be_bytes(p[24..32].try_into().unwrap());
+            proptest::prop_assert_eq!(parsed_ts, timescale);
+            proptest::prop_assert_eq!(parsed_dur, duration);
+        }
+    }
+}

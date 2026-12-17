@@ -439,6 +439,7 @@ impl DownloadManager {
             (next.global_speed_limit_kbps > 0).then_some(next.global_speed_limit_kbps * 1024);
         self.global_limiter.set_rate(limit).await;
         self.global_limiter.set_enabled(next.speed_limiter_enabled);
+        self.flush_quota_pending();
         self.quota.update_config(next.download_quota);
         self.tick_quota_window().await;
         Ok(resolved)
@@ -486,3 +487,9 @@ impl DownloadManager {
         out
     }
 }
+
+#[cfg(test)]
+mod property_tests;
+
+#[cfg(test)]
+mod property_state_tests;

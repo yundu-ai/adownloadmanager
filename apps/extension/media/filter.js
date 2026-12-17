@@ -354,7 +354,7 @@
     return rulesApi ? rulesApi.isExcludedUrl(pageUrl, cfg.excluded_domains) : false
   }
 
-  function sanitizeBaseName(raw) {
+  function sanitizeBaseName(raw, maxLen = 160) {
     return (
       String(raw || "")
         // oxlint-disable-next-line no-control-regex
@@ -362,8 +362,29 @@
         .replace(/\s+/g, " ")
         .trim()
         .replace(/^\.+|\.+$/g, "")
-        .slice(0, 160)
+        .slice(0, maxLen)
+        .trim()
+        .replace(/^\.+|\.+$/g, "")
     )
+  }
+
+  function stripKnownMediaExtensions(name, extraExt = "") {
+    let cur = String(name || "").trim()
+    const extraSuffix = extraExt ? `.${String(extraExt).replace(/^\.+/, "").toLowerCase()}` : ""
+    while (cur) {
+      let next = cur
+      if (KNOWN_MEDIA_EXT_RE.test(next)) {
+        next = next.replace(KNOWN_MEDIA_EXT_RE, "")
+      } else if (extraSuffix && next.toLowerCase().endsWith(extraSuffix) && next.length > extraSuffix.length) {
+        next = next.slice(0, -extraSuffix.length)
+      } else {
+        break
+      }
+      next = next.trim().replace(/\.+$/, "")
+      if (!next || next === cur) break
+      cur = next
+    }
+    return cur
   }
 
   function extractUrlFilename(urlStr) {
@@ -377,7 +398,7 @@
   }
 
   const KNOWN_MEDIA_EXT_RE =
-    /\.(mp4|m4v|m4s|mkv|webm|weba|flv|ts|m2ts|mov|avi|ogv|3gp|m4a|mp3|aac|ogg|oga|opus|flac|wav|m3u8|mpd)$/i
+    /\.(mp4|m4v|m4s|mkv|webm|weba|flv|ts|m2ts|mov|avi|ogv|3gp|m4a|mp3|aac|ogg|oga|opus|flac|wav|m3u8|mpd|srt|vtt)$/i
 
   function detectNativeExtension(entry) {
     const mime = String(entry?.mime || "")
@@ -403,16 +424,27 @@
     )
     if (isManifestKind(kind)) {
       if (!rawPreferred) return "video.mp4"
-      return /\.(mp4|mkv|webm|ts|mov|flv)$/i.test(rawPreferred) ? rawPreferred : `${rawPreferred}.mp4`
+      const manifestExtMatch = rawPreferred.match(/\.(mp4|mkv|webm|ts|mov|flv)$/i)
+      const extSuffix = manifestExtMatch ? `.${manifestExtMatch[1].toLowerCase()}` : ".mp4"
+      const maxStemLen = Math.max(1, 160 - extSuffix.length)
+      const stripped = stripKnownMediaExtensions(rawPreferred)
+      const stem = sanitizeBaseName(stripped, maxStemLen) || "video"
+      return `${stem}${extSuffix}`
     }
     const targetExt = detectNativeExtension(entry) || "bin"
     const extSuffix = `.${targetExt}`
+    const maxStemLen = Math.max(1, 160 - extSuffix.length)
     if (rawPreferred) {
-      const stripped = rawPreferred.replace(KNOWN_MEDIA_EXT_RE, "").trim() || rawPreferred
-      return rawPreferred.toLowerCase().endsWith(extSuffix.toLowerCase()) ? rawPreferred : `${stripped}${extSuffix}`
+      const stripped = stripKnownMediaExtensions(rawPreferred, targetExt)
+      const stem = sanitizeBaseName(stripped, maxStemLen) || sanitizeBaseName(rawPreferred, maxStemLen) || "media"
+      return `${stem}${extSuffix}`
     }
-    const fromUrl = extractUrlFilename(entry?.mediaUrl || "").replace(/\.m4s$/i, "")
-    if (fromUrl) return fromUrl.toLowerCase().endsWith(extSuffix.toLowerCase()) ? fromUrl : `${fromUrl}${extSuffix}`
+    const fromUrl = extractUrlFilename(entry?.mediaUrl || "")
+    if (fromUrl) {
+      const stripped = stripKnownMediaExtensions(fromUrl, targetExt)
+      const stem = sanitizeBaseName(stripped, maxStemLen) || sanitizeBaseName(fromUrl, maxStemLen) || "media"
+      return `${stem}${extSuffix}`
+    }
     return `media${extSuffix}`
   }
 
@@ -535,6 +567,7 @@
     detectLiveHint,
     classifyMediaWithSettings,
     isPanelExcludedPage,
+    detectNativeExtension,
     buildMediaFilename,
     buildDownloadActionPayload,
     buildMediaOfferPayload,

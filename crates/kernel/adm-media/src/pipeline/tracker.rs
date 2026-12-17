@@ -15,7 +15,7 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-pub(crate) struct ProgressTracker {
+pub struct ProgressTracker {
     pub(crate) total_segments: usize,
     pub(crate) done_segments: AtomicUsize,
     pub(crate) active_workers: AtomicUsize,
@@ -26,7 +26,7 @@ pub(crate) struct ProgressTracker {
 }
 
 impl ProgressTracker {
-    pub(crate) fn new(total_segments: usize) -> Arc<Self> {
+    pub fn new(total_segments: usize) -> Arc<Self> {
         let states = (0..total_segments).map(|_| AtomicU8::new(0)).collect();
         Arc::new(Self {
             total_segments,
@@ -39,14 +39,14 @@ impl ProgressTracker {
         })
     }
 
-    pub(crate) fn mark_active(&self, idx: usize) {
+    pub fn mark_active(&self, idx: usize) {
         self.active_workers.fetch_add(1, Ordering::Relaxed);
         if let Some(slot) = self.states.get(idx) {
             slot.store(1, Ordering::Relaxed);
         }
     }
 
-    pub(crate) fn mark_done(&self, idx: usize, segment_bytes: u64) {
+    pub fn mark_done(&self, idx: usize, segment_bytes: u64) {
         self.active_workers.fetch_sub(1, Ordering::Relaxed);
         self.done_segments.fetch_add(1, Ordering::Relaxed);
         self.completed_bytes
@@ -58,7 +58,7 @@ impl ProgressTracker {
 
     /// Record a Media Fragment that was already persisted on disk before this session (resume fast-path)
     /// without decrementing `active_workers`.
-    pub(crate) fn mark_precompleted(&self, idx: usize, fragment_bytes: u64) {
+    pub fn mark_precompleted(&self, idx: usize, fragment_bytes: u64) {
         self.live_bytes.fetch_add(fragment_bytes, Ordering::Relaxed);
         self.done_segments.fetch_add(1, Ordering::Relaxed);
         self.completed_bytes
@@ -68,14 +68,14 @@ impl ProgressTracker {
         }
     }
 
-    pub(crate) fn mark_failed(&self, idx: usize) {
+    pub fn mark_failed(&self, idx: usize) {
         self.active_workers.fetch_sub(1, Ordering::Relaxed);
         if let Some(slot) = self.states.get(idx) {
             slot.store(0, Ordering::Relaxed);
         }
     }
 
-    pub(crate) fn snapshot(&self, speed_bps: u64, stage: String) -> MediaProgressEvent {
+    pub fn snapshot(&self, speed_bps: u64, stage: String) -> MediaProgressEvent {
         MediaProgressEvent {
             downloaded_segments: self.done_segments.load(Ordering::Relaxed),
             total_segments: self.total_segments,
@@ -117,5 +117,65 @@ impl ProgressTracker {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::Notify;
+
+    #[tokio::test]
+    async fn abort_on_drop_cancels_remaining_handles_on_early_exit() {
+        let aborted = Arc::new(AtomicBool::new(false));
+        let started = Arc::new(Notify::new());
+
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let res: Result<(), &'static str> = async {
+            let mut tasks = AbortOnDrop(Vec::new());
+            tasks.0.push(tokio::spawn(async { Err::<(), _>("boom") }));
+
+            let flag = aborted.clone();
+            let started_tx = started.clone();
+            tasks.0.push(tokio::spawn(async move {
+                let _guard = DropFlag(flag);
+                started_tx.notify_one();
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                Ok(())
+            }));
+
+            started.notified().await;
+            tasks.0.reverse();
+            while let Some(t) = tasks.0.pop() {
+                t.await.unwrap()?;
+            }
+            Ok(())
+        }
+        .await;
+
+        assert_eq!(res, Err("boom"));
+        tokio::task::yield_now().await;
+        assert!(
+            aborted.load(Ordering::SeqCst),
+            "remaining JoinHandle must be aborted when AbortOnDrop exits early"
+        );
+    }
+
+    #[test]
+    fn progress_tracker_active_workers_returns_to_zero_on_error() {
+        let trk = ProgressTracker::new(2);
+        trk.mark_active(0);
+        assert_eq!(trk.active_workers.load(Ordering::Relaxed), 1);
+        assert_eq!(trk.states[0].load(Ordering::Relaxed), 1);
+
+        trk.mark_failed(0);
+        assert_eq!(trk.active_workers.load(Ordering::Relaxed), 0);
+        assert_eq!(trk.states[0].load(Ordering::Relaxed), 0);
     }
 }

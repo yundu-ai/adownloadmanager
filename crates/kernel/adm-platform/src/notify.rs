@@ -122,8 +122,7 @@ pub(crate) fn send_completion_notification(
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn path_to_file_uri(path: &Path) -> String {
+pub fn path_to_file_uri(path: &Path) -> String {
     let raw = path.display().to_string().replace('\\', "/");
     let mut encoded = String::with_capacity(raw.len() + 12);
     encoded.push_str("file://");

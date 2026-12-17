@@ -4,10 +4,6 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, Notify};
 use tokio::time::{Duration, Instant};
 
-#[cfg(test)]
-#[path = "rate_limiter_tests.rs"]
-mod tests;
-
 fn bucket_capacity(rate_bps: u64) -> f64 {
     let rate = rate_bps.max(1) as f64;
     (rate * 0.25).clamp(4_096.0, 262_144.0).min(rate)
@@ -18,6 +14,7 @@ fn bucket_capacity(rate_bps: u64) -> f64 {
 #[derive(Clone)]
 pub struct TokenBucketLimiter {
     enabled: Arc<AtomicBool>,
+    has_rate_limit: Arc<AtomicBool>,
     reset_on_enable: Arc<AtomicBool>,
     config_notify: Arc<Notify>,
     inner: Arc<Mutex<BucketState>>,
@@ -27,6 +24,7 @@ impl fmt::Debug for TokenBucketLimiter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TokenBucketLimiter")
             .field("enabled", &self.is_enabled())
+            .field("has_rate_limit", &self.has_rate_limit.load(Ordering::Acquire))
             .finish()
     }
 }
@@ -49,6 +47,7 @@ impl TokenBucketLimiter {
         let cap = rate.map(bucket_capacity).unwrap_or(0.0);
         Self {
             enabled: Arc::new(AtomicBool::new(enabled)),
+            has_rate_limit: Arc::new(AtomicBool::new(rate.is_some())),
             reset_on_enable: Arc::new(AtomicBool::new(false)),
             config_notify: Arc::new(Notify::new()),
             inner: Arc::new(Mutex::new(BucketState {
@@ -84,6 +83,7 @@ impl TokenBucketLimiter {
         st.capacity = cap;
         st.tokens = st.tokens.clamp(0.0, cap);
         st.last_refill = Instant::now();
+        self.has_rate_limit.store(rate.is_some(), Ordering::Release);
         drop(st);
         self.config_notify.notify_waiters();
     }
@@ -94,11 +94,11 @@ impl TokenBucketLimiter {
 
     /// Acquire permission to consume `bytes` from the network, sleeping smoothly if over budget.
     pub async fn acquire(&self, bytes: usize) {
-        if bytes == 0 || !self.is_enabled() {
+        if bytes == 0 || !self.is_enabled() || !self.has_rate_limit.load(Ordering::Acquire) {
             return;
         }
         loop {
-            if !self.is_enabled() {
+            if !self.is_enabled() || !self.has_rate_limit.load(Ordering::Acquire) {
                 return;
             }
             let notified = self.config_notify.notified();

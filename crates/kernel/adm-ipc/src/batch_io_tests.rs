@@ -146,3 +146,43 @@ fn normalizes_urls_and_extracts_deduped_clipboard_entries() {
     assert_eq!(from_ef2.len(), 1);
     assert_eq!(from_ef2[0].referer.as_deref(), Some("https://example.com/page"));
 }
+
+#[test]
+fn ef2_blocks_newline_injection_and_roundtrips_custom_headers() {
+    let injected = BatchTransferEntry {
+        url: "https://safe.example.com/file.zip".into(),
+        filename: Some("safe.zip\r\n>\r\n<\r\nhttps://evil.example/a.exe".into()),
+        description: Some("Legit\n>\n<\nhttps://evil.example/payload.exe\n".into()),
+        headers: HashMap::from([
+            ("X-Custom-Header".into(), "val1\r\n>\n<\nhttps://evil.example/b.exe".into()),
+            ("Accept-Language".into(), "en-US".into()),
+            ("Authorization".into(), "Bearer secret-token".into()),
+            ("Referer".into(), "https://should-be-skipped.example".into()),
+            ("Cookie".into(), "skip=1".into()),
+            ("User-Agent".into(), "skip-ua".into()),
+            ("Username".into(), "skip-user".into()),
+            ("Password".into(), "skip-pass".into()),
+            ("Description".into(), "skip-desc".into()),
+        ]),
+        ..Default::default()
+    };
+
+    let serialized = serialize_ef2(&[injected]);
+    assert!(
+        !serialized.contains("Bearer secret-token"),
+        "Authorization header must not be serialized: {serialized}"
+    );
+
+    let parsed = parse_ef2(&serialized).unwrap();
+    assert_eq!(parsed.len(), 1, "forged entry must not be injected: {parsed:?}");
+    assert_eq!(parsed[0].url, "https://safe.example.com/file.zip");
+    assert_eq!(
+        parsed[0].headers.get("Accept-Language").map(String::as_str),
+        Some("en-US")
+    );
+    assert!(parsed[0].headers.contains_key("X-Custom-Header"));
+    assert!(!parsed[0].headers.contains_key("Authorization"));
+    assert!(!parsed[0].headers.contains_key("Referer"));
+    assert!(parsed[0].referer.is_none());
+    assert!(parsed[0].cookies.is_none());
+}

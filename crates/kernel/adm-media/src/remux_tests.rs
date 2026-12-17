@@ -232,3 +232,93 @@ async fn auto_backend_routes_mkv_and_ts_with_mp3_to_ffmpeg_with_accurate_args() 
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[tokio::test]
+async fn single_stream_mp4_fast_path_preserves_input_and_overwrites_existing_output() {
+    let tmp = std::env::temp_dir().join(format!("adm_remux_fastpath_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    let inp = tmp.join("source.mp4");
+    let mut payload = vec![0, 0, 0, 16];
+    payload.extend_from_slice(b"ftypisom\x00\x00\x00\x01");
+    payload.extend_from_slice(&vec![0x5Au8; 4096]);
+    std::fs::write(&inp, &payload).unwrap();
+
+    let out = tmp.join("target.mp4.admpart");
+    // Pre-populate stale output to verify hard_link_or_copy cleanly replaces it.
+    std::fs::write(&out, b"stale").unwrap();
+
+    let res = remux_single_stream_with_options(&inp, &out, RemuxBackend::Auto, None, &[])
+        .await
+        .unwrap();
+    assert_eq!(res.backend_used, "native-fmp4-copy");
+    assert_eq!(res.output_bytes, payload.len() as u64);
+    assert!(inp.exists(), "input_path must remain intact");
+    assert_eq!(std::fs::read(&out).unwrap(), payload);
+
+    // Same-path call must be a safe no-op.
+    let res_same = remux_single_stream_with_options(&inp, &inp, RemuxBackend::Auto, None, &[])
+        .await
+        .unwrap();
+    assert_eq!(res_same.backend_used, "native-fmp4-copy");
+    assert_eq!(res_same.output_bytes, payload.len() as u64);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[tokio::test]
+#[ignore]
+async fn bench_remux_single_stream_mp4_64mib() {
+    use std::io::Write;
+    use std::time::Instant;
+
+    let tmp = std::env::temp_dir().join(format!("adm_bench_remux_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    let input_path = tmp.join("input_64m.mp4");
+    {
+        let mut f = std::fs::File::create(&input_path).unwrap();
+        let mut header = vec![0u8; 64 * 1024];
+        header[0..4].copy_from_slice(&[0, 0, 0, 16]);
+        header[4..16].copy_from_slice(b"ftypisom\x00\x00\x00\x01");
+        for _ in 0..1024 {
+            f.write_all(&header).unwrap();
+        }
+        f.sync_data().unwrap();
+    }
+
+    let mut durations = Vec::new();
+    for run in 0..3 {
+        let output_path = tmp.join(format!("out_{run}.mp4.admpart"));
+        let _ = std::fs::remove_file(&output_path);
+        let t0 = Instant::now();
+        let res = remux_single_stream_with_options(
+            &input_path,
+            &output_path,
+            RemuxBackend::Auto,
+            None,
+            &[],
+        )
+        .await
+        .unwrap();
+        let elapsed = t0.elapsed();
+        assert_eq!(res.output_bytes, 64 * 1024 * 1024);
+        assert!(input_path.exists(), "input_path must remain intact");
+        println!(
+            "[bench_remux_single_mp4 run={run}] 64MiB={:.2}ms backend={}",
+            elapsed.as_secs_f64() * 1000.0,
+            res.backend_used
+        );
+        durations.push(elapsed);
+        let _ = std::fs::remove_file(&output_path);
+    }
+    durations.sort();
+    println!(
+        "[bench_remux_single_mp4 median] 64MiB={:.2}ms",
+        durations[1].as_secs_f64() * 1000.0
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

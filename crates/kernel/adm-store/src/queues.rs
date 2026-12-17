@@ -177,10 +177,10 @@ pub(crate) fn update_queue_max_concurrent_in_conn(
     queue_id: &str,
     max_concurrent: usize,
 ) -> Result<bool> {
-    let n = conn.execute(
+    let mut stmt = conn.prepare_cached(
         "UPDATE queues SET max_concurrent = ?2, updated_at = ?3 WHERE queue_id = ?1",
-        params![queue_id, max_concurrent.max(1) as i64, unix_now()],
     )?;
+    let n = stmt.execute(params![queue_id, max_concurrent.max(1) as i64, unix_now()])?;
     Ok(n > 0)
 }
 
@@ -189,20 +189,19 @@ pub(crate) fn set_queue_running_in_conn(
     queue_id: &str,
     running: bool,
 ) -> Result<bool> {
-    let n = conn.execute(
+    let mut stmt = conn.prepare_cached(
         "UPDATE queues SET running = ?2, updated_at = ?3 WHERE queue_id = ?1",
-        params![queue_id, if running { 1i64 } else { 0i64 }, unix_now()],
     )?;
+    let n = stmt.execute(params![queue_id, if running { 1i64 } else { 0i64 }, unix_now()])?;
     Ok(n > 0)
 }
 
 pub(crate) fn next_queue_order_in_conn(conn: &Connection, queue_id: &str) -> Result<i64> {
-    let max_order: i64 = conn.query_row(
+    let mut stmt = conn.prepare_cached(
         "SELECT COALESCE(MAX(queue_order), 0) FROM tasks WHERE queue_id = ?1",
-        params![queue_id],
-        |row| row.get(0),
     )?;
-    Ok(max_order + 1)
+    let max_order: i64 = stmt.query_row(params![queue_id], |row| row.get(0))?;
+    Ok(max_order.saturating_add(1))
 }
 
 pub(crate) fn update_task_queue_order_in_conn(
@@ -210,10 +209,31 @@ pub(crate) fn update_task_queue_order_in_conn(
     task_id: &str,
     queue_order: i64,
 ) -> Result<()> {
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "UPDATE tasks SET queue_order = ?2, updated_at = ?3 WHERE task_id = ?1",
-        params![task_id, queue_order, unix_now()],
     )?;
+    stmt.execute(params![task_id, queue_order, unix_now()])?;
+    Ok(())
+}
+
+pub(crate) fn update_task_queue_orders_batch_in_conn(
+    conn: &mut Connection,
+    updates: &[(String, i64)],
+) -> Result<()> {
+    if updates.is_empty() {
+        return Ok(());
+    }
+    let now = unix_now();
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare_cached(
+            "UPDATE tasks SET queue_order = ?2, updated_at = ?3 WHERE task_id = ?1",
+        )?;
+        for (task_id, queue_order) in updates {
+            stmt.execute(params![task_id, queue_order, now])?;
+        }
+    }
+    tx.commit()?;
     Ok(())
 }
 

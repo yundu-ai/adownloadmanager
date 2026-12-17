@@ -137,12 +137,12 @@ impl ResolvedProxy {
 
 /// Check if `host` matches any entry in the user-configured proxy bypass list (exact, `*.domain`, `.domain`, or glob `*`).
 pub fn is_host_bypassed(host: &str, bypass_list: &[String]) -> bool {
-    let h = host.trim().to_ascii_lowercase();
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if matches!(h.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]") {
         return true;
     }
     bypass_list.iter().any(|pat| {
-        let p = pat.trim();
+        let p = pat.trim().trim_end_matches('.');
         if p.is_empty() {
             return false;
         }

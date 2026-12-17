@@ -59,7 +59,7 @@ function buildFallbackRelease(repo: string): ReleaseSummary {
   }
 }
 
-function toReleaseAsset(name: string, downloadUrl: string, sizeLabel: string): ReleaseAssetInfo | null {
+export function toReleaseAsset(name: string, downloadUrl: string, sizeLabel: string): ReleaseAssetInfo | null {
   const lower = name.toLowerCase()
   if (lower.endsWith(".dmg") && lower.includes("arm64")) {
     return {
@@ -130,12 +130,34 @@ function toReleaseAsset(name: string, downloadUrl: string, sizeLabel: string): R
   return null
 }
 
-function summarizeNotes(body: string | undefined): string[] {
+export function summarizeNotes(body: string | undefined): string[] {
   return (body ?? "")
     .split("\n")
-    .map((line) => line.replace(/^[-*]\s*/, "").trim())
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^(?:[-*]\s*)+/, "")
+        .trim(),
+    )
     .filter((line) => line.length > 0 && !line.startsWith("#"))
     .slice(0, 6)
+}
+
+export function parseExpandedAssetsHtml(html: string): ReleaseAssetInfo[] {
+  const assets: ReleaseAssetInfo[] = []
+  for (const chunk of html.split("<li")) {
+    const href = chunk.match(/href="(\/[^"]+\/releases\/download\/[^"]+)"/)?.[1]
+    if (!href) {
+      continue
+    }
+    const name = decodeURIComponent(href.split("/").pop() ?? "")
+    const sizeLabel = chunk.match(/>([\d.]+\s(?:Bytes|KB|MB|GB))</)?.[1] ?? "—"
+    const asset = toReleaseAsset(name, `https://github.com${href}`, sizeLabel)
+    if (asset) {
+      assets.push(asset)
+    }
+  }
+  return assets
 }
 
 async function fetchReleaseFromApi(repo: string): Promise<ReleaseSummary | null> {
@@ -209,19 +231,7 @@ async function fetchReleaseFromWeb(repo: string): Promise<ReleaseSummary | null>
     }
 
     const html = await assetsResp.text()
-    const assets: ReleaseAssetInfo[] = []
-    for (const chunk of html.split("<li")) {
-      const href = chunk.match(/href="(\/[^"]+\/releases\/download\/[^"]+)"/)?.[1]
-      if (!href) {
-        continue
-      }
-      const name = decodeURIComponent(href.split("/").pop() ?? "")
-      const sizeLabel = chunk.match(/>([\d.]+\s(?:Bytes|KB|MB|GB))</)?.[1] ?? "—"
-      const asset = toReleaseAsset(name, `https://github.com${href}`, sizeLabel)
-      if (asset) {
-        assets.push(asset)
-      }
-    }
+    const assets = parseExpandedAssetsHtml(html)
 
     return {
       version: decodedTag.replace(/^v/i, ""),

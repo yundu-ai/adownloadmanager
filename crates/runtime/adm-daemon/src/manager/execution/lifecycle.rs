@@ -228,35 +228,60 @@ impl DownloadManager {
         true
     }
 
-    pub async fn delete_all_tasks(&self) {
-        self.delete_all_tasks_with_files(false).await;
-    }
-
-    pub async fn delete_all_tasks_with_files(&self, delete_files: bool) {
-        let ids: Vec<String> = self.tasks.read().await.keys().cloned().collect();
-        for id in ids {
-            self.delete_task_inner(&id, delete_files, false).await;
-        }
-    }
-
     /// Remove ONLY completed/skipped tasks from memory & SQLite, preserving all unfinished tasks.
     /// Local files are preserved unless `delete_files` is explicitly `true`.
     pub async fn clear_completed_tasks(&self, delete_files: bool) -> usize {
-        let completed_ids: Vec<String> = {
-            let guard = self.tasks.read().await;
-            guard
+        let removed: Vec<(String, crate::manager::TaskEntry)> = {
+            let mut guard = self.tasks.write().await;
+            let completed_ids: Vec<String> = guard
                 .values()
                 .filter(|e| is_completed_or_skipped_status(&e.status.status))
                 .map(|e| e.status.task_id.clone())
-                .collect()
+                .collect();
+            let mut out = Vec::with_capacity(completed_ids.len());
+            for id in completed_ids {
+                if let Some(entry) = guard.remove(&id) {
+                    out.push((id, entry));
+                }
+            }
+            out
         };
-        let mut removed = 0usize;
-        for id in completed_ids {
-            if self.delete_task_inner(&id, delete_files, false).await {
-                removed += 1;
+        let count = removed.len();
+        self.finalize_batch_deleted_tasks(removed, delete_files).await;
+        count
+    }
+
+    async fn finalize_batch_deleted_tasks(
+        &self,
+        removed: Vec<(String, crate::manager::TaskEntry)>,
+        delete_files: bool,
+    ) {
+        if removed.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = removed.iter().map(|(id, _)| id.clone()).collect();
+        let temp_dir = self.temp_download_dir().await;
+        let _ = self.store.delete_tasks_batch(&ids);
+        let has_mirrors = !self.pending_mirrors.lock().await.is_empty();
+        for (task_id, entry) in removed {
+            if let Some(ctrl) = entry.control {
+                ctrl.cancel();
+            }
+            if let Some(flag) = entry.media_cancel {
+                flag.store(true, Ordering::SeqCst);
+            }
+            for h in entry.abort_handles {
+                h.abort();
+            }
+            let p = PathBuf::from(&entry.status.output_path);
+            remove_task_temp_artifacts(&p, temp_dir.as_deref());
+            if delete_files {
+                let _ = std::fs::remove_file(&p);
+            }
+            if has_mirrors {
+                self.on_task_terminal_for_mirror(&task_id).await;
             }
         }
-        removed
     }
 
     pub async fn set_global_speed_limiter(&self, enabled: bool, limit_kbps: u64) -> AppSettings {

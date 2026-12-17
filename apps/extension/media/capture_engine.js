@@ -267,8 +267,23 @@
   }
 
   const URL_PAT_CACHE = new Map()
+  const SRC_REGEX_CACHE = new Map()
   const PARSE_FAILED = Symbol("parse_failed")
   const parsedResponseCache = new WeakMap()
+
+  function compileSourceRegex(pattern) {
+    let re = SRC_REGEX_CACHE.get(pattern)
+    if (re === undefined) {
+      try {
+        re = new RegExp(pattern)
+      } catch {
+        re = null
+      }
+      SRC_REGEX_CACHE.set(pattern, re)
+      if (SRC_REGEX_CACHE.size > 128) SRC_REGEX_CACHE.delete(SRC_REGEX_CACHE.keys().next().value)
+    }
+    return re
+  }
 
   function matchUrlPat(url, pat) {
     const u = String(url || ""),
@@ -500,12 +515,10 @@
     }
     if (src.kind === "url_regex") {
       if (!src.regex || !ctx.pageUrl) return null
-      try {
-        const m = new RegExp(src.regex).exec(ctx.pageUrl)
-        return m ? String(m[typeof src.group === "number" ? src.group : 1] ?? m[0] ?? "").trim() || null : null
-      } catch {
-        return null
-      }
+      const re = compileSourceRegex(src.regex)
+      if (!re) return null
+      const m = re.exec(ctx.pageUrl)
+      return m ? String(m[typeof src.group === "number" ? src.group : 1] ?? m[0] ?? "").trim() || null : null
     }
     if (src.kind === "meta") {
       const sels = Array.isArray(src.selectors) && src.selectors.length ? src.selectors : ["meta"]
@@ -787,6 +800,7 @@
     hostPatternSpecificity,
     matchCaptureRulesForHost,
     findActiveMediaContext,
+    matchResponseByKey,
     collectFieldsForRule,
     collectFieldsForRules,
     buildEnrichRequest,

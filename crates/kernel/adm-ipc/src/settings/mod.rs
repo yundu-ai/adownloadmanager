@@ -11,11 +11,11 @@ use std::fmt;
 use std::path::PathBuf;
 
 pub use types::{
-    default_media_panel_extensions, ConflictPolicy, DownloadQuotaConfig, DuplicateUrlPolicy,
-    HostConnectionRule, ManualProxySpec, MediaPanelSettings, PerProtocolProxies, SiteLogin,
-    SoundEventConfig, SoundEventsSettings, UiPreferences, REDACTED_SECRET,
+    default_media_panel_extensions, percent_encode_userinfo, ConflictPolicy, DownloadQuotaConfig,
+    DuplicateUrlPolicy, HostConnectionRule, ManualProxySpec, MediaPanelSettings,
+    PerProtocolProxies, SiteLogin, SoundEventConfig, SoundEventsSettings, UiPreferences,
+    REDACTED_SECRET,
 };
-use types::percent_encode_userinfo;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]

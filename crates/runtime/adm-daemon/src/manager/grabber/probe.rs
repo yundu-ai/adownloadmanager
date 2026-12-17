@@ -29,7 +29,7 @@ pub(super) struct ProbeContext<'a> {
 }
 
 /// Only send project cookies to the starting host (or its subdomains when `IncludeSubdomains` is set).
-pub(super) fn should_attach_cookie(
+pub(crate) fn should_attach_cookie(
     target: &Url,
     start: &Url,
     scope: GrabberDomainScope,

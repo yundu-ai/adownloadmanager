@@ -1,4 +1,6 @@
 pub mod js;
+#[cfg(test)]
+mod js_tests;
 pub mod ts;
 #[cfg(feature = "wasm-runtime")]
 pub mod wasm;

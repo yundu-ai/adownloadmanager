@@ -34,6 +34,7 @@ pub struct ConfigureQueueInput {
 impl DownloadManager {
     pub fn set_clock(&self, clock: Arc<dyn Clock>) {
         *self.clock.write().unwrap() = clock;
+        self.quota.mark_custom_clock();
     }
 
     pub async fn create_queue(
@@ -232,6 +233,8 @@ impl DownloadManager {
         }
         let mut updated_pairs: Vec<(String, i64)> = Vec::new();
         {
+            let ordered_set: std::collections::HashSet<&str> =
+                ordered_task_ids.iter().map(String::as_str).collect();
             let mut tasks = self.tasks.write().await;
             let mut next_order = 1i64;
             for tid in ordered_task_ids {
@@ -247,7 +250,7 @@ impl DownloadManager {
                 .values()
                 .filter(|e| {
                     e.status.queue_id == queue_id
-                        && !ordered_task_ids.iter().any(|id| id == &e.status.task_id)
+                        && !ordered_set.contains(e.status.task_id.as_str())
                 })
                 .map(|e| (e.status.queue_order, e.status.task_id.clone()))
                 .collect();
@@ -260,9 +263,7 @@ impl DownloadManager {
                 }
             }
         }
-        for (tid, order) in updated_pairs {
-            let _ = self.store.update_task_queue_order(&tid, order);
-        }
+        let _ = self.store.update_task_queue_orders_batch(&updated_pairs);
         let list = self.list_tasks_snapshot().await;
         let _ = self
             .events_tx
@@ -382,7 +383,7 @@ impl DownloadManager {
         self.tick_grabber_schedules().await;
     }
 
-    fn try_fire_schedule_edge(
+    pub(crate) fn try_fire_schedule_edge(
         &self,
         queue_id: &str,
         kind: &str,

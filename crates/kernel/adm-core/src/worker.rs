@@ -86,9 +86,15 @@ pub(crate) async fn worker_loop(
                 cfg.congestion.wake_all();
                 return Ok(());
             }
+            let cancel_notified = control.cancelled_notified();
+            tokio::pin!(cancel_notified);
+            cancel_notified.as_mut().enable();
+            if control.is_cancelled() {
+                return Err(AdmError::Cancelled);
+            }
             tokio::select! {
                 _ = work_notify.notified() => continue,
-                _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                _ = &mut cancel_notified => return Err(AdmError::Cancelled),
                 _ = tokio::time::sleep(Duration::from_millis(80)) => {
                     if !scheduler.has_unfinished_work() {
                         cfg.congestion.wake_all();
@@ -186,8 +192,14 @@ pub(crate) async fn worker_loop(
                 let backoff_ms = (200u64 << consecutive_failures.min(5)).min(5_000);
                 let wake_at = Instant::now() + Duration::from_millis(backoff_ms);
                 loop {
+                    let cancel_notified = control.cancelled_notified();
+                    tokio::pin!(cancel_notified);
+                    cancel_notified.as_mut().enable();
+                    if control.is_cancelled() {
+                        return Err(AdmError::Cancelled);
+                    }
                     tokio::select! {
-                        _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
+                        _ = &mut cancel_notified => return Err(AdmError::Cancelled),
                         _ = work_notify.notified() => {
                             if !scheduler.has_unfinished_work() {
                                 cfg.congestion.wake_all();
@@ -224,8 +236,14 @@ async fn fetch_segment(
         }
     }
 
+    let cancel_notified = control.cancelled_notified();
+    tokio::pin!(cancel_notified);
+    cancel_notified.as_mut().enable();
+    if control.is_cancelled() {
+        return Err(AdmError::Cancelled.into());
+    }
     let (final_url, resp) = tokio::select! {
-        _ = control.cancelled_notified() => return Err(AdmError::Cancelled.into()),
+        _ = &mut cancel_notified => return Err(AdmError::Cancelled.into()),
         r = send_with_redirects_and_cookies(
             &cfg.client,
             &cfg.method,
@@ -281,11 +299,14 @@ async fn fetch_segment(
     let mut stall_deadline = Instant::now() + cfg.stall_timeout;
 
     loop {
+        let cancel_notified = control.cancelled_notified();
+        tokio::pin!(cancel_notified);
+        cancel_notified.as_mut().enable();
         if control.is_cancelled() {
             return Err(AdmError::Cancelled.into());
         }
         let next_item = tokio::select! {
-            _ = control.cancelled_notified() => return Err(AdmError::Cancelled.into()),
+            _ = &mut cancel_notified => return Err(AdmError::Cancelled.into()),
             res = tokio::time::timeout_at(stall_deadline, stream.next()) => {
                 match res {
                     Ok(item) => item,
@@ -307,21 +328,33 @@ async fn fetch_segment(
             continue;
         }
 
+        let rate_cancel = control.cancelled_notified();
+        tokio::pin!(rate_cancel);
+        rate_cancel.as_mut().enable();
+        if control.is_cancelled() {
+            return Err(AdmError::Cancelled.into());
+        }
         tokio::select! {
-            _ = control.cancelled_notified() => return Err(AdmError::Cancelled.into()),
+            _ = &mut rate_cancel => return Err(AdmError::Cancelled.into()),
             _ = control.acquire_rate(chunk.len()) => {}
         }
         stall_deadline = Instant::now() + cfg.stall_timeout;
 
-        let Some(outcome) = scheduler.commit_chunk(segment_id, chunk.len()) else {
+        let Some(outcome) = scheduler.reserve_chunk(segment_id, chunk.len()) else {
             return Ok(());
         };
         if outcome.accepted_bytes > 0 {
-            file.write_all_at(outcome.write_offset, &chunk[..outcome.accepted_bytes])?;
+            if let Err(err) =
+                file.write_all_at(outcome.write_offset, &chunk[..outcome.accepted_bytes])
+            {
+                scheduler.cancel_reservation(segment_id);
+                return Err(err.into());
+            }
             cfg.congestion
                 .record_healthy_bytes(outcome.accepted_bytes as u64);
         }
-        if outcome.segment_finished {
+        let finished = scheduler.confirm_chunk(segment_id, outcome.accepted_bytes);
+        if outcome.segment_finished || finished {
             return Ok(());
         }
     }

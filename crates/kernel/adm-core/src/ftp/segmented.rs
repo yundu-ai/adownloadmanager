@@ -291,14 +291,19 @@ async fn fetch_ftp_segment(
             _ = control.cancelled_notified() => return Err(AdmError::Cancelled),
             _ = control.acquire_rate(n) => {}
         }
-        let Some(outcome) = scheduler.commit_chunk(segment_id, n) else {
+        let Some(outcome) = scheduler.reserve_chunk(segment_id, n) else {
             drop(data);
             return Ok(ctrl.finish_transfer().await);
         };
         if outcome.accepted_bytes > 0 {
-            file.write_all_at(outcome.write_offset, &buf[..outcome.accepted_bytes])?;
+            if let Err(err) = file.write_all_at(outcome.write_offset, &buf[..outcome.accepted_bytes])
+            {
+                scheduler.cancel_reservation(segment_id);
+                return Err(err);
+            }
         }
-        if outcome.segment_finished {
+        let finished = scheduler.confirm_chunk(segment_id, outcome.accepted_bytes);
+        if outcome.segment_finished || finished {
             drop(data);
             return Ok(ctrl.finish_transfer().await);
         }

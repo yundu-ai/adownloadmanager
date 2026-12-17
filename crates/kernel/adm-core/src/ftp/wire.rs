@@ -17,7 +17,7 @@ pub(super) fn build_tls_client_config() -> Arc<ClientConfig> {
     )
 }
 
-pub(super) async fn write_ftp_line<W: AsyncWrite + Unpin>(
+pub async fn write_ftp_line<W: AsyncWrite + Unpin>(
     writer: &mut W,
     cmd: &str,
     io_timeout: Duration,
@@ -54,12 +54,16 @@ pub(super) async fn read_ftp_response<R: AsyncRead + Unpin>(
         ));
     }
     let trimmed = first_line.trim_end_matches(['\r', '\n']);
-    if trimmed.len() < 3 {
+    let code_bytes = trimmed.as_bytes().get(..3).ok_or_else(|| {
+        AdmError::Protocol(format!("malformed FTP response: {trimmed}"))
+    })?;
+    if !code_bytes.iter().all(|b| b.is_ascii_digit()) {
         return Err(AdmError::Protocol(format!(
-            "malformed FTP response: {trimmed}"
+            "invalid FTP status code: {trimmed}"
         )));
     }
-    let code: u16 = trimmed[..3]
+    let code: u16 = std::str::from_utf8(code_bytes)
+        .map_err(|_| AdmError::Protocol(format!("invalid FTP status code: {trimmed}")))?
         .parse()
         .map_err(|_| AdmError::Protocol(format!("invalid FTP status code: {trimmed}")))?;
     let is_multiline = trimmed.as_bytes().get(3) == Some(&b'-');
@@ -99,18 +103,46 @@ pub(crate) fn parse_epsv_port(msg: &str) -> Option<u16> {
 pub(crate) fn parse_pasv_addr(msg: &str) -> Option<(String, u16)> {
     let start = msg.find('(')?;
     let end = msg[start + 1..].find(')')?;
-    let nums: Vec<u16> = msg[start + 1..start + 1 + end]
-        .split(',')
-        .filter_map(|s| s.trim().parse::<u16>().ok())
-        .collect();
-    if nums.len() != 6 {
+    let inner = &msg[start + 1..start + 1 + end];
+    let parts: Vec<&str> = inner.split(',').collect();
+    if parts.len() != 6 {
         return None;
     }
+    let mut nums = [0u8; 6];
+    for (i, part) in parts.into_iter().enumerate() {
+        nums[i] = part.trim().parse::<u8>().ok()?;
+    }
     let host = format!("{}.{}.{}.{}", nums[0], nums[1], nums[2], nums[3]);
-    let port = (nums[4] << 8) | nums[5];
+    let port = (u16::from(nums[4]) << 8) | u16::from(nums[5]);
     Some((host, port))
 }
 
 pub(crate) fn percent_decode_path(path: &str) -> String {
     crate::auth::percent_decode_str(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn read_ftp_response_rejects_multibyte_utf8_without_panicking() {
+        let raw = "😀\r\n".as_bytes();
+        let mut reader = BufReader::new(raw);
+        let err = read_ftp_response(&mut reader, Duration::from_secs(1))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AdmError::Protocol(_)));
+    }
+
+    #[test]
+    fn parse_pasv_addr_strictly_validates_six_u8_tokens() {
+        assert_eq!(
+            parse_pasv_addr("227 Entering Passive Mode (127,0,0,1,195,149)."),
+            Some(("127.0.0.1".to_string(), (195 << 8) | 149))
+        );
+        assert_eq!(parse_pasv_addr("227 (127,0,0,1,300,300)"), None);
+        assert_eq!(parse_pasv_addr("227 (127,0,0,1,junk,1,2)"), None);
+        assert_eq!(parse_pasv_addr("227 (127,0,0,1,junk,2)"), None);
+    }
 }

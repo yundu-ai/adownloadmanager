@@ -1,4 +1,4 @@
-use super::{DownloadControl, TokenBucketLimiter};
+use crate::rate_limiter::{DownloadControl, TokenBucketLimiter};
 use tokio::time::{sleep, Duration, Instant};
 
 #[tokio::test]
@@ -81,5 +81,35 @@ async fn disabling_limiter_wakes_sleeping_acquire_immediately() {
     assert!(
         elapsed < Duration::from_millis(500),
         "disabling limiter should immediately wake sleeping acquire, took {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn set_rate_toggles_atomic_fastpath_and_wakes_sleepers() {
+    let limiter = TokenBucketLimiter::new(None);
+    // Unlimited fastpath completes immediately.
+    let t0 = Instant::now();
+    for _ in 0..1_000 {
+        limiter.acquire(16 * 1024).await;
+    }
+    assert!(t0.elapsed() < Duration::from_millis(50));
+
+    // Dynamically enabling a tight rate limit enforces throttling.
+    limiter.set_rate(Some(4 * 1024)).await;
+    limiter.acquire(8 * 1024).await; // drain initial tokens
+
+    let bg = limiter.clone();
+    let start = Instant::now();
+    let waiter = tokio::spawn(async move {
+        bg.acquire(16 * 1024).await;
+    });
+
+    sleep(Duration::from_millis(60)).await;
+    // Clearing rate limit (Some(0) == unlimited) wakes sleeper and re-enables fastpath.
+    limiter.set_rate(Some(0)).await;
+    waiter.await.unwrap();
+    assert!(
+        start.elapsed() < Duration::from_millis(500),
+        "clearing rate limit should immediately wake sleeping acquire"
     );
 }

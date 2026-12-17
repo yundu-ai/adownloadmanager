@@ -78,6 +78,8 @@ impl TaskStore {
 
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
+        conn.pragma_update(None, "cache_size", -16000)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         migrations::run_migrations(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -165,13 +167,13 @@ impl TaskStore {
     pub fn update_task_speed_limit(&self, task_id: &str, rate_bps: Option<u64>) -> Result<bool> {
         let now = unix_now();
         let conn = self.conn.lock().unwrap();
-        let n = conn.execute(
+        let mut stmt = conn.prepare_cached(
             "UPDATE tasks
              SET speed_limit_bps = ?2,
                  updated_at = ?3
              WHERE task_id = ?1",
-            params![task_id, rate_bps.map(|v| v as i64), now],
         )?;
+        let n = stmt.execute(params![task_id, rate_bps.map(clamp_u64_to_i64), now])?;
         Ok(n > 0)
     }
 
@@ -196,8 +198,17 @@ impl TaskStore {
 
     pub fn delete_task(&self, task_id: &str) -> Result<bool> {
         let conn = self.conn.lock().unwrap();
-        let n = conn.execute("DELETE FROM tasks WHERE task_id = ?1", params![task_id])?;
+        let mut stmt = conn.prepare_cached("DELETE FROM tasks WHERE task_id = ?1")?;
+        let n = stmt.execute(params![task_id])?;
         Ok(n > 0)
+    }
+
+    pub fn delete_tasks_batch(&self, task_ids: &[String]) -> Result<usize> {
+        if task_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.conn.lock().unwrap();
+        tasks::delete_tasks_batch_in_conn(&mut conn, task_ids)
     }
 
     /// Delete all completed (including `completed (...)`) and skipped tasks without touching unfinished rows.
@@ -245,6 +256,14 @@ impl TaskStore {
     pub fn update_task_queue_order(&self, task_id: &str, queue_order: i64) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         queues::update_task_queue_order_in_conn(&conn, task_id, queue_order)
+    }
+
+    pub fn update_task_queue_orders_batch(&self, updates: &[(String, i64)]) -> Result<()> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        queues::update_task_queue_orders_batch_in_conn(&mut conn, updates)
     }
 
     pub fn update_queue_max_concurrent(
@@ -414,11 +433,18 @@ impl TaskStore {
 
 fn open_and_migrate_file(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
+    conn.pragma_update(None, "busy_timeout", 5000)?;
     migrations::verify_integrity(&conn)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.pragma_update(None, "cache_size", -16000)?;
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
     migrations::run_migrations(&conn)?;
     Ok(conn)
+}
+
+pub(crate) fn clamp_u64_to_i64(v: u64) -> i64 {
+    v.min(i64::MAX as u64) as i64
 }
 
 pub fn unix_now() -> i64 {

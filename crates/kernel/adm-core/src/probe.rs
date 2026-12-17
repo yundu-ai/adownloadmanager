@@ -415,11 +415,12 @@ pub fn sanitize_filename(name: &str) -> String {
         .trim();
     base.chars()
         .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '\0'..='\x1f' => '_',
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
             _ => c,
         })
         .collect::<String>()
-        .trim_matches('.')
+        .trim_matches(|c: char| c == '.' || c.is_whitespace())
         .to_string()
 }
 

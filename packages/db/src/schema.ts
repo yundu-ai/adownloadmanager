@@ -139,4 +139,3 @@ export type UserRow = typeof users.$inferSelect
 export type PluginRow = typeof plugins.$inferSelect
 export type PluginVersionRow = typeof pluginVersions.$inferSelect
 export type PluginAuditLogRow = typeof pluginAuditLogs.$inferSelect
-export type PluginArchiveChunkRow = typeof pluginArchiveChunks.$inferSelect

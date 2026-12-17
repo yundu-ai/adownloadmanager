@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 /// Lifecycle state of an individual byte-range segment `[start, end)`.
@@ -80,7 +80,55 @@ struct Inner {
     next_id: u64,
     total_splits: u64,
     segments: Vec<Segment>,
+    reserved_ends: HashMap<u64, u64>,
     pending_traces: VecDeque<String>,
+}
+
+/// Validate that checkpoint segments form an exact, valid partition of `[0, total_size)`.
+pub fn validate_checkpoint_segments(total_size: u64, segments: &[Segment]) -> bool {
+    if total_size == 0 {
+        if segments.is_empty() {
+            return true;
+        }
+        let mut seen_ids = HashSet::with_capacity(segments.len());
+        return segments.iter().all(|s| {
+            s.id != u64::MAX
+                && seen_ids.insert(s.id)
+                && s.start == 0
+                && s.current == 0
+                && s.end == 0
+        });
+    }
+
+    if segments.is_empty() {
+        return false;
+    }
+
+    let mut seen_ids = HashSet::with_capacity(segments.len());
+    let mut ranges = Vec::with_capacity(segments.len());
+    for seg in segments {
+        if seg.id == u64::MAX || !seen_ids.insert(seg.id) {
+            return false;
+        }
+        if seg.start >= seg.end
+            || seg.current < seg.start
+            || seg.current > seg.end
+            || seg.end > total_size
+        {
+            return false;
+        }
+        ranges.push((seg.start, seg.end));
+    }
+
+    ranges.sort_by_key(|&(start, _)| start);
+    let mut cursor = 0u64;
+    for (start, end) in ranges {
+        if start != cursor {
+            return false;
+        }
+        cursor = end;
+    }
+    cursor == total_size
 }
 
 /// Dynamic Segmentation Work-Stealing Scheduler (IDM-style).
@@ -132,23 +180,25 @@ impl DynamicSegmentScheduler {
                 next_id: 2,
                 total_splits: 0,
                 segments,
+                reserved_ends: HashMap::new(),
                 pending_traces: VecDeque::new(),
             }),
         }
     }
 
     /// Restore scheduler state from a persisted checkpoint, resetting any previously `Active`
-    /// segments back to `Pending` so workers can cleanly resume from `current`.
+    /// or prematurely `Completed` incomplete segments back to `Pending` so workers can cleanly
+    /// resume from `current`.
     pub fn from_checkpoint(total_size: u64, min_split_size: u64, mut segments: Vec<Segment>) -> Self {
         let min_split = min_split_size.max(2);
         let alignment = if min_split >= 8192 { 4096 } else { 1 };
-        let mut max_id = 0;
+        let mut max_id = 0u64;
         for seg in &mut segments {
             max_id = max_id.max(seg.id);
             if seg.current >= seg.end {
                 seg.current = seg.end;
                 seg.state = SegmentState::Completed;
-            } else if seg.state == SegmentState::Active {
+            } else {
                 seg.state = SegmentState::Pending;
             }
         }
@@ -157,9 +207,10 @@ impl DynamicSegmentScheduler {
                 total_size,
                 min_split_size: min_split,
                 alignment,
-                next_id: max_id + 1,
+                next_id: max_id.saturating_add(1),
                 total_splits: 0,
                 segments,
+                reserved_ends: HashMap::new(),
                 pending_traces: VecDeque::new(),
             }),
         }
@@ -197,25 +248,38 @@ impl DynamicSegmentScheduler {
             });
         }
 
-        // 2. Otherwise, dynamically bisect the Active segment with the largest remaining range.
+        // 2. Otherwise, dynamically bisect the Active segment with the largest remaining range
+        //    beyond any in-flight write reservation.
         let min_split = inner.min_split_size;
         let alignment = inner.alignment;
         let total_size = inner.total_size;
+        let effective_current = |s: &Segment| -> u64 {
+            inner
+                .reserved_ends
+                .get(&s.id)
+                .copied()
+                .unwrap_or(s.current)
+                .max(s.current)
+        };
         let victim_idx = inner
             .segments
             .iter()
             .enumerate()
-            .filter(|(_, s)| s.state == SegmentState::Active && s.remaining() >= min_split)
-            .max_by_key(|(_, s)| s.remaining())
+            .filter(|(_, s)| {
+                s.state == SegmentState::Active
+                    && s.end.saturating_sub(effective_current(s)) >= min_split
+            })
+            .max_by_key(|(_, s)| s.end.saturating_sub(effective_current(s)))
             .map(|(i, _)| i)?;
 
         let (victim_id, victim_worker, old_end, split_at) = {
             let victim = &inner.segments[victim_idx];
-            let rem = victim.remaining();
-            let raw_mid = victim.current + rem / 2;
+            let eff_cur = effective_current(victim);
+            let rem = victim.end.saturating_sub(eff_cur);
+            let raw_mid = eff_cur + rem / 2;
             let aligned_mid = if alignment > 1 {
                 let a = (raw_mid / alignment) * alignment;
-                if a > victim.current && a < victim.end {
+                if a > eff_cur && a < victim.end {
                     a
                 } else {
                     raw_mid
@@ -223,7 +287,7 @@ impl DynamicSegmentScheduler {
             } else {
                 raw_mid
             };
-            if aligned_mid <= victim.current || aligned_mid >= victim.end {
+            if aligned_mid <= eff_cur || aligned_mid >= victim.end {
                 return None;
             }
             (victim.id, victim.worker_id, victim.end, aligned_mid)
@@ -279,10 +343,56 @@ impl DynamicSegmentScheduler {
         inner.pending_traces.drain(..).collect()
     }
 
+    /// Phase 1 of write-before-commit: reserve `[current, current + accepted)` so no work-stealing
+    /// thief can bisect inside the in-flight write range, without advancing `seg.current` yet.
+    pub fn reserve_chunk(&self, segment_id: u64, chunk_len: usize) -> Option<CommitOutcome> {
+        let mut inner = self.inner.lock().unwrap();
+        let seg = inner.segments.iter().find(|s| s.id == segment_id)?;
+        let write_offset = seg.current;
+        let remaining = seg.remaining();
+        let accepted = (chunk_len as u64).min(remaining) as usize;
+        let reserved_end = write_offset + accepted as u64;
+        let finished = reserved_end >= seg.end;
+        if accepted > 0 {
+            inner.reserved_ends.insert(segment_id, reserved_end);
+        } else {
+            inner.reserved_ends.remove(&segment_id);
+        }
+        Some(CommitOutcome {
+            write_offset,
+            accepted_bytes: accepted,
+            segment_finished: finished,
+        })
+    }
+
+    /// Phase 2 of write-before-commit: advance `seg.current` after disk write succeeds, clear the
+    /// reservation, and mark `Completed` once `current >= end`.
+    pub fn confirm_chunk(&self, segment_id: u64, accepted_bytes: usize) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        inner.reserved_ends.remove(&segment_id);
+        let Some(seg) = inner.segments.iter_mut().find(|s| s.id == segment_id) else {
+            return false;
+        };
+        let accepted = (accepted_bytes as u64).min(seg.remaining());
+        seg.current += accepted;
+        let finished = seg.current >= seg.end;
+        if finished {
+            seg.state = SegmentState::Completed;
+        }
+        finished
+    }
+
+    /// Cancel an active write reservation after a disk write error without advancing `seg.current`.
+    pub fn cancel_reservation(&self, segment_id: u64) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.reserved_ends.remove(&segment_id);
+    }
+
     /// Advance a segment's cursor by up to `chunk_len` bytes, respecting any dynamic `end`
     /// shrinkage caused by another worker stealing its tail.
     pub fn commit_chunk(&self, segment_id: u64, chunk_len: usize) -> Option<CommitOutcome> {
         let mut inner = self.inner.lock().unwrap();
+        inner.reserved_ends.remove(&segment_id);
         let seg = inner.segments.iter_mut().find(|s| s.id == segment_id)?;
         let write_offset = seg.current;
         let remaining = seg.remaining();
@@ -303,6 +413,7 @@ impl DynamicSegmentScheduler {
     /// so another worker (or retry loop) can pick up from the exact `current` byte.
     pub fn release_on_error(&self, segment_id: u64) {
         let mut inner = self.inner.lock().unwrap();
+        inner.reserved_ends.remove(&segment_id);
         if let Some(seg) = inner.segments.iter_mut().find(|s| s.id == segment_id) {
             if seg.current >= seg.end {
                 seg.state = SegmentState::Completed;
@@ -315,10 +426,11 @@ impl DynamicSegmentScheduler {
     /// Returns true when every byte in `[0, total_size)` has been committed.
     pub fn is_complete(&self) -> bool {
         let inner = self.inner.lock().unwrap();
-        inner
-            .segments
-            .iter()
-            .all(|s| s.state == SegmentState::Completed && s.current == s.end)
+        (inner.total_size == 0 || !inner.segments.is_empty())
+            && inner
+                .segments
+                .iter()
+                .all(|s| s.state == SegmentState::Completed && s.current == s.end)
     }
 
     /// Returns true if any segment is still `Pending` or `Active` and needs workers.
@@ -346,109 +458,5 @@ impl DynamicSegmentScheduler {
             total_splits: inner.total_splits,
             segments: inner.segments.clone(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dynamic_work_stealing_covers_exact_file_without_overlap_or_gap() {
-        let total = 1024 * 1024; // 1 MiB
-        let sched = DynamicSegmentScheduler::new(total, 64 * 1024);
-
-        // Worker 1 claims [0, 1MiB)
-        let w1 = sched.claim_or_steal().unwrap();
-        assert_eq!(w1.start_offset, 0);
-        assert_eq!(w1.initial_end, total);
-        assert_eq!(w1.stolen_from, None);
-
-        // Worker 1 makes some progress (128 KiB)
-        let c1 = sched.commit_chunk(w1.segment_id, 128 * 1024).unwrap();
-        assert_eq!(c1.write_offset, 0);
-        assert!(!c1.segment_finished);
-
-        // Worker 2 steals half of remaining [128 KiB, 1 MiB) -> remaining = 896 KiB -> mid = 576 KiB
-        let w2 = sched.claim_or_steal().unwrap();
-        assert_eq!(w2.stolen_from, Some(w1.segment_id));
-        assert_eq!(w2.start_offset, 576 * 1024);
-        assert_eq!(w2.initial_end, total);
-
-        // Worker 3 steals from whichever has larger remaining (both 448 KiB)
-        let w3 = sched.claim_or_steal().unwrap();
-        assert!(w3.stolen_from.is_some());
-
-        // Simulate workers committing chunks until all segments finish
-        let mut active = vec![w1.segment_id, w2.segment_id, w3.segment_id];
-        let mut written_ranges: Vec<(u64, u64)> = vec![(0, 128 * 1024)];
-
-        while !active.is_empty() {
-            let mut next_active = Vec::new();
-            for id in active {
-                let out = sched.commit_chunk(id, 32 * 1024).unwrap();
-                if out.accepted_bytes > 0 {
-                    written_ranges.push((out.write_offset, out.write_offset + out.accepted_bytes as u64));
-                }
-                if !out.segment_finished {
-                    next_active.push(id);
-                } else if let Some(lease) = sched.claim_or_steal() {
-                    next_active.push(lease.segment_id);
-                }
-            }
-            active = next_active;
-        }
-
-        assert!(sched.is_complete());
-        // Verify written_ranges partition [0, total) with zero gaps and zero overlaps.
-        written_ranges.sort_by_key(|r| r.0);
-        let mut cursor = 0u64;
-        for (s, e) in written_ranges {
-            assert_eq!(s, cursor, "gap or overlap detected at offset {cursor}");
-            cursor = e;
-        }
-        assert_eq!(cursor, total);
-    }
-
-    #[test]
-    fn release_and_checkpoint_resume_preserves_progress() {
-        let sched = DynamicSegmentScheduler::new(100_000, 10_000);
-        let w1 = sched.claim_or_steal().unwrap();
-        sched.commit_chunk(w1.segment_id, 25_000).unwrap();
-        let w2 = sched.claim_or_steal().unwrap();
-        sched.commit_chunk(w2.segment_id, 10_000).unwrap();
-
-        // Simulate crash -> restore from snapshot
-        let snap = sched.snapshot();
-        assert_eq!(snap.downloaded_bytes, 35_000);
-
-        let resumed = DynamicSegmentScheduler::from_checkpoint(100_000, 10_000, snap.segments);
-        assert_eq!(resumed.snapshot().downloaded_bytes, 35_000);
-        assert_eq!(resumed.snapshot().active_workers, 0);
-
-        // Workers pick up from exact offsets
-        let r1 = resumed.claim_or_steal().unwrap();
-        let r2 = resumed.claim_or_steal().unwrap();
-        assert_ne!(r1.segment_id, r2.segment_id);
-        assert!(r1.start_offset == 25_000 || r2.start_offset == 25_000);
-    }
-
-    #[test]
-    fn worker_steal_records_provenance_and_trace_line() {
-        let sched = DynamicSegmentScheduler::new(1024 * 1024, 64 * 1024);
-        let l1 = sched.claim_or_steal_for_worker(Some(1)).unwrap();
-        sched.commit_chunk(l1.segment_id, 256 * 1024).unwrap();
-        let l2 = sched.claim_or_steal_for_worker(Some(2)).unwrap();
-        assert_eq!(l2.stolen_from, Some(l1.segment_id));
-
-        let snap = sched.snapshot();
-        let stolen = snap.segments.iter().find(|s| s.id == l2.segment_id).unwrap();
-        assert_eq!(stolen.stolen_from, Some(l1.segment_id));
-        assert_eq!(stolen.worker_id, Some(2));
-
-        let traces = sched.drain_trace_events();
-        assert_eq!(traces.len(), 1);
-        assert!(traces[0].contains("W2 bisected W1"));
-        assert!(sched.drain_trace_events().is_empty());
     }
 }

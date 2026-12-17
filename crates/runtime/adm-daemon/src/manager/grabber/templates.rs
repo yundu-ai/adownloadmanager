@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::manager::clock::{compute_next_wake_unix_secs, schedule_matches_edge, ClockTime};
 use crate::manager::DownloadManager;
 
-fn sanitize_grabber_template(mut template: GrabberTemplateDto) -> GrabberTemplateDto {
+pub(crate) fn sanitize_grabber_template(mut template: GrabberTemplateDto) -> GrabberTemplateDto {
     let raw = template.config_json.trim();
     if raw.is_empty() {
         return template;

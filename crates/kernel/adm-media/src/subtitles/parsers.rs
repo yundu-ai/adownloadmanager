@@ -244,47 +244,57 @@ pub fn deduplicate_rolling_cues(mut cues: Vec<SubtitleCue>) -> Vec<SubtitleCue> 
     cues.sort_by_key(|c| (c.start_ms, c.end_ms));
     let mut out: Vec<SubtitleCue> = Vec::with_capacity(cues.len());
 
-    for mut cue in cues {
+    'cues: for mut cue in cues {
         cue.text = clean_cue_text(&cue.text);
         if cue.text.is_empty() {
             continue;
         }
         if let Some(prev) = out.last_mut() {
             let near = cue.start_ms <= prev.end_ms.saturating_add(250);
-            if near && cue.text == prev.text {
-                prev.end_ms = prev.end_ms.max(cue.end_ms);
-                continue;
-            }
             if near {
-                let prev_lines: Vec<&str> = prev.text.lines().collect();
-                let cur_lines: Vec<&str> = cue.text.lines().collect();
-                let overlap = find_line_overlap(&prev_lines, &cur_lines);
-                if overlap > 0 {
-                    let remaining = &cur_lines[overlap..];
-                    if remaining.is_empty() {
+                loop {
+                    if cue.text == prev.text {
                         prev.end_ms = prev.end_ms.max(cue.end_ms);
+                        continue 'cues;
+                    }
+                    let prev_lines: Vec<&str> = prev.text.lines().collect();
+                    let cur_lines: Vec<&str> = cue.text.lines().collect();
+                    let overlap = find_line_overlap(&prev_lines, &cur_lines);
+                    if overlap > 0 {
+                        let remaining = &cur_lines[overlap..];
+                        if remaining.is_empty() {
+                            prev.end_ms = prev.end_ms.max(cue.end_ms);
+                            continue 'cues;
+                        }
+                        cue.text = remaining.join("\n");
                         continue;
                     }
-                    cue.text = remaining.join("\n");
-                } else if cur_lines.len() == 1
-                    && prev_lines.len() == 1
-                    && cue.text.starts_with(&prev.text)
-                {
-                    let suffix = cue.text[prev.text.len()..].trim();
-                    if suffix.is_empty() {
-                        prev.end_ms = prev.end_ms.max(cue.end_ms);
+                    if cur_lines.len() == 1
+                        && prev_lines.len() == 1
+                        && cue.text.starts_with(&prev.text)
+                    {
+                        let suffix = cue.text[prev.text.len()..].trim();
+                        if suffix.is_empty() {
+                            prev.end_ms = prev.end_ms.max(cue.end_ms);
+                            continue 'cues;
+                        }
+                        if prev.end_ms.saturating_sub(prev.start_ms) <= 400 {
+                            prev.text = cue.text;
+                            prev.end_ms = prev.end_ms.max(cue.end_ms);
+                            continue 'cues;
+                        }
+                        cue.text = suffix.to_string();
                         continue;
                     }
-                    if prev.end_ms.saturating_sub(prev.start_ms) <= 400 {
-                        prev.text = cue.text;
-                        prev.end_ms = prev.end_ms.max(cue.end_ms);
-                        continue;
-                    }
-                    cue.text = suffix.to_string();
+                    break;
                 }
             }
-            if prev.end_ms > cue.start_ms && prev.start_ms < cue.start_ms {
-                prev.end_ms = cue.start_ms;
+            for earlier in out.iter_mut().rev() {
+                if earlier.start_ms < cue.start_ms && earlier.end_ms > cue.start_ms {
+                    earlier.end_ms = cue.start_ms;
+                } else if earlier.end_ms <= cue.start_ms {
+                    break;
+                }
             }
         }
         out.push(cue);

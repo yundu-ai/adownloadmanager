@@ -26,6 +26,8 @@ use fetch::{build_headers, fetch_text_retry};
 pub use fragment_store::{
     default_media_work_dir, media_work_dir_in_temp, FragmentIndex, FragmentStore,
 };
+pub use hls_fetch::detect_hls_drm_method;
+pub use tracker::ProgressTracker;
 
 #[derive(Debug, Error)]
 pub enum MediaPipelineError {

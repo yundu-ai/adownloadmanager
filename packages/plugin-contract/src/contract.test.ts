@@ -134,4 +134,54 @@ describe("@adm/plugin-contract", () => {
       code: "MISSING_ENTRY",
     })
   })
+
+  it("blocks __MACOSX entry-count bypass, zip-bomb originalSize, and invalid UTF-8 manifest", async () => {
+    const validManifest = strToU8(
+      JSON.stringify({
+        schema_version: 1,
+        id: "community.zip-guard",
+        name: "Zip Guard",
+        version: "1.0.0",
+        runtime: "declarative",
+        capabilities: ["capture"],
+      }),
+    )
+
+    // 1) __MACOSX/ entries count toward MAX_PLUGIN_ARCHIVE_FILES limit
+    const manyMacOsxEntries: Record<string, Uint8Array> = {
+      "manifest.json": validManifest,
+    }
+    for (let i = 0; i < 205; i += 1) {
+      manyMacOsxEntries[`__MACOSX/junk-${i}`] = new Uint8Array([1])
+    }
+    const macOsxZip = zipSync(manyMacOsxEntries)
+    await expect(inspectPluginArchive(macOsxZip)).rejects.toMatchObject({
+      name: "PluginArchiveError",
+      code: "TOO_MANY_FILES",
+    })
+
+    // 2) Highly compressible payload exceeding 25 MiB originalSize is rejected pre-decompression
+    const bombPayload = new Uint8Array(26 * 1024 * 1024)
+    const bombZip = zipSync(
+      {
+        "manifest.json": validManifest,
+        "__MACOSX/bomb.bin": bombPayload,
+      },
+      { level: 9 },
+    )
+    expect(bombZip.byteLength).toBeLessThan(1024 * 1024)
+    await expect(inspectPluginArchive(bombZip)).rejects.toMatchObject({
+      name: "PluginArchiveError",
+      code: "UNCOMPRESSED_TOO_LARGE",
+    })
+
+    // 3) Invalid UTF-8 manifest.json throws PluginArchiveError instead of raw TypeError
+    const badUtf8Zip = zipSync({
+      "manifest.json": new Uint8Array([0xff, 0xfe, 0x80]),
+    })
+    await expect(inspectPluginArchive(badUtf8Zip)).rejects.toBeInstanceOf(PluginArchiveError)
+    await expect(inspectPluginArchive(badUtf8Zip)).rejects.toMatchObject({
+      code: "INVALID_MANIFEST",
+    })
+  })
 })

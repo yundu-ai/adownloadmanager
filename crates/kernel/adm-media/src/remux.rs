@@ -56,9 +56,22 @@ pub async fn remux_single_stream_with_options(
     ffmpeg_path: Option<&Path>,
     subtitle_paths: &[&Path],
 ) -> Result<RemuxResult, RemuxError> {
-    let head = read_head(input_path, 512)?;
-    let looks_like_mp4 = head.len() >= 8 && &head[4..8] == b"ftyp";
-    let looks_like_ts = find_ts_sync(&head).is_some();
+    let inp_probe = input_path.to_path_buf();
+    let (looks_like_mp4, looks_like_ts, ts_stream_types) =
+        tokio::task::spawn_blocking(move || -> std::io::Result<_> {
+            let head = read_head(&inp_probe, 512)?;
+            let looks_like_mp4 = head.len() >= 8 && &head[4..8] == b"ftyp";
+            let looks_like_ts = find_ts_sync(&head).is_some();
+            let ts_stream_types = if looks_like_ts {
+                inspect_ts_file_stream_types(&inp_probe).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            Ok((looks_like_mp4, looks_like_ts, ts_stream_types))
+        })
+        .await
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("probe task panicked: {e}")))??;
+
     let mp4_compatible = is_mp4_compatible_output(output_path);
     let allow_native = subtitle_paths.is_empty()
         && match backend {
@@ -67,18 +80,18 @@ pub async fn remux_single_stream_with_options(
             RemuxBackend::FfmpegCopy => false,
         };
 
-    let ts_stream_types = if looks_like_ts {
-        inspect_ts_file_stream_types(input_path).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-
     if allow_native {
         if looks_like_mp4 {
-            if input_path != output_path {
-                std::fs::copy(input_path, output_path)?;
-            }
-            let len = std::fs::metadata(output_path)?.len();
+            let inp = input_path.to_path_buf();
+            let out = output_path.to_path_buf();
+            let len = tokio::task::spawn_blocking(move || -> std::io::Result<u64> {
+                if inp != out {
+                    hard_link_or_copy(&inp, &out)?;
+                }
+                Ok(std::fs::metadata(&out)?.len())
+            })
+            .await
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("copy task panicked: {e}")))??;
             return Ok(RemuxResult {
                 backend_used: "native-fmp4-copy".to_string(),
                 output_bytes: len,
@@ -94,7 +107,14 @@ pub async fn remux_single_stream_with_options(
                     )
                 });
             if !has_unsupported_es {
-                match convert_ts_file_to_mp4(input_path, output_path) {
+                let inp = input_path.to_path_buf();
+                let out = output_path.to_path_buf();
+                let conv_res = tokio::task::spawn_blocking(move || {
+                    convert_ts_file_to_mp4(&inp, &out)
+                })
+                .await
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("ts2mp4 task panicked: {e}")))?;
+                match conv_res {
                     Ok(output_bytes) => {
                         return Ok(RemuxResult {
                             backend_used: "native-pure-rust-ts2mp4".to_string(),
@@ -147,12 +167,19 @@ pub async fn remux_video_audio_with_options(
     ffmpeg_path: Option<&Path>,
     subtitle_paths: &[&Path],
 ) -> Result<RemuxResult, RemuxError> {
-    let v_head = read_head(video_path, 16)?;
-    let a_head = read_head(audio_path, 16)?;
-    let both_mp4 = v_head.len() >= 8
-        && &v_head[4..8] == b"ftyp"
-        && a_head.len() >= 8
-        && &a_head[4..8] == b"ftyp";
+    let vp_probe = video_path.to_path_buf();
+    let ap_probe = audio_path.to_path_buf();
+    let both_mp4 = tokio::task::spawn_blocking(move || -> std::io::Result<bool> {
+        let v_head = read_head(&vp_probe, 16)?;
+        let a_head = read_head(&ap_probe, 16)?;
+        Ok(v_head.len() >= 8
+            && &v_head[4..8] == b"ftyp"
+            && a_head.len() >= 8
+            && &a_head[4..8] == b"ftyp")
+    })
+    .await
+    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("probe task panicked: {e}")))??;
+
     let mp4_compatible = is_mp4_compatible_output(output_path);
     let allow_native = both_mp4
         && subtitle_paths.is_empty()
@@ -163,7 +190,13 @@ pub async fn remux_video_audio_with_options(
         };
 
     if allow_native {
-        match mux_fmp4_files(video_path, audio_path, output_path) {
+        let vp = video_path.to_path_buf();
+        let ap = audio_path.to_path_buf();
+        let out = output_path.to_path_buf();
+        let mux_res = tokio::task::spawn_blocking(move || mux_fmp4_files(&vp, &ap, &out))
+            .await
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("fmp4 mux task panicked: {e}")))?;
+        match mux_res {
             Ok(output_bytes) => {
                 return Ok(RemuxResult {
                     backend_used: "native-pure-rust-fmp4".to_string(),
@@ -352,6 +385,18 @@ pub fn infer_ffmpeg_container_format(output_path: &Path) -> &'static str {
         Some("m4a" | "mp4" | "m4v") | None => "mp4",
         Some(_) => "mp4",
     }
+}
+
+/// Zero-copy fast path for single-track MP4 delivery: hard-link when source and destination share
+/// a filesystem (keeping `src` intact for callers), falling back to `std::fs::copy` across mounts
+/// or filesystems without hard-link support.
+fn hard_link_or_copy(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(dst);
+    if std::fs::hard_link(src, dst).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(src, dst)?;
+    Ok(())
 }
 
 fn read_head(path: &Path, n: usize) -> std::io::Result<Vec<u8>> {

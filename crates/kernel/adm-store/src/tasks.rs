@@ -3,7 +3,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::{default_queue_id, unix_now, Result};
+use crate::{clamp_u64_to_i64, default_queue_id, unix_now, Result};
 
 fn default_http_method() -> String {
     "GET".to_string()
@@ -117,7 +117,7 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
         task.method.trim()
     };
     let completion_action = task_completion_action_to_str(task.completion_action);
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "INSERT INTO tasks (
             task_id, url, filename, output_path, category, queue_id, queue_order,
             task_kind, status, downloaded_bytes, total_bytes, total_splits,
@@ -167,6 +167,8 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             subtitle_attachments_json=excluded.subtitle_attachments_json,
             open_publish_draft_on_complete=excluded.open_publish_draft_on_complete,
             updated_at=excluded.updated_at",
+    )?;
+    stmt.execute(
         params![
             task.task_id,
             task.url,
@@ -177,11 +179,11 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             task.queue_order,
             task.task_kind,
             task.status,
-            task.downloaded_bytes as i64,
-            task.total_bytes.map(|v| v as i64),
-            task.total_splits as i64,
+            clamp_u64_to_i64(task.downloaded_bytes),
+            task.total_bytes.map(clamp_u64_to_i64),
+            clamp_u64_to_i64(task.total_splits),
             task.max_connections as i64,
-            task.speed_limit_bps.map(|v| v as i64),
+            task.speed_limit_bps.map(clamp_u64_to_i64),
             headers_json,
             method,
             task.post_body_b64,
@@ -202,7 +204,7 @@ pub(crate) fn upsert_task_in_conn(conn: &Connection, task: &StoredTask) -> Resul
             },
             completion_action,
             if task.is_live_recording { 1i64 } else { 0i64 },
-            task.recorded_duration_secs as i64,
+            clamp_u64_to_i64(task.recorded_duration_secs),
             task.server_last_modified,
             task.server_etag,
             task.subtitle_attachments_json,
@@ -222,7 +224,7 @@ pub(crate) fn update_progress_in_conn(
     total_splits: u64,
     status: &str,
 ) -> Result<()> {
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "UPDATE tasks
          SET downloaded_bytes = ?2,
              total_bytes = COALESCE(?3, total_bytes),
@@ -230,15 +232,15 @@ pub(crate) fn update_progress_in_conn(
              status = ?5,
              updated_at = ?6
          WHERE task_id = ?1",
-        params![
-            task_id,
-            downloaded_bytes as i64,
-            total_bytes.map(|v| v as i64),
-            total_splits as i64,
-            status,
-            unix_now(),
-        ],
     )?;
+    stmt.execute(params![
+        task_id,
+        clamp_u64_to_i64(downloaded_bytes),
+        total_bytes.map(clamp_u64_to_i64),
+        clamp_u64_to_i64(total_splits),
+        status,
+        unix_now(),
+    ])?;
     Ok(())
 }
 
@@ -251,7 +253,7 @@ pub(crate) fn update_live_recording_progress_in_conn(
     is_live_recording: bool,
     recorded_duration_secs: u64,
 ) -> Result<()> {
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "UPDATE tasks
          SET downloaded_bytes = ?2,
              total_splits = ?3,
@@ -260,16 +262,16 @@ pub(crate) fn update_live_recording_progress_in_conn(
              recorded_duration_secs = ?6,
              updated_at = ?7
          WHERE task_id = ?1",
-        params![
-            task_id,
-            downloaded_bytes as i64,
-            total_splits as i64,
-            status,
-            if is_live_recording { 1i64 } else { 0i64 },
-            recorded_duration_secs as i64,
-            unix_now(),
-        ],
     )?;
+    stmt.execute(params![
+        task_id,
+        clamp_u64_to_i64(downloaded_bytes),
+        clamp_u64_to_i64(total_splits),
+        status,
+        if is_live_recording { 1i64 } else { 0i64 },
+        clamp_u64_to_i64(recorded_duration_secs),
+        unix_now(),
+    ])?;
     Ok(())
 }
 
@@ -284,7 +286,7 @@ pub(crate) fn update_completion_in_conn(
     total_splits: u64,
     status: &str,
 ) -> Result<()> {
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "UPDATE tasks
          SET filename = ?2,
              output_path = ?3,
@@ -294,17 +296,17 @@ pub(crate) fn update_completion_in_conn(
              status = ?7,
              updated_at = ?8
          WHERE task_id = ?1",
-        params![
-            task_id,
-            filename,
-            output_path,
-            downloaded_bytes as i64,
-            total_bytes.map(|v| v as i64),
-            total_splits as i64,
-            status,
-            unix_now(),
-        ],
     )?;
+    stmt.execute(params![
+        task_id,
+        filename,
+        output_path,
+        clamp_u64_to_i64(downloaded_bytes),
+        total_bytes.map(clamp_u64_to_i64),
+        clamp_u64_to_i64(total_splits),
+        status,
+        unix_now(),
+    ])?;
     Ok(())
 }
 
@@ -313,18 +315,41 @@ pub(crate) fn update_task_completion_action_in_conn(
     task_id: &str,
     action: TaskCompletionAction,
 ) -> Result<bool> {
-    let n = conn.execute(
+    let mut stmt = conn.prepare_cached(
         "UPDATE tasks
          SET completion_action = ?2,
              updated_at = ?3
          WHERE task_id = ?1",
-        params![task_id, task_completion_action_to_str(action), unix_now()],
     )?;
+    let n = stmt.execute(params![
+        task_id,
+        task_completion_action_to_str(action),
+        unix_now()
+    ])?;
     Ok(n > 0)
 }
 
+pub(crate) fn delete_tasks_batch_in_conn(
+    conn: &mut Connection,
+    task_ids: &[String],
+) -> Result<usize> {
+    if task_ids.is_empty() {
+        return Ok(0);
+    }
+    let tx = conn.transaction()?;
+    let mut deleted = 0usize;
+    {
+        let mut stmt = tx.prepare_cached("DELETE FROM tasks WHERE task_id = ?1")?;
+        for task_id in task_ids {
+            deleted += stmt.execute(params![task_id])?;
+        }
+    }
+    tx.commit()?;
+    Ok(deleted)
+}
+
 pub(crate) fn list_tasks_from_conn(conn: &Connection) -> Result<Vec<StoredTask>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {SELECT_TASK_COLS} FROM tasks ORDER BY queue_order ASC, created_at ASC"
     ))?;
     let rows = stmt.query_map([], row_to_task)?;
@@ -336,7 +361,7 @@ pub(crate) fn list_tasks_from_conn(conn: &Connection) -> Result<Vec<StoredTask>>
 }
 
 pub(crate) fn get_task_from_conn(conn: &Connection, task_id: &str) -> Result<Option<StoredTask>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {SELECT_TASK_COLS} FROM tasks WHERE task_id = ?1"
     ))?;
     let mut rows = stmt.query_map(params![task_id], row_to_task)?;

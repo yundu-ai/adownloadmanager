@@ -64,3 +64,4 @@ jsonschema = { version = "0.66", default-features = false }
 sha2 = "0.10"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
 wasmtime = { version = "51.0", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }
+proptest = "1"

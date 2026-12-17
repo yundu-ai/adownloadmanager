@@ -33,4 +33,5 @@ adm-core = { path = "../../crates/kernel/adm-core" }
 adm-daemon = { path = "../../crates/runtime/adm-daemon" }
 adm-store = { path = "../../crates/kernel/adm-store" }
 dioxus-ssr = "0.7"
+proptest = { workspace = true }
 uuid.workspace = true

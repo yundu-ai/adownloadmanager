@@ -179,6 +179,7 @@
     if (!u) return base
 
     const host = u.hostname.toLowerCase()
+    base.rootDomain = extractRegistrableDomain(host)
     const path = u.pathname
     const pathLower = path.toLowerCase()
     const ext = extractUrlExt(pathLower)
@@ -470,14 +471,18 @@
     return extractPageKey(aPageUrl) === extractPageKey(bPageUrl)
   }
 
-  function buildPairingDescriptor(entry) {
+  function buildPairingDescriptor(entry, pageKeyOverride) {
     const meta = entry.trackMeta || analyzeStreamTrack(entry.mediaUrl, entry.mime || "")
-    const u = safeParseUrl(entry.mediaUrl)
+    let rootDomain = meta.rootDomain
+    if (rootDomain === undefined) {
+      const u = safeParseUrl(entry.mediaUrl)
+      rootDomain = u ? extractRegistrableDomain(u.hostname) : ""
+    }
     return {
       entry,
       meta,
-      pageKey: extractPageKey(entry.pageUrl),
-      rootDomain: u ? extractRegistrableDomain(u.hostname) : "",
+      pageKey: pageKeyOverride !== undefined ? pageKeyOverride : extractPageKey(entry.pageUrl),
+      rootDomain,
       fam: containerFamily(meta.container || entry.mediaKind),
       blob: entry.boundBlobUrl || null,
       detectedAt: Number(entry.detectedAt) || 0,
@@ -562,7 +567,10 @@
   function pairTabMediaEntries(entries) {
     const list = Array.from(entries || []).filter((e) => e && e.mediaUrl)
     const videoDescs = []
-    const audioDescs = []
+    const allAudioDescs = []
+    const audioByPage = new Map()
+    const unboundPageAudios = []
+    const pageKeyCache = new Map()
 
     for (let i = 0; i < list.length; i++) {
       const entry = list[i]
@@ -571,9 +579,28 @@
       if (!entry.trackMeta) entry.trackMeta = analyzeStreamTrack(entry.mediaUrl, entry.mime || "", { mediaKind: kind })
       entry.trackRole = entry.trackMeta.role
       if (!entry.label && entry.trackMeta.label) entry.label = entry.trackMeta.label
-      const desc = buildPairingDescriptor(entry)
-      if (entry.trackMeta.role === "audio_only") audioDescs.push(desc)
-      else videoDescs.push(desc)
+      const rawPageUrl = entry.pageUrl || ""
+      let pageKey = pageKeyCache.get(rawPageUrl)
+      if (pageKey === undefined) {
+        pageKey = extractPageKey(rawPageUrl)
+        pageKeyCache.set(rawPageUrl, pageKey)
+      }
+      const desc = buildPairingDescriptor(entry, pageKey)
+      if (entry.trackMeta.role === "audio_only") {
+        allAudioDescs.push(desc)
+        if (pageKey) {
+          let bucket = audioByPage.get(pageKey)
+          if (!bucket) {
+            bucket = []
+            audioByPage.set(pageKey, bucket)
+          }
+          bucket.push(desc)
+        } else {
+          unboundPageAudios.push(desc)
+        }
+      } else {
+        videoDescs.push(desc)
+      }
     }
 
     const changed = []
@@ -581,10 +608,26 @@
       const vDesc = videoDescs[i]
       const entry = vDesc.entry
       const ranked = []
-      for (let j = 0; j < audioDescs.length; j++) {
-        const aDesc = audioDescs[j]
-        const score = scoreDescriptors(vDesc, aDesc)
-        if (score > 0) ranked.push({ desc: aDesc, score })
+      if (vDesc.pageKey) {
+        const samePageAudios = audioByPage.get(vDesc.pageKey)
+        if (samePageAudios) {
+          for (let j = 0; j < samePageAudios.length; j++) {
+            const aDesc = samePageAudios[j]
+            const score = scoreDescriptors(vDesc, aDesc)
+            if (score > 0) ranked.push({ desc: aDesc, score })
+          }
+        }
+        for (let j = 0; j < unboundPageAudios.length; j++) {
+          const aDesc = unboundPageAudios[j]
+          const score = scoreDescriptors(vDesc, aDesc)
+          if (score > 0) ranked.push({ desc: aDesc, score })
+        }
+      } else {
+        for (let j = 0; j < allAudioDescs.length; j++) {
+          const aDesc = allAudioDescs[j]
+          const score = scoreDescriptors(vDesc, aDesc)
+          if (score > 0) ranked.push({ desc: aDesc, score })
+        }
       }
       if (ranked.length > 1) ranked.sort((a, b) => b.score - a.score)
 

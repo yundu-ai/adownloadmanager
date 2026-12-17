@@ -5,10 +5,8 @@ pub fn parse_byte_range_attr(raw: &str) -> Option<(u64, u64)> {
     let (s, e) = raw.trim().split_once('-')?;
     let start = s.trim().parse::<u64>().ok()?;
     let end = e.trim().parse::<u64>().ok()?;
-    if end < start {
-        return None;
-    }
-    Some((start, end - start + 1))
+    let len = end.checked_sub(start)?.checked_add(1)?;
+    Some((start, len))
 }
 
 /// Parse one or more `sidx` boxes and return `(offset, length)` byte ranges for each media subsegment.
@@ -20,6 +18,14 @@ pub fn parse_sidx_subsegment_ranges(
     sidx_range_end_inclusive: u64,
 ) -> Vec<(u64, u64)> {
     let mut ranges = Vec::new();
+    if sidx_bytes.is_empty() {
+        return ranges;
+    }
+    let Some(sidx_range_start) =
+        sidx_range_end_inclusive.checked_sub((sidx_bytes.len() - 1) as u64)
+    else {
+        return ranges;
+    };
     let mut pos = 0usize;
 
     while pos + 8 <= sidx_bytes.len() {
@@ -29,12 +35,15 @@ pub fn parse_sidx_subsegment_ranges(
             sidx_bytes[pos + 2],
             sidx_bytes[pos + 3],
         ]) as usize;
-        if box_size < 8 || pos + box_size > sidx_bytes.len() {
+        let Some(box_end) = pos.checked_add(box_size) else {
+            break;
+        };
+        if box_size < 8 || box_end > sidx_bytes.len() {
             break;
         }
         let box_type = &sidx_bytes[pos + 4..pos + 8];
         if box_type == b"sidx" {
-            let body = &sidx_bytes[pos + 8..pos + box_size];
+            let body = &sidx_bytes[pos + 8..box_end];
             if body.len() >= 24 {
                 let version = body[0];
                 let (first_offset, mut cursor) = if version == 0 {
@@ -47,15 +56,18 @@ pub fn parse_sidx_subsegment_ranges(
                     ]);
                     (fo, 28usize)
                 } else {
-                    pos += box_size;
+                    pos = box_end;
                     continue;
                 };
                 if cursor + 4 <= body.len() {
                     let ref_count = u16::from_be_bytes([body[cursor + 2], body[cursor + 3]]) as usize;
                     cursor += 4;
-                    let mut byte_offset = sidx_range_end_inclusive
-                        .saturating_add(1)
-                        .saturating_add(first_offset);
+                    // Per ISO/IEC 14496-12 §8.16.3.3, `first_offset` is relative to the first
+                    // byte immediately following this `sidx` box.
+                    let Some(anchor) = sidx_range_start.checked_add(box_end as u64) else {
+                        break;
+                    };
+                    let mut byte_offset = anchor.saturating_add(first_offset);
                     for _ in 0..ref_count {
                         if cursor + 12 > body.len() {
                             break;
@@ -77,7 +89,7 @@ pub fn parse_sidx_subsegment_ranges(
                 }
             }
         }
-        pos += box_size;
+        pos = box_end;
     }
 
     ranges
@@ -125,6 +137,41 @@ mod tests {
                 (end_incl + 1, 1024),
                 (end_incl + 1 + 1024, 2048),
                 (end_incl + 1 + 3072, 512),
+            ]
+        );
+    }
+
+    #[test]
+    fn byte_range_overflow_returns_none_and_multibox_sidx_anchors_each_box() {
+        assert_eq!(parse_byte_range_attr("0-18446744073709551615"), None);
+
+        // sidx followed by a 16-byte `free` box: first_offset=0 must anchor at byte right after `sidx`.
+        let sidx = build_sidx_v0_box(1, 1000, &[500, 600]);
+        let sidx_len = sidx.len() as u64;
+        let mut combined = sidx.clone();
+        combined.extend_from_slice(&16u32.to_be_bytes());
+        combined.extend_from_slice(b"free");
+        combined.extend_from_slice(&[0u8; 8]);
+        let start = 100u64;
+        let end_incl = start + combined.len() as u64 - 1;
+        let ranges = parse_sidx_subsegment_ranges(&combined, end_incl);
+        assert_eq!(
+            ranges,
+            vec![(start + sidx_len, 500), (start + sidx_len + 500, 600)]
+        );
+
+        // Two back-to-back `sidx` boxes: each anchors at its own box end.
+        let sidx2 = build_sidx_v0_box(1, 1000, &[300]);
+        let mut two = sidx.clone();
+        two.extend_from_slice(&sidx2);
+        let end_incl2 = start + two.len() as u64 - 1;
+        let ranges2 = parse_sidx_subsegment_ranges(&two, end_incl2);
+        assert_eq!(
+            ranges2,
+            vec![
+                (start + sidx_len, 500),
+                (start + sidx_len + 500, 600),
+                (start + two.len() as u64, 300),
             ]
         );
     }

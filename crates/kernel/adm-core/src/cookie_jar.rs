@@ -132,13 +132,10 @@ impl TaskCookieJar {
             }
         }
 
-        for (jar_name, jar_val) in jar_cookies {
-            if let Some(existing) = merged.iter_mut().find(|(k, _)| *k == jar_name) {
-                existing.1 = jar_val;
-            } else {
-                merged.push((jar_name, jar_val));
-            }
-        }
+        let jar_names: std::collections::HashSet<&str> =
+            jar_cookies.iter().map(|(k, _)| k.as_str()).collect();
+        merged.retain(|(k, _)| !jar_names.contains(k.as_str()));
+        merged.extend(jar_cookies);
 
         if merged.is_empty() {
             return;
@@ -376,5 +373,24 @@ mod tests {
         );
         jar.store_from_response(&u, &del);
         assert!(jar.is_empty());
+    }
+
+    #[test]
+    fn apply_to_headers_preserves_longest_path_first_for_same_name_cookies() {
+        let jar = TaskCookieJar::new();
+        let u = Url::parse("https://cdn.example.com/a/b/file.bin").unwrap();
+        let mut resp_hdrs = HeaderMap::new();
+        resp_hdrs.append(SET_COOKIE, HeaderValue::from_static("sid=root; Path=/"));
+        resp_hdrs.append(SET_COOKIE, HeaderValue::from_static("sid=deep; Path=/a/b"));
+        jar.store_from_response(&u, &resp_hdrs);
+
+        let mut out = HeaderMap::new();
+        out.insert(COOKIE, HeaderValue::from_static("caller=1; sid=stale"));
+        jar.apply_to_headers(&u, &mut out);
+
+        assert_eq!(
+            out.get(COOKIE).unwrap().to_str().unwrap(),
+            "caller=1; sid=deep; sid=root"
+        );
     }
 }

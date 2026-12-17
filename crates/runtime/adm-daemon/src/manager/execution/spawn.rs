@@ -217,16 +217,20 @@ impl DownloadManager {
             // when AutoRename is active by pre-reserving a unique target path.
             let mut target_path = output_path;
             if effective_policy == ConflictPolicy::AutoRename {
+                let active_paths: std::collections::HashSet<&str> = tasks_guard
+                    .values()
+                    .filter(|e| {
+                        crate::manager::queue::is_active_status(&e.status.status)
+                            || e.status.status == "queued"
+                    })
+                    .map(|e| e.status.output_path.as_str())
+                    .collect();
                 let mut candidate = target_path.clone();
                 let mut suffix = 1u32;
                 while (has_explicit_filename
                     && (candidate.exists()
                         || has_existing_part_artifact(&candidate, temp_dir.as_deref())))
-                    || tasks_guard.values().any(|e| {
-                        (crate::manager::queue::is_active_status(&e.status.status)
-                            || e.status.status == "queued")
-                            && e.status.output_path == candidate.display().to_string()
-                    })
+                    || active_paths.contains(candidate.to_string_lossy().as_ref())
                 {
                     candidate = adm_core::numbered_candidate(&target_path, suffix);
                     suffix += 1;

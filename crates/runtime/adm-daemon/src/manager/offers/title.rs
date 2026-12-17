@@ -26,7 +26,7 @@ pub fn is_media_manifest_url(url: &str) -> bool {
     lower.ends_with(".m3u8") || lower.ends_with(".mpd")
 }
 
-fn has_explicit_media_container_ext(lower: &str) -> bool {
+pub(crate) fn has_explicit_media_container_ext(lower: &str) -> bool {
     [
         ".mp4", ".m4v", ".m4a", ".mkv", ".webm", ".flv", ".mov", ".avi", ".ogv", ".wmv", ".3gp",
         ".ts", ".m2ts", ".mp3", ".ogg", ".opus", ".aac", ".flac", ".wav",

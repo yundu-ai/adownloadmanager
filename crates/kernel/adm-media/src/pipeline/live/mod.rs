@@ -140,14 +140,18 @@ impl MediaDownloader {
         let a_raw = store.work_dir().join("live_audio.raw");
         let v_path = match v_keys.filter(|k| !k.is_empty()) {
             Some(keys) => {
-                store.concat_fragments_to_file(&keys, &v_raw)?;
+                store
+                    .concat_fragments_to_file_async(keys, v_raw.clone())
+                    .await?;
                 Some(v_raw.as_path())
             }
             None => None,
         };
         let a_path = match a_keys.filter(|k| !k.is_empty()) {
             Some(keys) => {
-                store.concat_fragments_to_file(&keys, &a_raw)?;
+                store
+                    .concat_fragments_to_file_async(keys, a_raw.clone())
+                    .await?;
                 Some(a_raw.as_path())
             }
             None => None,

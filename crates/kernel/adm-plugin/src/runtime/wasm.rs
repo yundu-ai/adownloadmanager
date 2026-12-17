@@ -1,7 +1,8 @@
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Config, Engine, Store};
@@ -12,6 +13,12 @@ use crate::runtime::HookKind;
 use crate::{PluginError, Result};
 
 const EPOCH_TICK_MS: u64 = 50;
+const MAX_CACHED_COMPONENTS: usize = 64;
+
+/// Compute the Wasmtime epoch deadline tick count for a given wall-clock timeout.
+pub fn wasm_deadline_ticks(timeout_ms: u64) -> u64 {
+    timeout_ms.div_ceil(EPOCH_TICK_MS).max(2)
+}
 
 wasmtime::component::bindgen!({
     path: "../../../wit/adm-plugin/world.wit",
@@ -124,30 +131,84 @@ fn shared_wasm_engine() -> Result<&'static Engine> {
         .map_err(|e| PluginError::Runtime(format!("wasmtime engine init failed: {e}")))
 }
 
-fn compile_or_cached_component(engine: &Engine, bytes: &[u8]) -> Result<Component> {
-    static CACHE: OnceLock<Mutex<HashMap<[u8; 32], Component>>> = OnceLock::new();
-    let key: [u8; 32] = Sha256::digest(bytes).into();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+fn shared_wasm_linker(engine: &Engine) -> Result<&'static Linker<WasmPluginState>> {
+    static LINKER: OnceLock<std::result::Result<Linker<WasmPluginState>, String>> = OnceLock::new();
+    let res = LINKER.get_or_init(|| {
+        let mut linker: Linker<WasmPluginState> = Linker::new(engine);
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
+            .map_err(|e| format!("Wasm WASI linker setup failed: {e}"))?;
+        Plugin::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |state| state)
+            .map_err(|e| format!("Wasm linker setup failed: {e}"))?;
+        Ok(linker)
+    });
+    res.as_ref().map_err(|e| PluginError::Runtime(e.clone()))
+}
+
+struct CachedWasmPre {
+    raw: Box<[u8]>,
+    pre: Arc<PluginPre<WasmPluginState>>,
+}
+
+/// Fast O(1) fingerprint over length + head/mid/tail slices; collisions are resolved by exact byte comparison.
+fn fast_wasm_fingerprint(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let len = bytes.len();
+    len.hash(&mut hasher);
+    if len <= 192 {
+        bytes.hash(&mut hasher);
+    } else {
+        let mid = len / 2;
+        bytes[..64].hash(&mut hasher);
+        bytes[mid - 32..mid + 32].hash(&mut hasher);
+        bytes[len - 64..].hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+fn compile_or_cached_plugin_pre(
+    engine: &Engine,
+    bytes: &[u8],
+) -> Result<Arc<PluginPre<WasmPluginState>>> {
+    static CACHE: OnceLock<Mutex<(usize, HashMap<u64, Vec<CachedWasmPre>>)>> = OnceLock::new();
+    let fp = fast_wasm_fingerprint(bytes);
+    let cache = CACHE.get_or_init(|| Mutex::new((0, HashMap::new())));
+
     if let Ok(guard) = cache.lock() {
-        if let Some(existing) = guard.get(&key) {
-            return Ok(existing.clone());
+        if let Some(bucket) = guard.1.get(&fp) {
+            if let Some(hit) = bucket.iter().find(|entry| entry.raw.as_ref() == bytes) {
+                return Ok(Arc::clone(&hit.pre));
+            }
         }
     }
-    let compiled = Component::new(engine, bytes)
+
+    let component = Component::new(engine, bytes)
         .map_err(|e| PluginError::InvalidPackage(format!("Invalid Wasm Component: {e}")))?;
+    let linker = shared_wasm_linker(engine)?;
+    let instance_pre = linker
+        .instantiate_pre(&component)
+        .map_err(|e| PluginError::InvalidPackage(format!("Invalid Wasm Component: {e}")))?;
+    let plugin_pre = PluginPre::new(instance_pre)
+        .map_err(|e| PluginError::InvalidPackage(format!("Invalid Wasm Component: {e}")))?;
+    let pre = Arc::new(plugin_pre);
+
     if let Ok(mut guard) = cache.lock() {
-        if guard.len() >= 64 {
-            guard.clear();
+        if guard.0 >= MAX_CACHED_COMPONENTS {
+            guard.0 = 0;
+            guard.1.clear();
         }
-        guard.insert(key, compiled.clone());
+        guard.0 += 1;
+        guard.1.entry(fp).or_default().push(CachedWasmPre {
+            raw: bytes.into(),
+            pre: Arc::clone(&pre),
+        });
     }
-    Ok(compiled)
+    Ok(pre)
 }
 
 /// Validate and warm-cache raw bytes as a valid WebAssembly Component implementing `adm:plugin@0.1.0/plugin`.
 pub fn validate_wasm_component(bytes: &[u8]) -> Result<()> {
     let engine = shared_wasm_engine()?;
-    let _ = compile_or_cached_component(engine, bytes)?;
+    let _ = compile_or_cached_plugin_pre(engine, bytes)?;
     Ok(())
 }
 
@@ -161,14 +222,8 @@ pub fn invoke_wasm_hook(
     timeout_ms: u64,
 ) -> Result<Option<Value>> {
     let engine = shared_wasm_engine()?;
-    let component = compile_or_cached_component(engine, bytes)
+    let plugin_pre = compile_or_cached_plugin_pre(engine, bytes)
         .map_err(|e| PluginError::Runtime(format!("Wasm Component compile failed: {e}")))?;
-
-    let mut linker: Linker<WasmPluginState> = Linker::new(engine);
-    wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
-        .map_err(|e| PluginError::Runtime(format!("Wasm WASI linker setup failed: {e}")))?;
-    Plugin::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |state| state)
-        .map_err(|e| PluginError::Runtime(format!("Wasm linker setup failed: {e}")))?;
 
     // Strictly empty WASI context: zero host env, zero preopened dirs, zero network, zero stdio inheritance.
     let wasi = WasiCtxBuilder::new().build();
@@ -183,10 +238,11 @@ pub fn invoke_wasm_hook(
     store
         .set_fuel(hook.wasm_fuel_limit())
         .map_err(|e| PluginError::Runtime(format!("Wasm fuel config failed: {e}")))?;
-    let ticks = timeout_ms.div_ceil(EPOCH_TICK_MS).max(2);
+    let ticks = wasm_deadline_ticks(timeout_ms);
     store.set_epoch_deadline(ticks);
 
-    let bindings = Plugin::instantiate(&mut store, &component, &linker)
+    let bindings = plugin_pre
+        .instantiate(&mut store)
         .map_err(|e| PluginError::Runtime(format!("Wasm Component instantiation failed: {e}")))?;
     let req_json = serde_json::to_string(request)?;
     let hooks = bindings.adm_plugin_hooks();

@@ -1,96 +1,80 @@
 use adm_core::DownloadControl;
-use adm_ipc::{DownloadQuotaConfig, Envelope, MessageBody, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT};
+use adm_ipc::{Envelope, MessageBody, DEFAULT_MAIN_QUEUE_MAX_CONCURRENT};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tracing::{info, warn};
 
 use crate::manager::queue::{active_count_in_queue, is_active_status};
+use crate::manager::queues::quota_state::{
+    compute_effective_quota, EffectiveQuota, FLUSH_BYTES_THRESHOLD, FLUSH_INTERVAL_MS,
+    UNSET_BUCKET,
+};
+pub(crate) use crate::manager::queues::quota_state::QuotaState;
 use crate::manager::DownloadManager;
 
 const SECOND_BUCKET_SENTINEL: i64 = 1_000_000_000;
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct QuotaTestOverride {
-    pub limit_bytes: u64,
-    pub window_secs: u64,
-}
-
-#[derive(Clone)]
-pub(crate) struct QuotaState {
-    config: Arc<std::sync::RwLock<DownloadQuotaConfig>>,
-    test_override: Arc<std::sync::Mutex<Option<QuotaTestOverride>>>,
-    enforce_in_flight: Arc<AtomicBool>,
-}
-
-impl QuotaState {
-    pub(crate) fn new(initial: DownloadQuotaConfig) -> Self {
-        Self {
-            config: Arc::new(std::sync::RwLock::new(initial)),
-            test_override: Arc::new(std::sync::Mutex::new(None)),
-            enforce_in_flight: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    pub(crate) fn update_config(&self, cfg: DownloadQuotaConfig) {
-        *self.config.write().unwrap() = cfg;
-    }
-
-    pub(crate) fn set_test_override(&self, limit_bytes: u64, window_secs: u64) {
-        *self.test_override.lock().unwrap() = Some(QuotaTestOverride {
-            limit_bytes,
-            window_secs,
-        });
-    }
-
-    pub(crate) fn clear_test_override(&self) {
-        *self.test_override.lock().unwrap() = None;
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct EffectiveQuota {
-    pub enabled: bool,
-    pub limit_bytes: u64,
-    pub window_secs: u64,
-    pub bucket_width_secs: u64,
-    pub window_buckets: i64,
-}
 
 impl DownloadManager {
     /// Override sliding-window quota limit (bytes) and window duration (seconds) for deterministic tests.
     /// Pass `0` for either field to fall back to `AppSettings.download_quota`.
     pub fn set_quota_test_override(&self, limit_bytes: u64, window_secs: u64) {
+        self.flush_quota_pending();
         self.quota.set_test_override(limit_bytes, window_secs);
     }
 
     pub fn clear_quota_test_override(&self) {
+        self.flush_quota_pending();
         self.quota.clear_test_override();
+    }
+
+    #[inline]
+    fn quota_now_secs(&self) -> i64 {
+        if !self.quota.fast.custom_clock.load(Ordering::Acquire) {
+            adm_store::unix_now()
+        } else {
+            self.clock.read().unwrap().unix_secs()
+        }
+    }
+
+    pub(crate) fn flush_quota_pending(&self) {
+        let fast = &self.quota.fast;
+        if fast.pending_bytes.load(Ordering::Acquire) == 0 {
+            return;
+        }
+        let _guard = fast.flush_lock.lock().unwrap();
+        let bucket = fast.pending_bucket.load(Ordering::Acquire);
+        let amt = fast.pending_bytes.swap(0, Ordering::AcqRel);
+        if amt > 0 && bucket != UNSET_BUCKET {
+            if let Err(e) = self.store.record_quota_bytes(bucket, amt) {
+                warn!(error = %e, "failed to flush quota ledger bytes");
+            }
+        }
+        fast.cached_bucket.store(UNSET_BUCKET, Ordering::Release);
+        fast.last_flush_ms.store(fast.elapsed_ms(), Ordering::Release);
+    }
+
+    fn refresh_window_cache_locked(&self, current_bucket: i64, limit_bytes: u64) -> bool {
+        let fast = &self.quota.fast;
+        let window_buckets = fast.window_buckets.load(Ordering::Acquire).max(1);
+        let min_bucket = current_bucket - window_buckets + 1;
+        let db_used = self
+            .store
+            .sum_quota_bytes_in_range(min_bucket, current_bucket)
+            .unwrap_or(0);
+        fast.cached_db_window_bytes.store(db_used, Ordering::Release);
+        fast.cached_bucket.store(current_bucket, Ordering::Release);
+        fast.last_flush_ms.store(fast.elapsed_ms(), Ordering::Release);
+        limit_bytes > 0 && db_used >= limit_bytes
     }
 
     pub(crate) fn effective_quota(&self) -> EffectiveQuota {
         let cfg = self.quota.config.read().unwrap().clone();
         let ov = *self.quota.test_override.lock().unwrap();
-        let limit_bytes = ov
-            .map(|o| o.limit_bytes)
-            .filter(|&v| v > 0)
-            .unwrap_or_else(|| cfg.limit_mb.saturating_mul(1024 * 1024));
-        let window_secs = ov
-            .map(|o| o.window_secs)
-            .filter(|&v| v > 0)
-            .unwrap_or_else(|| (cfg.window_hours.max(1) as u64).saturating_mul(3600));
-        let bucket_width_secs = if window_secs < 60 { 1 } else { 60 };
-        let window_buckets = window_secs.div_ceil(bucket_width_secs).max(1) as i64;
-        EffectiveQuota {
-            enabled: cfg.enabled,
-            limit_bytes,
-            window_secs,
-            bucket_width_secs,
-            window_buckets,
-        }
+        compute_effective_quota(&cfg, ov)
     }
 
     fn current_quota_bounds(&self, eq: &EffectiveQuota) -> (i64, i64, i64) {
-        let now_secs = self.clock.read().unwrap().unix_secs();
+        let now_secs = self.quota_now_secs();
         let width = eq.bucket_width_secs as i64;
         let current_bucket = now_secs.div_euclid(width);
         let min_bucket = current_bucket - eq.window_buckets + 1;
@@ -99,6 +83,10 @@ impl DownloadManager {
 
     /// Synchronously check whether the global sliding-window Download Quota is currently exhausted.
     pub(crate) fn is_quota_exhausted_sync(&self) -> bool {
+        if !self.quota.fast.enabled.load(Ordering::Acquire) {
+            return false;
+        }
+        self.flush_quota_pending();
         let eq = self.effective_quota();
         if !eq.enabled || eq.limit_bytes == 0 {
             return false;
@@ -111,28 +99,73 @@ impl DownloadManager {
         used >= eq.limit_bytes
     }
 
-    /// Record downloaded bytes into the persistent SQLite sliding-window ledger.
+    /// Record downloaded bytes into the in-memory sliding-window buffer, flushing to SQLite on
+    /// bucket rollover, 512 KiB / 500 ms threshold, or when the configured limit is reached.
     /// Returns `true` if quota is enabled and sliding-window usage has reached or exceeded the limit.
     pub(crate) fn record_quota_bytes_and_check(&self, bytes: u64) -> bool {
         if bytes == 0 {
             return false;
         }
-        let eq = self.effective_quota();
-        if !eq.enabled {
+        let fast = &self.quota.fast;
+        if !fast.enabled.load(Ordering::Acquire) {
             return false;
         }
-        let (_, min_bucket, current_bucket) = self.current_quota_bounds(&eq);
-        if let Err(e) = self.store.record_quota_bytes(current_bucket, bytes) {
-            warn!(error = %e, "failed to record quota ledger bytes");
+        let limit_bytes = fast.limit_bytes.load(Ordering::Relaxed);
+        let width = fast.bucket_width_secs.load(Ordering::Relaxed).max(1) as i64;
+        let current_bucket = self.quota_now_secs().div_euclid(width);
+
+        if fast.pending_bucket.load(Ordering::Acquire) == current_bucket
+            && fast.cached_bucket.load(Ordering::Acquire) == current_bucket
+        {
+            let new_pending = fast
+                .pending_bytes
+                .fetch_add(bytes, Ordering::AcqRel)
+                .saturating_add(bytes);
+            let cached_db = fast.cached_db_window_bytes.load(Ordering::Acquire);
+            let total = cached_db.saturating_add(new_pending);
+            let reached_limit = limit_bytes > 0 && total >= limit_bytes;
+            let now_ms = fast.elapsed_ms();
+            let last_ms = fast.last_flush_ms.load(Ordering::Relaxed);
+            if !reached_limit
+                && new_pending < FLUSH_BYTES_THRESHOLD
+                && now_ms.saturating_sub(last_ms) < FLUSH_INTERVAL_MS
+            {
+                return false;
+            }
+            let _guard = fast.flush_lock.lock().unwrap();
+            let old_bucket = fast.pending_bucket.load(Ordering::Acquire);
+            let pending = fast.pending_bytes.swap(0, Ordering::AcqRel);
+            if pending > 0 && old_bucket != UNSET_BUCKET {
+                if let Err(e) = self.store.record_quota_bytes(old_bucket, pending) {
+                    warn!(error = %e, "failed to record quota ledger bytes");
+                }
+            }
+            fast.pending_bucket.store(current_bucket, Ordering::Release);
+            return self.refresh_window_cache_locked(current_bucket, limit_bytes);
         }
-        if eq.limit_bytes == 0 {
-            return false;
+
+        let _guard = fast.flush_lock.lock().unwrap();
+        let old_bucket = fast.pending_bucket.load(Ordering::Acquire);
+        let old_pending = fast.pending_bytes.swap(0, Ordering::AcqRel);
+        if old_bucket == current_bucket {
+            let total_for_bucket = old_pending.saturating_add(bytes);
+            if total_for_bucket > 0 {
+                if let Err(e) = self.store.record_quota_bytes(current_bucket, total_for_bucket) {
+                    warn!(error = %e, "failed to record quota ledger bytes");
+                }
+            }
+        } else {
+            if old_pending > 0 && old_bucket != UNSET_BUCKET {
+                if let Err(e) = self.store.record_quota_bytes(old_bucket, old_pending) {
+                    warn!(error = %e, "failed to record quota ledger bytes");
+                }
+            }
+            if let Err(e) = self.store.record_quota_bytes(current_bucket, bytes) {
+                warn!(error = %e, "failed to record quota ledger bytes");
+            }
+            fast.pending_bucket.store(current_bucket, Ordering::Release);
         }
-        let used = self
-            .store
-            .sum_quota_bytes_in_range(min_bucket, current_bucket)
-            .unwrap_or(0);
-        used >= eq.limit_bytes
+        self.refresh_window_cache_locked(current_bucket, limit_bytes)
     }
 
     /// Build a `DownloadControl` wired with both the shared global rate limiter and the
@@ -233,6 +266,7 @@ impl DownloadManager {
 
     /// Compute the current sliding-window `QuotaStatus` IPC payload.
     pub async fn quota_status_message(&self) -> MessageBody {
+        self.flush_quota_pending();
         let eq = self.effective_quota();
         let (now_secs, min_bucket, current_bucket) = self.current_quota_bounds(&eq);
         let buckets = self
@@ -276,6 +310,7 @@ impl DownloadManager {
     /// - Enforces quota if exhausted (e.g., quota newly enabled or lowered).
     /// - Auto-resumes ONLY `"quota_paused"` tasks (NEVER user `"paused"` tasks!) when headroom returns.
     pub async fn tick_quota_window(&self) {
+        self.flush_quota_pending();
         let eq = self.effective_quota();
         let (_, min_bucket, _) = self.current_quota_bounds(&eq);
         if eq.bucket_width_secs == 60 {

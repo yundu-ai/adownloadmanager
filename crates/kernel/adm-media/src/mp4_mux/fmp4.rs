@@ -117,12 +117,13 @@ fn extract_moof_decode_time(moof: &Mp4Box) -> Option<u64> {
 }
 
 /// Rewrite `mfhd.sequence_number`, `traf -> tfhd.track_ID`, optional `tfdt` origin shift,
-/// and (when `base-data-offset-present` flag `0x000001` is set) relocate `tfhd.base_data_offset`.
+/// and relocate `tfhd.base_data_offset` (or `trun.data_offset` when `base_data_offset` is absent).
 fn rewrite_moof(
     moof: &Mp4Box,
     track_id: u32,
     seq_num: u32,
     mdat_payload_delta: i128,
+    trun_data_offset_delta: i128,
     tfdt_subtract: u64,
 ) -> Result<Mp4Box, Mp4MuxError> {
     let mut children = parse_boxes(&moof.payload)?;
@@ -131,6 +132,13 @@ fn rewrite_moof(
             child.payload[4..8].copy_from_slice(&seq_num.to_be_bytes());
         } else if &child.box_type == b"traf" {
             let mut traf_children = parse_boxes(&child.payload)?;
+            let has_explicit_bdo = traf_children.iter().any(|tc| {
+                &tc.box_type == b"tfhd"
+                    && tc.payload.len() >= 16
+                    && (u32::from_be_bytes([0, tc.payload[1], tc.payload[2], tc.payload[3]])
+                        & 0x000001)
+                        != 0
+            });
             for tc in &mut traf_children {
                 if &tc.box_type == b"tfhd" && tc.payload.len() >= 8 {
                     tc.payload[4..8].copy_from_slice(&track_id.to_be_bytes());
@@ -156,6 +164,25 @@ fn rewrite_moof(
                         let old_t = u32::from_be_bytes(tc.payload[4..8].try_into().unwrap()) as u64;
                         let new_t = old_t.saturating_sub(tfdt_subtract) as u32;
                         tc.payload[4..8].copy_from_slice(&new_t.to_be_bytes());
+                    }
+                } else if &tc.box_type == b"trun"
+                    && !has_explicit_bdo
+                    && trun_data_offset_delta != 0
+                    && tc.payload.len() >= 12
+                {
+                    let flags =
+                        u32::from_be_bytes([0, tc.payload[1], tc.payload[2], tc.payload[3]]);
+                    if (flags & 0x000001) != 0 {
+                        let old_off =
+                            i32::from_be_bytes(tc.payload[8..12].try_into().unwrap()) as i128;
+                        let new_off = i32::try_from(old_off + trun_data_offset_delta).map_err(
+                            |_| {
+                                Mp4MuxError::Malformed(
+                                    "trun data_offset relocation out of range".into(),
+                                )
+                            },
+                        )?;
+                        tc.payload[8..12].copy_from_slice(&new_off.to_be_bytes());
                     }
                 }
             }
@@ -202,12 +229,21 @@ fn write_fragment<R: Read + Seek, W: Write>(
     let moof = read_box_from_span(reader, entry.moof_span)?;
     let old_mdat_payload_off = entry.mdat_span.box_offset + entry.mdat_span.header_len;
     let new_mdat_payload_len = entry.mdat_span.box_len - entry.mdat_span.header_len;
-    // `rewrite_moof` mutates fields in-place without changing moof length.
-    let new_moof_len = entry.moof_span.box_len;
-    let new_mdat_payload_off = out_offset + new_moof_len + mdat_header_len(new_mdat_payload_len);
-    let mdat_delta = new_mdat_payload_off as i128 - old_mdat_payload_off as i128;
+    let new_mdat_hdr_len = mdat_header_len(new_mdat_payload_len);
 
-    let rewritten = rewrite_moof(&moof, track_id, seq, mdat_delta, tfdt_subtract)?.serialize();
+    // A 16-byte 64-bit header on a < 4 GiB box shrinks to 8 bytes upon `Mp4Box::serialize()`.
+    let probe = rewrite_moof(&moof, track_id, seq, 0, 0, tfdt_subtract)?.serialize();
+    let new_moof_len = probe.len() as u64;
+    let new_mdat_payload_off = out_offset + new_moof_len + new_mdat_hdr_len;
+    let mdat_delta = new_mdat_payload_off as i128 - old_mdat_payload_off as i128;
+    let trun_delta = (new_moof_len + new_mdat_hdr_len) as i128
+        - (old_mdat_payload_off as i128 - entry.moof_span.box_offset as i128);
+
+    let rewritten = if mdat_delta == 0 && trun_delta == 0 {
+        probe
+    } else {
+        rewrite_moof(&moof, track_id, seq, mdat_delta, trun_delta, tfdt_subtract)?.serialize()
+    };
     out.write_all(&rewritten)?;
     let mut written = rewritten.len() as u64;
     written += copy_mdat_span(reader, entry.mdat_span, out, copy_buf)?;

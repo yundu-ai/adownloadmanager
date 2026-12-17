@@ -204,6 +204,7 @@ fn parse_media(lines: &[&str], base: &Url) -> Result<HlsMediaPlaylist, HlsError>
     let mut target_duration = 0.0;
     let mut media_sequence = 0u64;
     let mut seq = 0u64;
+    let mut seq_overflowed = false;
     let mut init_map_url = None;
     let mut is_endlist = false;
     let mut current_key: Option<HlsKey> = None;
@@ -218,6 +219,7 @@ fn parse_media(lines: &[&str], base: &Url) -> Result<HlsMediaPlaylist, HlsError>
         } else if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             media_sequence = rest.trim().parse().unwrap_or(0);
             seq = media_sequence;
+            seq_overflowed = false;
         } else if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
             let attrs = parse_attr_list(rest);
             if let Some(uri) = attr(&attrs, "URI") {
@@ -251,8 +253,11 @@ fn parse_media(lines: &[&str], base: &Url) -> Result<HlsMediaPlaylist, HlsError>
                 let off = off_s
                     .and_then(|o| o.trim().parse::<u64>().ok())
                     .unwrap_or(last_br_end);
+                let end = off.checked_add(len).ok_or_else(|| {
+                    HlsError::Parse(format!("EXT-X-BYTERANGE overflow: {len}@{off}"))
+                })?;
                 pending_byte_range = Some((off, len));
-                last_br_end = off + len;
+                last_br_end = end;
             }
         } else if let Some(rest) = line.strip_prefix("#EXTINF:") {
             let dur_str = rest.split(',').next().unwrap_or("0").trim();
@@ -260,6 +265,9 @@ fn parse_media(lines: &[&str], base: &Url) -> Result<HlsMediaPlaylist, HlsError>
         } else if line == "#EXT-X-ENDLIST" {
             is_endlist = true;
         } else if !line.starts_with('#') {
+            if seq_overflowed {
+                return Err(HlsError::Parse("HLS media sequence overflow".into()));
+            }
             let duration = pending_duration.take().unwrap_or(0.0);
             let byte_range = pending_byte_range.take();
             segments.push(HlsSegment {
@@ -269,7 +277,10 @@ fn parse_media(lines: &[&str], base: &Url) -> Result<HlsMediaPlaylist, HlsError>
                 byte_range,
                 key: current_key.clone(),
             });
-            seq += 1;
+            match seq.checked_add(1) {
+                Some(next) => seq = next,
+                None => seq_overflowed = true,
+            }
         }
     }
 
@@ -452,5 +463,29 @@ live_43.ts
         assert_eq!(pl.segments.len(), 2);
         assert_eq!(pl.segments[0].sequence, 42);
         assert_eq!(pl.segments[1].sequence, 43);
+    }
+
+    #[test]
+    fn rejects_byterange_and_media_sequence_overflow() {
+        let br_overflow = "#EXTM3U\n#EXT-X-BYTERANGE:10@18446744073709551610\n#EXTINF:2.0,\na.ts\n";
+        assert!(matches!(
+            parse_m3u8(br_overflow, "https://example.com/p.m3u8"),
+            Err(HlsError::Parse(_))
+        ));
+
+        let seq_single = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:18446744073709551615\n#EXTINF:2.0,\na.ts\n";
+        let HlsPlaylist::Media(pl) =
+            parse_m3u8(seq_single, "https://example.com/p.m3u8").unwrap()
+        else {
+            panic!("expected media");
+        };
+        assert_eq!(pl.segments[0].sequence, u64::MAX);
+
+        let seq_overflow =
+            "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:18446744073709551615\n#EXTINF:2.0,\na.ts\n#EXTINF:2.0,\nb.ts\n";
+        assert!(matches!(
+            parse_m3u8(seq_overflow, "https://example.com/p.m3u8"),
+            Err(HlsError::Parse(_))
+        ));
     }
 }

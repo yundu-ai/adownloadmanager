@@ -9,6 +9,8 @@ use adm_platform::tools::{ExternalToolRunner, ToolInvocation};
 use crate::permissions::PermissionGuard;
 use crate::{PluginError, Result};
 
+const MAX_HTTP_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginHttpRequest {
     pub method: String,
@@ -128,7 +130,7 @@ impl PluginHostBridge {
                     builder = builder.body(b);
                 }
 
-                let resp = builder.send().await.map_err(|e| {
+                let mut resp = builder.send().await.map_err(|e| {
                     if let Ok(mut slot) = redirect_denied.lock() {
                         if let Some(denied_msg) = slot.take() {
                             return PluginError::PermissionDenied(denied_msg);
@@ -151,17 +153,24 @@ impl PluginHostBridge {
                         resp_headers.insert(k.as_str().to_string(), val.to_string());
                     }
                 }
-                let bytes = resp
-                    .bytes()
+                // Stream chunks into a bounded buffer so oversized responses cannot OOM the host.
+                let mut buf = Vec::new();
+                while let Some(chunk) = resp
+                    .chunk()
                     .await
-                    .map_err(|e| PluginError::Runtime(format!("http read failed: {e}")))?;
-                // Cap response body to 2 MiB to prevent memory abuse.
-                let capped = if bytes.len() > 2 * 1024 * 1024 {
-                    &bytes[..2 * 1024 * 1024]
-                } else {
-                    &bytes[..]
-                };
-                let body_text = String::from_utf8_lossy(capped).to_string();
+                    .map_err(|e| PluginError::Runtime(format!("http read failed: {e}")))?
+                {
+                    let remaining = MAX_HTTP_RESPONSE_BYTES.saturating_sub(buf.len());
+                    if remaining == 0 {
+                        break;
+                    }
+                    let take = chunk.len().min(remaining);
+                    buf.extend_from_slice(&chunk[..take]);
+                    if buf.len() >= MAX_HTTP_RESPONSE_BYTES {
+                        break;
+                    }
+                }
+                let body_text = String::from_utf8_lossy(&buf).to_string();
                 Ok(PluginHttpResponse {
                     status,
                     final_url,
@@ -221,5 +230,69 @@ impl PluginHostBridge {
             stdout: output.stdout,
             stderr: output.stderr,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adm_ipc::{PluginNetworkPermissionDto, PluginPermissionsDto};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn http_request_streams_and_caps_oversized_response_at_2_mib() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let total_size = MAX_HTTP_RESPONSE_BYTES * 2;
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = stream.read(&mut req_buf);
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {total_size}\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let chunk = vec![b'A'; 64 * 1024];
+            let mut sent = 0usize;
+            while sent < total_size {
+                let n = (total_size - sent).min(chunk.len());
+                if stream.write_all(&chunk[..n]).is_err() {
+                    break;
+                }
+                sent += n;
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let guard = PermissionGuard {
+            plugin_id: "community.http-cap".to_string(),
+            granted: PluginPermissionsDto {
+                network: Some(PluginNetworkPermissionDto {
+                    domains: vec!["127.0.0.1".to_string()],
+                }),
+                ..Default::default()
+            },
+            data_root: tmp.path().to_path_buf(),
+            plugin_data_dir: tmp.path().join("plugin_data"),
+            allowed_artifact_dirs: Vec::new(),
+        };
+        let bridge = PluginHostBridge::new(Value::Object(Default::default()), guard, None);
+        let resp = bridge
+            .http_request(&PluginHttpRequest {
+                method: "GET".to_string(),
+                url: format!("http://{addr}/big"),
+                headers: HashMap::new(),
+                body: None,
+                timeout_ms: Some(5_000),
+            })
+            .unwrap();
+
+        assert_eq!(resp.status, 200);
+        assert_eq!(resp.body.len(), MAX_HTTP_RESPONSE_BYTES);
+        assert!(resp.body.bytes().all(|b| b == b'A'));
+
+        let _ = server.join();
     }
 }

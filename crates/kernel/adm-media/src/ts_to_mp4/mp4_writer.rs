@@ -166,7 +166,7 @@ fn build_tkhd(track_id: u32, duration_ms: u32, width: u32, height: u32, is_audio
     Mp4Box::new(*b"tkhd", p).serialize()
 }
 
-fn build_mdhd(timescale: u32, duration: u64) -> Vec<u8> {
+pub(crate) fn build_mdhd(timescale: u32, duration: u64) -> Vec<u8> {
     if duration <= u32::MAX as u64 {
         let mut p = Vec::with_capacity(24);
         p.extend_from_slice(&0u32.to_be_bytes());

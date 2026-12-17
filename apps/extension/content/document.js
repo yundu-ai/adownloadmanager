@@ -2,7 +2,30 @@
 // Discovers Media Streams (HLS/DASH + Live hints), standalone audio/video, external subtitles (SRT/VTT),
 // and hot-pushed declarative JSON Site Rules without breaking playback.
 ;(() => {
-  if (window.__adm_doc_hooked__) return
+  function parseRawResponseHeaders(raw) {
+    const headers = Object.create(null)
+    const text = String(raw || "")
+    let start = 0
+    while (start < text.length) {
+      let end = text.indexOf("\n", start)
+      if (end < 0) end = text.length
+      const lineEnd = end > start && text.charCodeAt(end - 1) === 13 ? end - 1 : end
+      const colon = text.indexOf(":", start)
+      if (colon > start && colon < lineEnd) {
+        const name = text.slice(start, colon).trim().toLowerCase()
+        if (name && headers[name] === undefined) {
+          headers[name] = text.slice(colon + 1, lineEnd).trim()
+        }
+      }
+      start = end + 1
+    }
+    return headers
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { parseRawResponseHeaders }
+  }
+  if (typeof window === "undefined" || window.__adm_doc_hooked__) return
   window.__adm_doc_hooked__ = true
 
   const SNIFF_CHANNEL = "__ADM_MEDIA_SNIFF__"
@@ -475,28 +498,17 @@
     }
   }
 
-  // Parse from getAllResponseHeaders() without allocating intermediate objects so unexposed
-  // CORS headers never emit Chromium's "Refused to get unsafe header" console error.
+  // Parse from getAllResponseHeaders() so unexposed CORS headers never emit
+  // Chromium's "Refused to get unsafe header" console error.
   function readXhrMediaHeaders(xhr) {
     let ct = ""
     let cr = ""
     let cl = ""
     try {
-      const raw = xhr.getAllResponseHeaders() || ""
-      let start = 0
-      while (start < raw.length) {
-        let end = raw.indexOf("\n", start)
-        if (end < 0) end = raw.length
-        const lineEnd = end > start && raw.charCodeAt(end - 1) === 13 ? end - 1 : end
-        const colon = raw.indexOf(":", start)
-        if (colon > start && colon < lineEnd) {
-          const name = raw.slice(start, colon).trim().toLowerCase()
-          if (name === "content-type" && !ct) ct = raw.slice(colon + 1, lineEnd).trim()
-          else if (name === "content-range" && !cr) cr = raw.slice(colon + 1, lineEnd).trim()
-          else if (name === "content-length" && !cl) cl = raw.slice(colon + 1, lineEnd).trim()
-        }
-        start = end + 1
-      }
+      const headers = parseRawResponseHeaders(xhr.getAllResponseHeaders())
+      ct = headers["content-type"] || ""
+      cr = headers["content-range"] || ""
+      cl = headers["content-length"] || ""
     } catch {}
     return { ct, sizeBytes: parseTotalSize(cr, cl) }
   }

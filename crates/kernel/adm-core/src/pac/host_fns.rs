@@ -198,6 +198,117 @@ fn in_cyclic_range(val: u32, start: u32, end: u32) -> bool {
     }
 }
 
+fn in_cyclic_range_u64(val: u64, start: u64, end: u64) -> bool {
+    if start <= end {
+        val >= start && val <= end
+    } else {
+        val >= start || val <= end
+    }
+}
+
+fn eval_date_range(days: &[u8], months: &[u8], years: &[i32], now: CalendarUtc) -> bool {
+    if days.is_empty() && months.is_empty() && years.is_empty() {
+        return false;
+    }
+
+    if years.len() >= 2 {
+        let start = (
+            years[0],
+            months.first().copied().unwrap_or(1),
+            days.first().copied().unwrap_or(1),
+        );
+        let end = (
+            years[1],
+            months
+                .get(1)
+                .copied()
+                .or_else(|| months.first().copied())
+                .unwrap_or(12),
+            days.get(1)
+                .copied()
+                .or_else(|| days.first().copied())
+                .unwrap_or(31),
+        );
+        let cur = (now.year, now.month, now.day);
+        return cur >= start && cur <= end;
+    }
+
+    if months.len() >= 2 {
+        if let Some(&y) = years.first() {
+            if now.year != y {
+                return false;
+            }
+        }
+        let start = (months[0], days.first().copied().unwrap_or(1));
+        let end = (
+            months[1],
+            days.get(1)
+                .copied()
+                .or_else(|| days.first().copied())
+                .unwrap_or(31),
+        );
+        let cur = (now.month, now.day);
+        return if start <= end {
+            cur >= start && cur <= end
+        } else {
+            cur >= start || cur <= end
+        };
+    }
+
+    let year_ok = years.first().is_none_or(|&y| now.year == y);
+    let month_ok = months.first().is_none_or(|&m| now.month == m);
+    let day_ok = match days {
+        [] => true,
+        [d] => now.day == *d,
+        [d1, d2, ..] => in_cyclic_range(u32::from(now.day), u32::from(*d1), u32::from(*d2)),
+    };
+    year_ok && month_ok && day_ok
+}
+
+fn eval_time_range(nums: &[u64], now: CalendarUtc) -> bool {
+    let now_h = u64::from(now.hour);
+    let now_hm = now_h * 60 + u64::from(now.min);
+    let now_hms = now_hm * 60 + u64::from(now.sec);
+
+    match *nums {
+        [h] => h <= 23 && now_h == h,
+        [h1, h2] => h1 <= 23 && h2 <= 23 && in_cyclic_range_u64(now_h, h1, h2),
+        [h1, m1, h2, m2] => {
+            if h1 > 23 || m1 > 59 || h2 > 23 || m2 > 59 {
+                return false;
+            }
+            let Some(s1) = h1.checked_mul(60).and_then(|v| v.checked_add(m1)) else {
+                return false;
+            };
+            let Some(s2) = h2.checked_mul(60).and_then(|v| v.checked_add(m2)) else {
+                return false;
+            };
+            in_cyclic_range_u64(now_hm, s1, s2)
+        }
+        [h1, m1, s1, h2, m2, s2] => {
+            if h1 > 23 || m1 > 59 || s1 > 59 || h2 > 23 || m2 > 59 || s2 > 59 {
+                return false;
+            }
+            let Some(start) = h1
+                .checked_mul(3600)
+                .and_then(|v| m1.checked_mul(60).and_then(|m| v.checked_add(m)))
+                .and_then(|v| v.checked_add(s1))
+            else {
+                return false;
+            };
+            let Some(end) = h2
+                .checked_mul(3600)
+                .and_then(|v| m2.checked_mul(60).and_then(|m| v.checked_add(m)))
+                .and_then(|v| v.checked_add(s2))
+            else {
+                return false;
+            };
+            in_cyclic_range_u64(now_hms, start, end)
+        }
+        _ => false,
+    }
+}
+
 fn strip_trailing_gmt<'a>(args: &'a [JsValue], ctx: &mut Context) -> JsResult<&'a [JsValue]> {
     if let Some(last) = args.last() {
         if let Some(s) = last.as_string() {
@@ -242,25 +353,28 @@ fn js_date_range(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<J
     }
     let now = current_calendar_utc();
 
-    let mut days = Vec::new();
-    let mut months = Vec::new();
-    let mut years = Vec::new();
+    let mut days: Vec<u8> = Vec::new();
+    let mut months: Vec<u8> = Vec::new();
+    let mut years: Vec<i32> = Vec::new();
 
     for arg in trimmed {
         if let Some(n) = arg.as_number() {
+            if !n.is_finite() {
+                continue;
+            }
             let v = n as i32;
             if (1..=31).contains(&v) {
-                days.push(v as u32);
+                days.push(v as u8);
             } else if v >= 1000 {
                 years.push(v);
             }
         } else {
             let s = arg.to_string(ctx)?.to_std_string_escaped();
             if let Some(m) = parse_month(&s) {
-                months.push(u32::from(m));
+                months.push(m);
             } else if let Ok(v) = s.trim().parse::<i32>() {
                 if (1..=31).contains(&v) {
-                    days.push(v as u32);
+                    days.push(v as u8);
                 } else if v >= 1000 {
                     years.push(v);
                 }
@@ -268,23 +382,7 @@ fn js_date_range(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<J
         }
     }
 
-    let day_ok = match days.as_slice() {
-        [] => true,
-        [d] => u32::from(now.day) == *d,
-        [d1, d2, ..] => in_cyclic_range(u32::from(now.day), *d1, *d2),
-    };
-    let month_ok = match months.as_slice() {
-        [] => true,
-        [m] => u32::from(now.month) == *m,
-        [m1, m2, ..] => in_cyclic_range(u32::from(now.month), *m1, *m2),
-    };
-    let year_ok = match years.as_slice() {
-        [] => true,
-        [y] => now.year == *y,
-        [y1, y2, ..] => now.year >= *y1 && now.year <= *y2,
-    };
-
-    Ok(JsValue::from(day_ok && month_ok && year_ok))
+    Ok(JsValue::from(eval_date_range(&days, &months, &years, now)))
 }
 
 fn js_time_range(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
@@ -292,25 +390,75 @@ fn js_time_range(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<J
     let mut nums = Vec::with_capacity(trimmed.len());
     for arg in trimmed {
         let n = arg.to_number(ctx)?;
-        if !n.is_finite() || n < 0.0 {
+        if !n.is_finite() || n < 0.0 || n > u64::MAX as f64 {
             return Ok(JsValue::from(false));
         }
-        nums.push(n as u32);
+        nums.push(n as u64);
     }
 
     let now = current_calendar_utc();
-    let now_h = u32::from(now.hour);
-    let now_hm = now_h * 60 + u32::from(now.min);
-    let now_hms = now_hm * 60 + u32::from(now.sec);
+    Ok(JsValue::from(eval_time_range(&nums, now)))
+}
 
-    let matched = match nums.as_slice() {
-        [h] => now_h == *h,
-        [h1, h2] => in_cyclic_range(now_h, *h1, *h2),
-        [h1, m1, h2, m2] => in_cyclic_range(now_hm, h1 * 60 + m1, h2 * 60 + m2),
-        [h1, m1, s1, h2, m2, s2] => {
-            in_cyclic_range(now_hms, h1 * 3600 + m1 * 60 + s1, h2 * 3600 + m2 * 60 + s2)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pac::eval_pac_directive;
+
+    fn cal(year: i32, month: u8, day: u8, hour: u8, min: u8, sec: u8) -> CalendarUtc {
+        CalendarUtc {
+            year,
+            month,
+            day,
+            weekday: 0,
+            hour,
+            min,
+            sec,
         }
-        _ => false,
-    };
-    Ok(JsValue::from(matched))
+    }
+
+    #[test]
+    fn time_range_rejects_overflow_and_out_of_bounds_without_panicking() {
+        let now = cal(2026, 1, 15, 12, 30, 0);
+        assert!(eval_time_range(&[12, 0, 0, 13, 0, 0], now));
+        assert!(!eval_time_range(&[u64::MAX, 0, 0, 23, 59, 59], now));
+        assert!(!eval_time_range(&[1_000_000_000, 0, 0, 0, 0, 0], now));
+        assert!(!eval_time_range(&[24, 0, 23, 59], now));
+        assert!(!eval_time_range(&[12, 60, 13, 0], now));
+
+        // End-to-end through Boa JS runtime: must not panic on huge values.
+        let script = r#"
+            function FindProxyForURL(url, host) {
+                if (timeRange(1000000000, 0, 0, 0, 0, 0)) return "PROXY 1.2.3.4:8080";
+                return "DIRECT";
+            }
+        "#;
+        assert_eq!(
+            eval_pac_directive(script, "https://example.com/", "example.com").as_deref(),
+            Some("DIRECT")
+        );
+    }
+
+    #[test]
+    fn date_range_compares_cross_month_and_cross_year_tuples_chronologically() {
+        // dateRange(15, "JAN", 20, "FEB") is true on Jan 25, false on Jan 10 & Feb 25
+        assert!(eval_date_range(&[15, 20], &[1, 2], &[], cal(2026, 1, 25, 0, 0, 0)));
+        assert!(!eval_date_range(&[15, 20], &[1, 2], &[], cal(2026, 1, 10, 0, 0, 0)));
+        assert!(!eval_date_range(&[15, 20], &[1, 2], &[], cal(2026, 2, 25, 0, 0, 0)));
+
+        // dateRange(20, "JAN", 10, "FEB") is false on Jan 10, true on Jan 25 & Feb 5
+        assert!(!eval_date_range(&[20, 10], &[1, 2], &[], cal(2026, 1, 10, 0, 0, 0)));
+        assert!(eval_date_range(&[20, 10], &[1, 2], &[], cal(2026, 1, 25, 0, 0, 0)));
+        assert!(eval_date_range(&[20, 10], &[1, 2], &[], cal(2026, 2, 5, 0, 0, 0)));
+
+        // Cyclic year-wrap: dateRange(15, "DEC", 15, "JAN")
+        assert!(eval_date_range(&[15, 15], &[12, 1], &[], cal(2026, 12, 20, 0, 0, 0)));
+        assert!(eval_date_range(&[15, 15], &[12, 1], &[], cal(2026, 1, 10, 0, 0, 0)));
+        assert!(!eval_date_range(&[15, 15], &[12, 1], &[], cal(2026, 6, 1, 0, 0, 0)));
+
+        // Cross-year full tuple: dateRange(15, "DEC", 2025, 10, "JAN", 2026)
+        assert!(eval_date_range(&[15, 10], &[12, 1], &[2025, 2026], cal(2025, 12, 31, 0, 0, 0)));
+        assert!(eval_date_range(&[15, 10], &[12, 1], &[2025, 2026], cal(2026, 1, 5, 0, 0, 0)));
+        assert!(!eval_date_range(&[15, 10], &[12, 1], &[2025, 2026], cal(2026, 1, 11, 0, 0, 0)));
+    }
 }

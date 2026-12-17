@@ -17,10 +17,10 @@ mod regular;
 #[path = "mod_tests.rs"]
 mod tests;
 
-pub use inspect::{Mp4TrackSummary, inspect_mp4_tracks, inspect_mp4_tracks_reader};
+pub use inspect::{Mp4TrackSummary, inspect_mp4_tracks, inspect_mp4_tracks_reader, scale_duration};
 pub(crate) use inspect::{
     read_mvhd_timescale_duration, rewrite_mvhd_header, rewrite_trak_id_and_timescale,
-    scale_duration, select_trak_by_handler, trak_id, trak_timescale,
+    select_trak_by_handler, trak_id, trak_timescale,
 };
 
 use std::fs::File;
@@ -96,14 +96,24 @@ pub fn parse_boxes(data: &[u8]) -> Result<Vec<Mp4Box>, Mp4MuxError> {
                 return Err(Mp4MuxError::Malformed("truncated 64-bit box header".into()));
             }
             let size64 = u64::from_be_bytes(data[pos + 8..pos + 16].try_into().unwrap());
-            (16usize, size64 as usize)
+            let Ok(box_len) = usize::try_from(size64) else {
+                return Err(Mp4MuxError::Malformed(format!(
+                    "box length overflow at offset {pos}"
+                )));
+            };
+            (16usize, box_len)
         } else if size32 == 0 {
             (8usize, data.len() - pos)
         } else {
             (8usize, size32 as usize)
         };
 
-        if box_len < header_len || pos + box_len > data.len() {
+        let Some(end) = pos.checked_add(box_len) else {
+            return Err(Mp4MuxError::Malformed(format!(
+                "box length overflow at offset {pos}"
+            )));
+        };
+        if box_len < header_len || end > data.len() {
             return Err(Mp4MuxError::Malformed(format!(
                 "invalid box length {box_len} at offset {pos} (remaining {})",
                 data.len() - pos
@@ -111,9 +121,9 @@ pub fn parse_boxes(data: &[u8]) -> Result<Vec<Mp4Box>, Mp4MuxError> {
         }
         boxes.push(Mp4Box {
             box_type,
-            payload: data[pos + header_len..pos + box_len].to_vec(),
+            payload: data[pos + header_len..end].to_vec(),
         });
-        pos += box_len;
+        pos = end;
     }
     Ok(boxes)
 }

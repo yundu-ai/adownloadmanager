@@ -239,13 +239,14 @@ impl<'a> BitReader<'a> {
             }
         }
         let suffix = self.read_bits(zeros)?;
-        Some((1u32 << zeros) - 1 + suffix)
+        ((1u32 << zeros) - 1).checked_add(suffix)
     }
 
     fn read_se(&mut self) -> Option<i32> {
         let code = self.read_ue()?;
-        let val = ((code + 1) >> 1) as i32;
-        Some(if code & 1 == 1 { val } else { -val })
+        let mag = ((code as u64 + 1) >> 1) as i64;
+        let signed = if code & 1 == 1 { mag } else { -mag };
+        i32::try_from(signed).ok()
     }
 }
 
@@ -282,7 +283,10 @@ fn parse_h264_sps_dimensions(sps_nalu: &[u8]) -> Option<(u32, u32)> {
                     for _ in 0..size {
                         if next_scale != 0 {
                             let delta = br.read_se()?;
-                            next_scale = (last_scale + delta + 256) % 256;
+                            next_scale = last_scale
+                                .checked_add(delta)?
+                                .checked_add(256)?
+                                .rem_euclid(256);
                         }
                         last_scale = if next_scale == 0 {
                             last_scale
@@ -331,8 +335,112 @@ fn parse_h264_sps_dimensions(sps_nalu: &[u8]) -> Option<(u32, u32)> {
         _ => (1, 2 - frame_mbs_only_flag),
     };
 
-    let width = (pic_width_in_mbs_minus1 + 1) * 16 - (crop_l + crop_r) * crop_unit_x;
-    let height = (2 - frame_mbs_only_flag) * (pic_height_in_map_units_minus1 + 1) * 16
-        - (crop_t + crop_b) * crop_unit_y;
+    let raw_w = pic_width_in_mbs_minus1.checked_add(1)?.checked_mul(16)?;
+    let crop_w = crop_l.checked_add(crop_r)?.checked_mul(crop_unit_x)?;
+    let width = raw_w.checked_sub(crop_w)?;
+
+    let raw_h = (2u32.checked_sub(frame_mbs_only_flag)?)
+        .checked_mul(pic_height_in_map_units_minus1.checked_add(1)?)?
+        .checked_mul(16)?;
+    let crop_h = crop_t.checked_add(crop_b)?.checked_mul(crop_unit_y)?;
+    let height = raw_h.checked_sub(crop_h)?;
+
+    if width == 0 || height == 0 {
+        return None;
+    }
     Some((width, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct BitWriter {
+        buf: Vec<u8>,
+        cur: u8,
+        bits: u8,
+    }
+
+    impl BitWriter {
+        fn new() -> Self {
+            Self {
+                buf: Vec::new(),
+                cur: 0,
+                bits: 0,
+            }
+        }
+        fn write_bit(&mut self, b: u32) {
+            self.cur = (self.cur << 1) | ((b & 1) as u8);
+            self.bits += 1;
+            if self.bits == 8 {
+                self.buf.push(self.cur);
+                self.cur = 0;
+                self.bits = 0;
+            }
+        }
+        fn write_bits(&mut self, val: u32, n: usize) {
+            for i in (0..n).rev() {
+                self.write_bit((val >> i) & 1);
+            }
+        }
+        fn write_ue(&mut self, val: u32) {
+            let code = val as u64 + 1;
+            let len = 64 - code.leading_zeros() as usize;
+            let zeros = len - 1;
+            for _ in 0..zeros {
+                self.write_bit(0);
+            }
+            for i in (0..len).rev() {
+                self.write_bit(((code >> i) & 1) as u32);
+            }
+        }
+        fn finish(mut self) -> Vec<u8> {
+            if self.bits > 0 {
+                self.buf.push(self.cur << (8 - self.bits));
+            }
+            self.buf
+        }
+    }
+
+    fn build_baseline_sps(w_mbs_m1: u32, h_mbs_m1: u32, crop: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
+        let mut bw = BitWriter::new();
+        bw.write_bits(0x67, 8); // NAL header (SPS)
+        bw.write_bits(66, 8); // profile_idc (Baseline)
+        bw.write_bits(0, 8); // constraint flags
+        bw.write_bits(30, 8); // level_idc
+        bw.write_ue(0); // sps_id
+        bw.write_ue(0); // log2_max_frame_num_minus4
+        bw.write_ue(0); // pic_order_cnt_type
+        bw.write_ue(0); // log2_max_pic_order_cnt_lsb_minus4
+        bw.write_ue(1); // max_num_ref_frames
+        bw.write_bit(0); // gaps_in_frame_num_value_allowed_flag
+        bw.write_ue(w_mbs_m1);
+        bw.write_ue(h_mbs_m1);
+        bw.write_bit(1); // frame_mbs_only_flag
+        bw.write_bit(1); // direct_8x8_inference_flag
+        if let Some((l, r, t, b)) = crop {
+            bw.write_bit(1);
+            bw.write_ue(l);
+            bw.write_ue(r);
+            bw.write_ue(t);
+            bw.write_ue(b);
+        } else {
+            bw.write_bit(0);
+        }
+        bw.finish()
+    }
+
+    #[test]
+    fn sps_parser_rejects_excessive_crop_and_dimension_overflow() {
+        let valid = build_baseline_sps(19, 14, None);
+        assert_eq!(parse_h264_sps_dimensions(&valid), Some((320, 240)));
+
+        // Width = 16px, crop_l = 10 -> 10 * crop_unit_x(2) = 20 -> 16 - 20 underflow.
+        let excessive_crop = build_baseline_sps(0, 0, Some((10, 0, 0, 0)));
+        assert_eq!(parse_h264_sps_dimensions(&excessive_crop), None);
+
+        // Huge pic_width_in_mbs_minus1 -> (w + 1) * 16 overflows u32.
+        let huge_width = build_baseline_sps(0x2000_0000, 0, None);
+        assert_eq!(parse_h264_sps_dimensions(&huge_width), None);
+    }
 }

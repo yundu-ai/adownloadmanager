@@ -36,7 +36,7 @@ pub struct ResolvedPluginRecord {
 /// Deterministic pipeline priority key matching spec order:
 /// `UserOverride` > explicit `priority` > domain specificity (`exact` > `*.sub` > `*`) >
 /// third-party `User` over `Builtin` (tie-breaker) > plugin ID lexicographical order.
-fn rank_candidates<'a>(
+pub fn rank_candidates<'a>(
     records: &'a [ResolvedPluginRecord],
     host: &str,
     required_capability: PluginCapability,

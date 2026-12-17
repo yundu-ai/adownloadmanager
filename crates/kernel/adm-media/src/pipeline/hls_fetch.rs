@@ -442,31 +442,42 @@ impl MediaDownloader {
                 };
                 let plain = if let Some(k) = &seg.key {
                     if let Some(key_bytes) = keys.get(&k.uri) {
-                        decrypt_aes128_cbc(&raw, key_bytes, k.iv, seg.sequence)?
+                        match decrypt_aes128_cbc(&raw, key_bytes, k.iv, seg.sequence) {
+                            Ok(p) => p,
+                            Err(e) => {
+                                trk.mark_failed(seg_idx);
+                                return Err(e.into());
+                            }
+                        }
                     } else {
                         raw
                     }
                 } else {
                     raw
                 };
-                frag_store.write_fragment(&frag_key, &plain)?;
+                if let Err(e) = frag_store.write_fragment(&frag_key, &plain) {
+                    trk.mark_failed(seg_idx);
+                    return Err(e.into());
+                }
                 trk.mark_done(seg_idx, plain.len() as u64);
                 Ok::<(), MediaPipelineError>(())
             }));
         }
 
-        let handles = std::mem::take(&mut tasks.0);
-        for t in handles {
+        tasks.0.reverse();
+        while let Some(t) = tasks.0.pop() {
             t.await.map_err(|e| {
                 MediaPipelineError::Unsupported(format!("segment task panicked: {e}"))
             })??;
         }
-        store.concat_fragments_to_file(&concat_keys, dest)?;
+        store
+            .concat_fragments_to_file_async(concat_keys, dest.to_path_buf())
+            .await?;
         Ok(pl.segments.len())
     }
 }
 
-pub(crate) fn detect_hls_drm_method(pl: &HlsMediaPlaylist) -> Option<String> {
+pub fn detect_hls_drm_method(pl: &HlsMediaPlaylist) -> Option<String> {
     for seg in &pl.segments {
         if let Some(k) = &seg.key {
             let kf = k.keyformat.as_deref().unwrap_or("").to_ascii_lowercase();

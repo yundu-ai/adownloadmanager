@@ -124,14 +124,16 @@ impl DownloadManager {
         task_ids: Vec<String>,
         queue_id: Option<String>,
     ) -> MessageBody {
+        let task_id_set: std::collections::HashSet<&str> =
+            task_ids.iter().map(String::as_str).collect();
         let entries: Vec<BatchTransferEntry> = {
             let guard = self.tasks.read().await;
             let mut list: Vec<_> = guard.values().collect();
             list.sort_by_key(|e| (e.status.queue_order, e.created_at));
             list.into_iter()
                 .filter(|e| {
-                    if !task_ids.is_empty() {
-                        task_ids.iter().any(|id| id == &e.status.task_id)
+                    if !task_id_set.is_empty() {
+                        task_id_set.contains(e.status.task_id.as_str())
                     } else if let Some(ref qid) = queue_id {
                         &e.status.queue_id == qid
                     } else {
@@ -179,7 +181,7 @@ impl DownloadManager {
     }
 }
 
-fn parse_basic_auth_header(raw: &str) -> Option<(String, String)> {
+pub(crate) fn parse_basic_auth_header(raw: &str) -> Option<(String, String)> {
     let trimmed = raw.trim();
     let encoded = trimmed
         .strip_prefix("Basic ")

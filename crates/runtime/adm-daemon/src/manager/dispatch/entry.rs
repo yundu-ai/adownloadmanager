@@ -398,13 +398,6 @@ impl DownloadManager {
                     message: Some(if ok { "deleted".into() } else { "not found".into() }),
                 }
             }
-            MessageBody::DeleteAllTasks { delete_files } => {
-                self.delete_all_tasks_with_files(delete_files).await;
-                MessageBody::Ack {
-                    ok: true,
-                    message: Some("all tasks deleted".into()),
-                }
-            }
             MessageBody::SetTaskSpeedLimit { task_id, rate_bps } => {
                 let ok = self.set_task_speed_limit(&task_id, rate_bps).await;
                 MessageBody::Ack {

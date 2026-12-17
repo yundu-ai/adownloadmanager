@@ -35,3 +35,6 @@ mod sound_player_tests;
 
 #[cfg(test)]
 mod clipboard_monitor_tests;
+
+#[cfg(test)]
+mod property_tests;

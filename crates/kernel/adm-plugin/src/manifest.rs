@@ -131,6 +131,9 @@ pub fn matches_host_pattern(host: &str, pattern: &str) -> bool {
         return true;
     }
     if let Some(suffix) = p.strip_prefix("*.") {
+        if suffix.is_empty() {
+            return false;
+        }
         return h == suffix || h.ends_with(&format!(".{suffix}"));
     }
     h == p
@@ -188,4 +191,20 @@ pub fn is_valid_plugin_id(id: &str) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_host_pattern_rejects_empty_wildcard_suffix() {
+        assert!(!matches_host_pattern("evil.com.", "*."));
+        assert!(!matches_host_pattern(".", "*."));
+        assert!(!matches_host_pattern("example.com", "*."));
+        assert!(matches_host_pattern("sub.example.com", "*.example.com"));
+        assert!(matches_host_pattern("example.com", "*.example.com"));
+        assert!(!matches_host_pattern("notexample.com", "*.example.com"));
+        assert!(matches_host_pattern("anything.example", "*"));
+    }
 }

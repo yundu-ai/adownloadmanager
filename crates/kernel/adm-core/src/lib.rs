@@ -12,9 +12,13 @@ pub mod pac;
 pub mod probe;
 pub mod proxy;
 pub mod rate_limiter;
+#[cfg(test)]
+mod rate_limiter_tests;
 pub mod redirect;
 pub mod request;
 pub mod scheduler;
+#[cfg(test)]
+mod scheduler_tests;
 mod segmented;
 mod single_stream;
 pub mod storage;
@@ -73,7 +77,10 @@ pub use proxy::{
     ConnectAuthBridge, ProtocolProxies, ProxyConfig, ProxyTarget, ResolvedProxy,
 };
 pub use rate_limiter::{BytesObserver, QuotaCancelHandle, TokenBucketLimiter, TwoTierLimiter};
-pub use scheduler::{DynamicSegmentScheduler, SchedulerSnapshot, Segment, SegmentState, WorkLease};
+pub use scheduler::{
+    validate_checkpoint_segments, DynamicSegmentScheduler, SchedulerSnapshot, Segment,
+    SegmentState, WorkLease,
+};
 pub use storage::{
     checkpoint_matches_probe, checkpoint_path_for, checkpoint_path_for_part,
     checkpoint_path_in_temp, has_valid_resume_checkpoint, has_valid_resume_checkpoint_for_part,

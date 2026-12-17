@@ -164,6 +164,9 @@ pub fn checkpoint_matches_probe(
     if cp.total_size != total_size {
         return false;
     }
+    if !crate::scheduler::validate_checkpoint_segments(total_size, &cp.segments) {
+        return false;
+    }
     let etag_ok = match cp.etag.as_deref() {
         None => true,
         Some(saved) => {
