@@ -38,6 +38,15 @@ function getOrCreateMediaUi(mediaUrl) {
   return mediaUiState.get(mediaUrl)
 }
 
+const BTN_PRIMARY_CLS =
+  "bg-ext-primary hover:bg-ext-primary-hover disabled:bg-slate-600 disabled:text-ext-muted disabled:cursor-not-allowed text-white border-0 rounded px-2.5 py-1 cursor-pointer text-xs"
+const BTN_SECONDARY_CLS =
+  "secondary bg-ext-border hover:bg-slate-600 disabled:bg-slate-600 disabled:text-ext-muted disabled:cursor-not-allowed text-white border-0 rounded px-2.5 py-1 cursor-pointer text-xs"
+const BTN_LIVE_CLS =
+  "live-btn bg-red-600 hover:bg-red-700 disabled:bg-slate-600 disabled:text-ext-muted disabled:cursor-not-allowed text-white border-0 rounded px-2.5 py-1 cursor-pointer text-xs"
+const PICKER_LABEL_CLS = "flex flex-col gap-0.5 text-[11px] text-slate-300"
+const PICKER_SELECT_CLS = "w-full bg-ext-bg text-slate-50 border border-ext-border rounded px-1.5 py-1 text-[11px]"
+
 function renderCaptureToggle(enabled) {
   currentCaptureEnabled = enabled !== false
   const bar = document.getElementById("capture-bar")
@@ -48,7 +57,8 @@ function renderCaptureToggle(enabled) {
     ? msg("capture_enabled_hint", "Intercepting matching browser downloads")
     : msg("capture_paused_hint", "Paused — browser handles downloads natively")
   btn.textContent = currentCaptureEnabled ? msg("btn_capture_on", "Enabled") : msg("btn_capture_off", "Paused")
-  btn.className = `switch-btn ${currentCaptureEnabled ? "on" : "off"}`
+  btn.classList.toggle("on", currentCaptureEnabled)
+  btn.classList.toggle("off", !currentCaptureEnabled)
   btn.setAttribute("aria-pressed", String(currentCaptureEnabled))
 }
 
@@ -142,11 +152,11 @@ function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
 
 function buildPickerPanel(entry, ui) {
   const panel = document.createElement("div")
-  panel.className = "picker"
+  panel.className = "picker mt-2 pt-2 border-t border-ext-border flex flex-col gap-1.5"
 
   if (ui.status === "loading") {
     const note = document.createElement("div")
-    note.className = "status-note"
+    note.className = "status-note text-ext-muted text-[11px]"
     note.textContent = msg("status_probing", "Probing variants & tracks...")
     panel.appendChild(note)
     return panel
@@ -154,7 +164,7 @@ function buildPickerPanel(entry, ui) {
 
   if (ui.status === "error") {
     const errDiv = document.createElement("div")
-    errDiv.className = "drm-banner"
+    errDiv.className = "drm-banner bg-red-950 border border-red-800 text-red-200 rounded-[5px] px-2 py-1.5 text-[11px]"
     errDiv.textContent = ui.error || msg("err_probe_failed", "Probe failed")
     panel.appendChild(errDiv)
     return panel
@@ -163,7 +173,7 @@ function buildPickerPanel(entry, ui) {
   const model = AdmRules.buildPopupMediaPickerModel(ui.probeResult, entry)
   if (model.drmProtected) {
     const drmDiv = document.createElement("div")
-    drmDiv.className = "drm-banner"
+    drmDiv.className = "drm-banner bg-red-950 border border-red-800 text-red-200 rounded-[5px] px-2 py-1.5 text-[11px]"
     drmDiv.textContent = `🔒 ${model.drmMessage || msg("badge_drm_disabled", "DRM Protected — Download Disabled")}`
     panel.appendChild(drmDiv)
     return panel
@@ -172,8 +182,10 @@ function buildPickerPanel(entry, ui) {
   let videoSel = null
   if (model.videoVariants.length > 0) {
     const lbl = document.createElement("label")
+    lbl.className = PICKER_LABEL_CLS
     lbl.textContent = msg("label_video_variant", "Video Quality")
     videoSel = document.createElement("select")
+    videoSel.className = PICKER_SELECT_CLS
     for (const v of model.videoVariants) {
       const opt = document.createElement("option")
       opt.value = v.id
@@ -191,8 +203,10 @@ function buildPickerPanel(entry, ui) {
 
   if (model.audioTracks.length > 0) {
     const lbl = document.createElement("label")
+    lbl.className = PICKER_LABEL_CLS
     lbl.textContent = msg("label_audio_track", "Audio Track")
     const audioSel = document.createElement("select")
+    audioSel.className = PICKER_SELECT_CLS
     for (const a of model.audioTracks) {
       const opt = document.createElement("option")
       opt.value = a.id
@@ -210,8 +224,10 @@ function buildPickerPanel(entry, ui) {
   let subSel = null
   if (model.subtitleTracks.length > 0) {
     const lbl = document.createElement("label")
+    lbl.className = PICKER_LABEL_CLS
     lbl.textContent = msg("label_subtitle_track", "Subtitle Track")
     subSel = document.createElement("select")
+    subSel.className = PICKER_SELECT_CLS
     const noneOpt = document.createElement("option")
     noneOpt.value = ""
     noneOpt.textContent = msg("opt_subtitle_none", "None")
@@ -233,7 +249,7 @@ function buildPickerPanel(entry, ui) {
 
   if (model.audioTracks.length > 0 || model.videoVariants.length > 0) {
     const checkLbl = document.createElement("label")
-    checkLbl.className = "check-row"
+    checkLbl.className = "check-row flex flex-row items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer"
     const cb = document.createElement("input")
     cb.type = "checkbox"
     cb.checked = ui.audioOnly
@@ -252,9 +268,10 @@ function buildPickerPanel(entry, ui) {
   const dlBtn = document.createElement("button")
   dlBtn.type = "button"
   if (model.isLive) {
-    dlBtn.className = "live-btn"
+    dlBtn.className = BTN_LIVE_CLS
     dlBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`
   } else {
+    dlBtn.className = BTN_PRIMARY_CLS
     dlBtn.textContent = msg("btn_download_selected", "Download Selected")
   }
   dlBtn.onclick = () => {
@@ -270,7 +287,7 @@ function renderMediaList(mediaItems, tab) {
   mediaEl.textContent = ""
   if (!mediaItems.length) {
     const emptyEl = document.createElement("div")
-    emptyEl.className = "empty"
+    emptyEl.className = "empty text-slate-500 text-xs"
     emptyEl.textContent = msg("empty_media", "No media detected.")
     mediaEl.appendChild(emptyEl)
     return
@@ -284,7 +301,7 @@ function renderMediaList(mediaItems, tab) {
     const isLive = Boolean(m.isLive || ui.probeResult?.is_live)
     const sizeLabel = globalThis.AdmPanelModel?.formatBytesShort(m.sizeBytes) || ""
     const div = document.createElement("div")
-    div.className = "item"
+    div.className = "item bg-ext-surface rounded-md p-2 mb-2 text-xs"
     const titleText = m.enrichedFilename || m.enrichedTitle || m.pageTitle || tab?.title || ""
     const metaSuffix = [m.label, sizeLabel].filter(Boolean).join(" · ")
 
@@ -292,7 +309,8 @@ function renderMediaList(mediaItems, tab) {
     headEl.className = "media-head"
     if (isLive) {
       const liveBadge = document.createElement("span")
-      liveBadge.className = "live-badge"
+      liveBadge.className =
+        "live-badge inline-block bg-red-600 text-white text-[10px] font-bold px-1.5 py-px rounded-full mr-1"
       liveBadge.textContent = "LIVE"
       headEl.appendChild(liveBadge)
     }
@@ -308,12 +326,12 @@ function renderMediaList(mediaItems, tab) {
     globalThis.AdmEnrichmentView?.appendPopupEnrichedTags(div, m)
 
     const urlEl = document.createElement("div")
-    urlEl.className = "url"
+    urlEl.className = "url break-all text-ext-muted text-[11px] my-1 mb-1.5"
     urlEl.textContent = m.mediaUrl
     div.appendChild(urlEl)
 
     if (isManifest) {
-      headEl.style.cursor = "pointer"
+      headEl.classList.add("cursor-pointer")
       headEl.onclick = () => {
         if (ui.expanded) {
           ui.expanded = false
@@ -325,12 +343,12 @@ function renderMediaList(mediaItems, tab) {
     }
 
     const actions = document.createElement("div")
-    actions.className = "actions"
+    actions.className = "actions flex gap-1.5 flex-wrap"
 
     if (isManifest) {
       const probeBtn = document.createElement("button")
       probeBtn.type = "button"
-      probeBtn.className = "secondary"
+      probeBtn.className = BTN_SECONDARY_CLS
       probeBtn.textContent = ui.expanded
         ? msg("btn_hide_quality", "Hide Options")
         : msg("btn_select_quality", "Select Quality")
@@ -348,11 +366,13 @@ function renderMediaList(mediaItems, tab) {
     const quickBtn = document.createElement("button")
     quickBtn.type = "button"
     if (isLive) {
-      quickBtn.className = "live-btn"
+      quickBtn.className = BTN_LIVE_CLS
       quickBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`
     } else if (isManifest || m.pairedAudioUrl) {
+      quickBtn.className = BTN_PRIMARY_CLS
       quickBtn.textContent = msg("btn_download_remux", "Download & Remux")
     } else {
+      quickBtn.className = BTN_PRIMARY_CLS
       quickBtn.textContent = msg("btn_download_file", "Download File")
     }
     quickBtn.disabled = !!m.isDrmHint || !!ui.probeResult?.is_drm_protected
@@ -367,7 +387,8 @@ function renderMediaList(mediaItems, tab) {
 
     if (ui.liveStarted) {
       const note = document.createElement("div")
-      note.className = "live-note"
+      note.className =
+        "live-note bg-green-950 border border-green-500 text-green-100 rounded-[5px] px-2 py-[5px] text-[11px] mt-1.5"
       note.textContent = `🔴 ${msg("status_live_started", "Live recording started in ADM")}`
       div.appendChild(note)
     }
@@ -384,7 +405,7 @@ function renderTasks(tasks) {
   tasksEl.textContent = ""
   if (!tasks.length) {
     const emptyEl = document.createElement("div")
-    emptyEl.className = "empty"
+    emptyEl.className = "empty text-slate-500 text-xs"
     emptyEl.textContent = msg("empty_tasks", "No downloads yet.")
     tasksEl.appendChild(emptyEl)
     return
@@ -394,7 +415,7 @@ function renderTasks(tasks) {
       ? `${((t.downloaded_bytes * 100) / t.total_bytes).toFixed(1)}%`
       : `${t.downloaded_bytes} B`
     const div = document.createElement("div")
-    div.className = "item"
+    div.className = "item bg-ext-surface rounded-md p-2 mb-2 text-xs"
     div.textContent = `${t.filename} — ${t.status} (${pct}, ${Math.round(t.speed_bps / 1024)} KB/s)`
     tasksEl.appendChild(div)
   }
@@ -412,7 +433,8 @@ async function refresh() {
 
     const badge = document.getElementById("status")
     badge.textContent = msg(`status_${state.mode}`, state.mode)
-    badge.className = `badge ${state.mode}`
+    badge.classList.remove("ws", "native", "paused", "disconnected")
+    if (state.mode) badge.classList.add(state.mode)
 
     renderCaptureToggle(state.captureEnabled)
 

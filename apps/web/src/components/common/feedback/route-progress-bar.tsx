@@ -80,7 +80,7 @@ export function RouteProgressBar() {
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 inset-bs-0 z-[70] [view-transition-name:route-progress]"
+      className="pointer-events-none fixed inset-x-0 inset-bs-0 z-70 [view-transition-name:route-progress]"
       role="progressbar"
       aria-label={t("loading.navigating")}
       aria-valuemin={0}
@@ -89,7 +89,7 @@ export function RouteProgressBar() {
     >
       <div className="h-[2.5px] w-full overflow-clip bg-primary/15">
         <div
-          className="h-full origin-left bg-primary shadow-[0_0_12px_var(--primary)] motion-safe:transition-[transform,opacity] motion-safe:duration-200 motion-safe:ease-[var(--ease-out)]"
+          className="h-full origin-left bg-primary shadow-[0_0_12px_var(--primary)] motion-safe:transition-[transform,opacity] motion-safe:duration-200 motion-safe:ease-out"
           style={{
             transform: `scaleX(${displayProgress / 100})`,
             opacity: displayProgress >= 100 ? 0 : 1,

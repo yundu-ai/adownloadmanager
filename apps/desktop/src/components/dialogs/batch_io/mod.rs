@@ -29,9 +29,12 @@ pub fn BatchIoDialog(
     let b = s.batch_io;
     let cur_tab = *active_tab.read();
 
+    let tab_active = "inline-flex h-[34px] items-center gap-1.5 rounded-t-md border-0 border-b-2 border-primary bg-card px-3 text-[12.5px] font-semibold text-primary transition-colors";
+    let tab_idle = "inline-flex h-[34px] items-center gap-1.5 rounded-t-md border-0 border-b-2 border-transparent bg-transparent px-3 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+
     rsx! {
         div {
-            class: "adm-modal-backdrop",
+            class: "adm-modal-backdrop fixed inset-0 z-80 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             "data-testid": "dialog-batch-io",
             onclick: move |_| state.write().close_dialog(),
             onkeydown: move |evt| {
@@ -41,18 +44,18 @@ pub fn BatchIoDialog(
                 }
             },
             div {
-                class: "adm-modal adm-modal-lg",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title",
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold",
                         IconStack { size: 16 }
                         span { "{b.dialog_title}" }
                     }
-                    div { class: "adm-grab-footer-group",
+                    div { class: "flex items-center gap-2",
                         button {
                             r#type: "button",
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "btn-switch-clipboard-import",
                             onclick: move |_| state.write().open_dialog(ActiveDialog::ClipboardImport),
                             IconClipboard { size: 12 }
@@ -60,7 +63,7 @@ pub fn BatchIoDialog(
                         }
                         button {
                             r#type: "button",
-                            class: "adm-btn adm-btn-icon adm-btn-subtle",
+                            class: "inline-flex h-8 w-8 items-center justify-center whitespace-nowrap rounded-md border border-border bg-card p-0 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             title: "{d.close}",
                             onclick: move |_| state.write().close_dialog(),
                             IconX { size: 15 }
@@ -69,10 +72,10 @@ pub fn BatchIoDialog(
                 }
 
                 // 3-Tab Switcher: Pattern / Import / Export
-                div { class: "adm-batch-tabs", "data-testid": "batch-io-tabs",
+                div { class: "flex shrink-0 items-center gap-1 border-b border-border bg-sidebar px-4 pt-2", "data-testid": "batch-io-tabs",
                     button {
                         r#type: "button",
-                        class: if cur_tab == BatchIoTab::Pattern { "adm-sched-tab is-active" } else { "adm-sched-tab" },
+                        class: if cur_tab == BatchIoTab::Pattern { tab_active } else { tab_idle },
                         "data-testid": "tab-batch-pattern",
                         onclick: move |_| active_tab.set(BatchIoTab::Pattern),
                         IconStack { size: 14 }
@@ -80,7 +83,7 @@ pub fn BatchIoDialog(
                     }
                     button {
                         r#type: "button",
-                        class: if cur_tab == BatchIoTab::Import { "adm-sched-tab is-active" } else { "adm-sched-tab" },
+                        class: if cur_tab == BatchIoTab::Import { tab_active } else { tab_idle },
                         "data-testid": "tab-batch-import",
                         onclick: move |_| active_tab.set(BatchIoTab::Import),
                         IconUpload { size: 14 }
@@ -88,7 +91,7 @@ pub fn BatchIoDialog(
                     }
                     button {
                         r#type: "button",
-                        class: if cur_tab == BatchIoTab::Export { "adm-sched-tab is-active" } else { "adm-sched-tab" },
+                        class: if cur_tab == BatchIoTab::Export { tab_active } else { tab_idle },
                         "data-testid": "tab-batch-export",
                         onclick: move |_| active_tab.set(BatchIoTab::Export),
                         IconDownload { size: 14 }
@@ -96,7 +99,7 @@ pub fn BatchIoDialog(
                     }
                 }
 
-                div { class: "adm-modal-body",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
                     match cur_tab {
                         BatchIoTab::Pattern => rsx! { PatternTab { state, ipc: ipc.clone() } },
                         BatchIoTab::Import => rsx! { ImportTab { state, ipc: ipc.clone() } },

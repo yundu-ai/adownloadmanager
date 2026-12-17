@@ -44,9 +44,11 @@ function renderSizeCellText(url) {
 function render() {
   const list = currentFiltered()
   const frag = document.createDocumentFragment()
+  const tdBase = "px-2 py-1.5 border-b border-ext-surface text-left"
   for (const item of list) {
     const tr = document.createElement("tr")
     const tdChk = document.createElement("td")
+    tdChk.className = tdBase
     const chk = document.createElement("input")
     chk.type = "checkbox"
     chk.checked = checkedUrls.has(item.url)
@@ -58,16 +60,22 @@ function render() {
     tdChk.appendChild(chk)
 
     const tdName = document.createElement("td")
+    tdName.className = tdBase
     tdName.textContent = item.filename
     const tdExt = document.createElement("td")
+    tdExt.className = tdBase
     tdExt.textContent = item.ext || "—"
     const tdCat = document.createElement("td")
+    tdCat.className = tdBase
     tdCat.textContent = item.category
     const tdSize = document.createElement("td")
-    tdSize.className = probingUrls.has(item.url) ? "size pending" : "size"
+    tdSize.className = probingUrls.has(item.url)
+      ? "size pending px-2 py-1.5 border-b border-ext-surface text-left whitespace-nowrap tabular-nums text-slate-500"
+      : "size px-2 py-1.5 border-b border-ext-surface text-left whitespace-nowrap tabular-nums text-slate-300"
     tdSize.textContent = renderSizeCellText(item.url)
     const tdUrl = document.createElement("td")
-    tdUrl.className = "url"
+    tdUrl.className =
+      "url px-2 py-1.5 border-b border-ext-surface text-left max-w-[440px] overflow-hidden text-ellipsis whitespace-nowrap text-ext-muted"
     tdUrl.title = item.url
     tdUrl.textContent = item.url
 

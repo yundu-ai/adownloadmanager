@@ -36,21 +36,26 @@ pub fn StepScope(
         path_exc_buf.set(format_pattern_list(&cfg.exclude_path_patterns));
     }
 
+    let card_cls = "px-3.5 py-[13px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-2.5";
+    let input_num_cls = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num";
+    let chip_active = "h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors";
+    let chip_idle = "h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent";
+
     rsx! {
-        div { class: "adm-sched-form", "data-testid": "grabber-step-3",
+        div { class: "flex flex-col gap-3", "data-testid": "grabber-step-3",
             // Depths & Domain Scope
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: card_cls,
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconGlobe { size: 15 }
                         span { "{g.depth_heading}" }
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.current_depth_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.current_depth_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "number",
                             min: "1",
                             max: "5",
@@ -63,10 +68,10 @@ pub fn StepScope(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.external_depth_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.external_depth_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "number",
                             min: "0",
                             max: "3",
@@ -81,9 +86,9 @@ pub fn StepScope(
                     }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{g.domain_scope_label}" }
-                    div { class: "adm-chip-group",
+                div { class: "flex flex-col gap-[5px] min-w-0",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.domain_scope_label}" }
+                    div { class: "flex flex-wrap gap-1.5",
                         for (scope, label, tid) in [
                             (GrabberDomainScope::SameHost, g.scope_same_host, "scope-same-host"),
                             (GrabberDomainScope::IncludeSubdomains, g.scope_subdomains, "scope-subdomains"),
@@ -92,7 +97,7 @@ pub fn StepScope(
                             button {
                                 key: "{tid}",
                                 r#type: "button",
-                                class: if cfg.domain_scope == scope { "adm-chip is-active" } else { "adm-chip" },
+                                class: if cfg.domain_scope == scope { chip_active } else { chip_idle },
                                 "data-testid": "{tid}",
                                 onclick: move |_| draft.write().domain_scope = scope,
                                 "{label}"
@@ -101,7 +106,7 @@ pub fn StepScope(
                     }
                 }
 
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-forbid-parent",
@@ -113,15 +118,15 @@ pub fn StepScope(
             }
 
             // Domain & Path Wildcards
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title", "{g.wildcards_heading}" }
+            div { class: card_cls,
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold", "{g.wildcards_heading}" }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.domain_include_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.domain_include_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-domain-include",
                             placeholder: "*.example.org, cdn.example.org",
@@ -133,10 +138,10 @@ pub fn StepScope(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.domain_exclude_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.domain_exclude_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-domain-exclude",
                             placeholder: "ads.*, tracker.*",
@@ -148,10 +153,10 @@ pub fn StepScope(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.path_include_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.path_include_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-path-include",
                             placeholder: "/docs/*, /assets/*",
@@ -163,10 +168,10 @@ pub fn StepScope(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.path_exclude_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.path_exclude_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-path-exclude",
                             placeholder: "/admin/*, */logout*",
@@ -179,22 +184,22 @@ pub fn StepScope(
                         }
                     }
                 }
-                span { class: "adm-field-hint", "{g.wildcard_hint}" }
+                span { class: "text-[11px] text-muted-foreground", "{g.wildcard_hint}" }
             }
 
             // Concurrency & Polite Delay
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: card_cls,
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconSliders { size: 15 }
                         span { "{g.politeness_heading}" }
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.max_concurrency_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.max_concurrency_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "number",
                             min: "1",
                             max: "8",
@@ -207,10 +212,10 @@ pub fn StepScope(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.polite_delay_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.polite_delay_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "number",
                             min: "0",
                             step: "50",

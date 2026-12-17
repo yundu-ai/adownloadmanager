@@ -398,7 +398,7 @@ fn ssr_renders_files_tab_quota_panel_and_global_power_modal_bilingually() {
         assert!(power_html.contains(cancel_power_btn));
         assert!(power_html.contains(power_action_txt));
         // Cross-queue DnD markers & dismissible toast notice banner
-        assert!(power_html.contains(r#"class="adm-queue-row is-drop-invalid""#));
+        assert!(power_html.contains("adm-queue-row is-drop-invalid"));
         assert!(power_html.contains(r#"data-testid="transient-notice-banner""#));
         assert!(power_html.contains("Blocked completed task"));
     }

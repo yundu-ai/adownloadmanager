@@ -8,6 +8,7 @@ catalog:
   "@cloudflare/workers-types": ^5.20261210.1
   "@gsap/react": ^2.1.2
   "@phosphor-icons/react": ^2.1.10
+  "@tailwindcss/cli": ^4.3.5
   "@tailwindcss/vite": ^4.3.5
   "@tanstack/react-query": ^5.108.7
   "@tanstack/react-router": ^1.171.0
@@ -33,6 +34,7 @@ catalog:
   zod: ^4.6.7
 
 allowBuilds:
+  "@parcel/watcher": false
   esbuild: true
   workerd: true
 
@@ -44,9 +46,5 @@ permissions:
 
 skills:
   dirs:
-    - .agent/skills
     - .agents/skills
     - .claude/skills
-    - .cursor/skills
-    - .gemini/skills
-    - .github/skills

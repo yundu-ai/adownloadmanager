@@ -6,25 +6,28 @@ use crate::i18n::{tr, Language};
 
 pub fn render_connection_table(segments: &[SegmentDto], lang: Language) -> Element {
     let s = tr(lang).inspector;
+    let th_cls = "sticky top-0 px-1.5 py-1 text-left border-b border-border whitespace-nowrap bg-sidebar text-muted-foreground font-semibold";
+    let td_cls = "px-1.5 py-1 text-left border-b border-border whitespace-nowrap";
+    let td_num_cls = "px-1.5 py-1 text-left border-b border-border whitespace-nowrap num";
 
     rsx! {
-        section { class: "adm-insp-section", "data-testid": "inspector-connection-table",
-            div { class: "adm-insp-section-head",
-                span { class: "adm-insp-section-title", "{s.connections_title}" }
-                span { class: "adm-insp-stat num", "{segments.len()}" }
+        section { class: "px-[11px] py-2.5 rounded-(--radius) border border-border bg-card flex flex-col gap-2", "data-testid": "inspector-connection-table",
+            div { class: "flex items-center justify-between gap-2",
+                span { class: "inline-flex items-center gap-[5px] text-xs font-semibold text-foreground", "{s.connections_title}" }
+                span { class: "text-[11px] text-muted-foreground num", "{segments.len()}" }
             }
             if segments.is_empty() {
-                div { class: "adm-insp-empty", "{s.no_connections}" }
+                div { class: "p-2 text-center text-[11.5px] text-muted-foreground", "{s.no_connections}" }
             } else {
-                div { class: "adm-conn-table-wrap",
-                    table { class: "adm-conn-table",
+                div { class: "max-h-[164px] overflow-auto rounded-sm border border-border",
+                    table { class: "w-full border-collapse text-[11px]",
                         thead {
                             tr {
-                                th { "{s.conn_id}" }
-                                th { "{s.conn_state}" }
-                                th { "{s.conn_downloaded}" }
-                                th { "{s.conn_speed}" }
-                                th { "{s.conn_range}" }
+                                th { class: th_cls, "{s.conn_id}" }
+                                th { class: th_cls, "{s.conn_state}" }
+                                th { class: th_cls, "{s.conn_downloaded}" }
+                                th { class: th_cls, "{s.conn_speed}" }
+                                th { class: th_cls, "{s.conn_range}" }
                             }
                         }
                         tbody {
@@ -42,11 +45,11 @@ pub fn render_connection_table(segments: &[SegmentDto], lang: Language) -> Eleme
                                     );
                                     rsx! {
                                         tr { key: "conn-{seg.id}",
-                                            td { class: "num", "{seg.id}" }
-                                            td { title: "{state_txt}", "{state_txt}" }
-                                            td { class: "num", "{format_bytes(seg.downloaded_bytes)}" }
-                                            td { class: "num", "{format_speed(seg.speed_bps)}" }
-                                            td { class: "num", title: "{seg.start}-{seg.end}", "{range_txt}" }
+                                            td { class: td_num_cls, "{seg.id}" }
+                                            td { class: td_cls, title: "{state_txt}", "{state_txt}" }
+                                            td { class: td_num_cls, "{format_bytes(seg.downloaded_bytes)}" }
+                                            td { class: td_num_cls, "{format_speed(seg.speed_bps)}" }
+                                            td { class: td_num_cls, title: "{seg.start}-{seg.end}", "{range_txt}" }
                                         }
                                     }
                                 }

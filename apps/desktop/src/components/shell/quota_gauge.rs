@@ -34,13 +34,13 @@ pub fn QuotaMiniGauge(
         };
         return rsx! {
             button {
-                class: "adm-nav-item",
+                class: "flex items-center justify-center p-1.5 w-full min-h-8 border-0 rounded-(--radius) bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors",
                 "data-testid": "quota-mini-gauge",
                 title: "{tooltip}",
                 onclick: move |_| {
                     state.write().open_scheduler_tab(SchedulerTab::Quota);
                 },
-                span { class: "adm-nav-icon", IconGauge { size: 16 } }
+                span { class: "inline-flex items-center justify-center shrink-0 opacity-90", IconGauge { size: 16 } }
             }
         };
     }
@@ -49,18 +49,18 @@ pub fn QuotaMiniGauge(
         let tooltip = format!("{} — {}", s.quota_disabled, sc.quota_gauge_click_hint);
         return rsx! {
             button {
-                class: "adm-quota-card",
+                class: "w-full text-left px-2.5 py-[9px] rounded-(--radius) border border-border bg-card flex flex-col gap-1.5 hover:border-primary hover:bg-accent transition-colors",
                 "data-testid": "quota-mini-gauge",
                 title: "{tooltip}",
                 onclick: move |_| {
                     state.write().open_scheduler_tab(SchedulerTab::Quota);
                 },
-                div { class: "adm-quota-header",
+                div { class: "flex items-center justify-between flex-wrap gap-[5px] text-[11.5px] font-semibold",
                     span { "{s.quota_title}" }
                     span { class: "num", "{s.quota_disabled}" }
                 }
-                div { class: "adm-quota-bar",
-                    div { class: "adm-quota-fill", style: "width: 0%" }
+                div { class: "h-1.5 rounded-full bg-muted overflow-hidden",
+                    div { class: "h-full rounded-full bg-primary transition-[width] duration-200", style: "width: 0%" }
                 }
             }
         };
@@ -70,13 +70,13 @@ pub fn QuotaMiniGauge(
     let pct_str = format_quota_usage_percent(q.used_bytes, q.limit_bytes, q.enabled);
     let reset_str = format_quota_reset_countdown(q.enabled, q.reset_in_secs, lang);
     let fill_class = if !q.enabled {
-        "adm-quota-fill"
+        "h-full rounded-full bg-primary transition-[width] duration-200"
     } else if pct >= 95 || q.has_paused_tasks() {
-        "adm-quota-fill is-full"
+        "h-full rounded-full bg-status-danger transition-[width] duration-200"
     } else if pct >= 75 {
-        "adm-quota-fill is-warning"
+        "h-full rounded-full bg-status-warning transition-[width] duration-200"
     } else {
-        "adm-quota-fill"
+        "h-full rounded-full bg-primary transition-[width] duration-200"
     };
 
     let usage_label = if q.enabled {
@@ -100,16 +100,18 @@ pub fn QuotaMiniGauge(
 
     rsx! {
         button {
-            class: "adm-quota-card",
+            class: "w-full text-left px-2.5 py-[9px] rounded-(--radius) border border-border bg-card flex flex-col gap-1.5 hover:border-primary hover:bg-accent transition-colors",
             "data-testid": "quota-mini-gauge",
             title: "{tooltip}",
             onclick: move |_| {
                 state.write().open_scheduler_tab(SchedulerTab::Quota);
             },
-            div { class: "adm-quota-header",
+            div { class: "flex items-center justify-between flex-wrap gap-[5px] text-[11.5px] font-semibold",
                 span { "{s.quota_title}" }
                 if q.has_paused_tasks() {
-                    span { class: "adm-pill-warn", "data-testid": "quota-paused-pill",
+                    span {
+                        class: "inline-flex items-center gap-1 min-h-[22px] px-[7px] py-px rounded-full bg-warning-soft text-status-warning border border-status-warning/35 text-[11px] font-semibold whitespace-nowrap shrink-0",
+                        "data-testid": "quota-paused-pill",
                         "{s.quota_paused_pill} ({q.quota_paused_task_ids.len()}) · {pct_str}"
                     }
                 } else if q.enabled {
@@ -118,13 +120,13 @@ pub fn QuotaMiniGauge(
                     span { class: "num", "{s.quota_disabled}" }
                 }
             }
-            div { class: "adm-quota-bar",
+            div { class: "h-1.5 rounded-full bg-muted overflow-hidden",
                 div {
                     class: "{fill_class}",
                     style: if q.enabled { format!("width: {pct}%") } else { "width: 0%".to_string() },
                 }
             }
-            div { class: "adm-quota-sub",
+            div { class: "flex items-center justify-between flex-wrap gap-1 text-[11px] text-muted-foreground",
                 span { class: "num", "{usage_label}" }
                 if q.enabled {
                     span { class: "num", "{s.quota_reset_prefix} {reset_str}" }

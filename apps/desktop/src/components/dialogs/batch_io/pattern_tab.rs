@@ -77,55 +77,55 @@ pub fn PatternTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let ipc_submit = ipc.clone();
 
     rsx! {
-        div { class: "adm-sched-form", "data-testid": "batch-tab-pattern",
-            div { class: "adm-field",
-                label { class: "adm-label", "{b.pattern_url_label}" }
+        div { class: "flex flex-col gap-3", "data-testid": "batch-tab-pattern",
+            div { class: "flex min-w-0 flex-col gap-1.5",
+                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{b.pattern_url_label}" }
                 input {
-                    class: "adm-input num",
+                    class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                     r#type: "text",
                     "data-testid": "input-batch-pattern",
                     placeholder: "{b.pattern_url_placeholder}",
                     value: "{template}",
                     oninput: move |evt| template.set(evt.value()),
                 }
-                span { class: "adm-field-hint", "{b.pattern_syntax_hint}" }
+                span { class: "text-[11px] text-muted-foreground", "{b.pattern_syntax_hint}" }
             }
 
             if let Some(err) = pattern_err {
-                div { class: "adm-batch-error", "data-testid": "batch-pattern-error",
+                div { class: "flex items-center gap-1.5 rounded border border-status-danger/45 bg-danger-soft px-2.5 py-2 text-xs text-status-danger", "data-testid": "batch-pattern-error",
                     IconAlertTriangle { size: 14 }
                     span { "{err}" }
                 }
             }
 
-            div { class: "adm-form-row-between",
-                span { class: "adm-pill-info num", "data-testid": "batch-pattern-count",
+            div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                span { class: "inline-flex h-6 items-center gap-1 rounded-full bg-info-soft px-2 text-[11px] font-semibold text-status-info num", "data-testid": "batch-pattern-count",
                     "{b.pattern_count_prefix}: {total_count}"
                 }
                 if total_count > 100 {
-                    span { class: "adm-field-hint", "{b.pattern_preview_cap_hint}" }
+                    span { class: "text-[11px] text-muted-foreground", "{b.pattern_preview_cap_hint}" }
                 }
             }
 
             // First-100 Live Preview Table
-            div { class: "adm-batch-preview-wrap", "data-testid": "batch-pattern-preview",
+            div { class: "max-h-[190px] overflow-y-auto rounded-md border border-border bg-background", "data-testid": "batch-pattern-preview",
                 if expanded_urls.is_empty() {
-                    div { class: "adm-insp-empty", "{b.pattern_empty_preview}" }
+                    div { class: "p-2 text-center text-[11.5px] text-muted-foreground", "{b.pattern_empty_preview}" }
                 } else {
                     for (idx, url) in expanded_urls.iter().take(100).enumerate() {
-                        div { key: "pat-{idx}", class: "adm-clipboard-row",
-                            span { class: "adm-clipboard-idx num", "{idx + 1}" }
-                            span { class: "adm-clipboard-url num", title: "{url}", "{url}" }
+                        div { key: "pat-{idx}", class: "flex items-center gap-2 border-b border-border px-2.5 py-1.5 text-[11.5px] last:border-b-0",
+                            span { class: "w-6 shrink-0 text-right text-muted-foreground num", "{idx + 1}" }
+                            span { class: "min-w-0 flex-1 truncate num", title: "{url}", "{url}" }
                         }
                     }
                 }
             }
 
             // Optional Referer & Server Credentials
-            div { class: "adm-field",
-                label { class: "adm-label", "{b.referer_label}" }
+            div { class: "flex min-w-0 flex-col gap-1.5",
+                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{b.referer_label}" }
                 input {
-                    class: "adm-input num",
+                    class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                     r#type: "url",
                     "data-testid": "input-batch-referer",
                     placeholder: "https://example.org/",
@@ -134,11 +134,11 @@ pub fn PatternTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 }
             }
 
-            div { class: "adm-field",
-                label { class: "adm-label", "{b.credentials_heading}" }
-                div { class: "adm-form-grid-2",
+            div { class: "flex min-w-0 flex-col gap-1.5",
+                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{b.credentials_heading}" }
+                div { class: "grid grid-cols-2 gap-2.5",
                     input {
-                        class: "adm-input",
+                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         r#type: "text",
                         "data-testid": "input-batch-username",
                         placeholder: "{b.username_label}",
@@ -146,7 +146,7 @@ pub fn PatternTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         oninput: move |evt| username.set(evt.value()),
                     }
                     input {
-                        class: "adm-input",
+                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         r#type: "password",
                         "data-testid": "input-batch-password",
                         placeholder: "{b.password_label}",
@@ -157,11 +157,11 @@ pub fn PatternTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             // Category & Queue Selectors
-            div { class: "adm-form-grid-2",
-                div { class: "adm-field",
-                    label { class: "adm-label", "{d.category_label}" }
+            div { class: "grid grid-cols-2 gap-2.5",
+                div { class: "flex min-w-0 flex-col gap-1.5",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.category_label}" }
                     select {
-                        class: "adm-select",
+                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         "data-testid": "select-batch-pattern-category",
                         value: "{category_name}",
                         onchange: move |evt| category_name.set(evt.value()),
@@ -171,10 +171,10 @@ pub fn PatternTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         }
                     }
                 }
-                div { class: "adm-field",
-                    label { class: "adm-label", "{d.queue_label}" }
+                div { class: "flex min-w-0 flex-col gap-1.5",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.queue_label}" }
                     select {
-                        class: "adm-select",
+                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         "data-testid": "select-batch-pattern-queue",
                         value: "{queue_id}",
                         onchange: move |evt| queue_id.set(evt.value()),
@@ -185,10 +185,10 @@ pub fn PatternTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 }
             }
 
-            div { class: "adm-sched-save-bar",
+            div { class: "flex items-center justify-end gap-2 pt-1",
                 button {
                     r#type: "button",
-                    class: "adm-btn adm-btn-primary",
+                    class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                     disabled: total_count == 0,
                     "data-testid": "btn-submit-batch-pattern",
                     onclick: move |_| {

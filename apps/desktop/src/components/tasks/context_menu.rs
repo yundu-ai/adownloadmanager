@@ -77,23 +77,28 @@ pub fn TaskContextMenu(
     let ipc_refresh = ipc.clone();
     let ipc_redl = ipc.clone();
     let ipc_clear = ipc.clone();
+    let item_cls = "flex items-center gap-2 w-full px-[9px] py-1.5 border-0 rounded-sm bg-transparent text-popover-foreground text-[12.5px] text-left hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+    let item_disabled_cls = "flex items-center gap-2 w-full px-[9px] py-1.5 border-0 rounded-sm bg-transparent text-popover-foreground text-[12.5px] text-left opacity-45 cursor-not-allowed transition-colors";
+    let item_danger_cls = "flex items-center gap-2 w-full px-[9px] py-1.5 border-0 rounded-sm bg-transparent text-status-danger text-[12.5px] text-left hover:bg-danger-soft disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+    let sep_cls = "h-px my-1 mx-0.5 bg-border";
+    let submenu_cls = "absolute -top-1 left-[calc(100%+4px)] min-w-[184px] max-h-[260px] overflow-y-auto p-[5px] rounded-lg border border-border bg-popover shadow-[0_12px_28px_oklch(0_0_0/20%)] flex flex-col gap-0.5";
 
     rsx! {
         div {
-            class: "adm-menu-backdrop",
+            class: "fixed inset-0 z-60",
             onclick: move |_| menu_state.set(None),
             oncontextmenu: move |evt| {
                 evt.prevent_default();
                 menu_state.set(None);
             },
             div {
-                class: "adm-context-menu",
+                class: "fixed z-61 min-w-[224px] p-[5px] rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_14px_36px_oklch(0_0_0/20%)] flex flex-col gap-0.5",
                 "data-testid": "task-context-menu",
                 style: "left: {menu_x}px; top: {menu_y}px;",
                 onclick: move |evt| evt.stop_propagation(),
 
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     "data-testid": "ctx-progress-window",
                     onclick: move |_| {
                         state.write().request_progress_window(tid_prog.clone());
@@ -103,7 +108,7 @@ pub fn TaskContextMenu(
                     span { "{cm.open_progress_window}" }
                 }
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     onclick: move |_| {
                         ipc_open.send(MessageBody::OpenTaskFile { task_id: tid_open.clone() });
                         menu_state.set(None);
@@ -112,7 +117,7 @@ pub fn TaskContextMenu(
                     span { "{cm.open_file}" }
                 }
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     onclick: move |_| {
                         ipc_reveal.send(MessageBody::RevealTaskInFolder { task_id: tid_reveal.clone() });
                         menu_state.set(None);
@@ -121,7 +126,7 @@ pub fn TaskContextMenu(
                     span { "{cm.reveal_in_folder}" }
                 }
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     onclick: move |_| {
                         let _ = write_clipboard_text(&primary_url);
                         menu_state.set(None);
@@ -131,7 +136,7 @@ pub fn TaskContextMenu(
                 }
                 if !primary_is_unfinished && is_video_download_task(&primary_for_publish) {
                     button {
-                        class: "adm-menu-item",
+                        class: item_cls,
                         "data-testid": "ctx-publish-platform",
                         onclick: move |_| {
                             let seed = PublishDraftSeed::from_download_task(&primary_for_publish);
@@ -143,10 +148,10 @@ pub fn TaskContextMenu(
                     }
                 }
 
-                div { class: "adm-menu-sep" }
+                div { class: sep_cls }
 
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     "data-testid": "ctx-properties",
                     onclick: move |_| {
                         state.write().open_dialog(ActiveDialog::TaskProperties {
@@ -159,7 +164,7 @@ pub fn TaskContextMenu(
                 }
                 if primary_is_unfinished {
                     button {
-                        class: "adm-menu-item",
+                        class: item_cls,
                         "data-testid": "ctx-address-refresh",
                         onclick: move |_| {
                             if primary_refreshing {
@@ -180,7 +185,7 @@ pub fn TaskContextMenu(
                     }
                 }
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     onclick: move |_| {
                         for tid in ids_redl.iter() {
                             ipc_redl.send(MessageBody::RedownloadTask { task_id: tid.clone() });
@@ -192,25 +197,25 @@ pub fn TaskContextMenu(
                     span { "{cm.redownload}" }
                 }
 
-                div { class: "adm-menu-sep" }
+                div { class: sep_cls }
 
                 // Submenu: Move to Category
                 div {
-                    class: "adm-menu-sub-wrap",
+                    class: "relative",
                     button {
-                        class: "adm-menu-item has-sub",
+                        class: item_cls,
                         onclick: move |_| {
                             let next = if *sub_open.read() == Some("cat") { None } else { Some("cat") };
                             sub_open.set(next);
                         },
                         IconFolder { size: 14 }
                         span { "{cm.move_to_category}" }
-                        span { class: "adm-menu-caret", "▸" }
+                        span { class: "ml-auto text-muted-foreground text-[11px]", "▸" }
                     }
                     if *sub_open.read() == Some("cat") {
-                        div { class: "adm-submenu", "data-testid": "ctx-submenu-category",
+                        div { class: submenu_cls, "data-testid": "ctx-submenu-category",
                             if categories.is_empty() {
-                                div { class: "adm-menu-hint", "{cm.no_categories}" }
+                                div { class: "px-[9px] py-1.5 text-[11.5px] text-muted-foreground", "{cm.no_categories}" }
                             } else {
                                 for cat in categories.into_iter() {
                                     {
@@ -220,7 +225,7 @@ pub fn TaskContextMenu(
                                         rsx! {
                                             button {
                                                 key: "ctx-cat-{cat.id}",
-                                                class: "adm-menu-item",
+                                                class: item_cls,
                                                 onclick: move |_| {
                                                     for tid in ids_c.iter() {
                                                         ipc_c.send(MessageBody::MoveTask {
@@ -244,9 +249,9 @@ pub fn TaskContextMenu(
 
                 // Submenu: Move to Queue (enforces completed -> Sync Queue ONLY)
                 div {
-                    class: "adm-menu-sub-wrap",
+                    class: "relative",
                     button {
-                        class: "adm-menu-item has-sub",
+                        class: item_cls,
                         "data-testid": "ctx-move-queue-trigger",
                         onclick: move |_| {
                             let next = if *sub_open.read() == Some("queue") { None } else { Some("queue") };
@@ -254,10 +259,10 @@ pub fn TaskContextMenu(
                         },
                         IconQueueDownload { size: 14 }
                         span { "{cm.move_to_queue}" }
-                        span { class: "adm-menu-caret", "▸" }
+                        span { class: "ml-auto text-muted-foreground text-[11px]", "▸" }
                     }
                     if *sub_open.read() == Some("queue") {
-                        div { class: "adm-submenu", "data-testid": "ctx-submenu-queue",
+                        div { class: submenu_cls, "data-testid": "ctx-submenu-queue",
                             for (queue, allowed) in queues_with_allowed.into_iter() {
                                 {
                                     let qid = queue.queue_id.clone();
@@ -268,7 +273,7 @@ pub fn TaskContextMenu(
                                     rsx! {
                                         button {
                                             key: "ctx-q-{qid}",
-                                            class: if allowed { "adm-menu-item" } else { "adm-menu-item is-disabled" },
+                                            class: if allowed { item_cls } else { item_disabled_cls },
                                             disabled: !allowed,
                                             title: "{hint}",
                                             "data-queue-allowed": if allowed { "true" } else { "false" },
@@ -301,7 +306,7 @@ pub fn TaskContextMenu(
                 }
 
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     "data-testid": "ctx-batch-save-dir",
                     onclick: move |_| {
                         state.write().open_dialog(ActiveDialog::BatchSaveDir {
@@ -313,10 +318,10 @@ pub fn TaskContextMenu(
                     span { "{cm.batch_save_dir}" }
                 }
 
-                div { class: "adm-menu-sep" }
+                div { class: sep_cls }
 
                 button {
-                    class: "adm-menu-item",
+                    class: item_cls,
                     "data-testid": "ctx-clear-completed",
                     onclick: move |_| {
                         ipc_clear.send_and_refresh_tasks(MessageBody::ClearCompletedTasks {
@@ -328,7 +333,7 @@ pub fn TaskContextMenu(
                     span { "{cm.clear_completed}" }
                 }
                 button {
-                    class: "adm-menu-item is-danger",
+                    class: item_danger_cls,
                     "data-testid": "ctx-delete-tasks",
                     onclick: move |_| {
                         state.write().open_dialog(ActiveDialog::DeleteTasks {

@@ -84,21 +84,21 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     };
 
     rsx! {
-        div { class: "adm-settings-pane adm-plugins-pane", "data-testid": "settings-tab-plugins",
+        div { class: "max-w-[980px] flex flex-col gap-3.5", "data-testid": "settings-tab-plugins",
             // 1. Top Toolbar: Reload, Import Folder, Import Zip & Manual Path
-            section { class: "adm-settings-card", "data-testid": "plugins-toolbar",
-                div { class: "adm-settings-card-head",
+            section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]", "data-testid": "plugins-toolbar",
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title",
+                        h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                             IconPuzzle { size: 15 }
                             span { "{p.title}" }
                         }
-                        p { class: "adm-settings-card-desc", "{p.subtitle}" }
+                        p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{p.subtitle}" }
                     }
-                    div { class: "adm-plugins-toolbar-actions",
-                        span { class: "adm-nav-count num", "{p.version_prefix} v{version} · {count} {p.count_suffix}" }
+                    div { class: "flex items-center gap-2 flex-wrap",
+                        span { class: "text-[11px] text-muted-foreground px-1.5 py-px rounded-full bg-muted shrink-0 num", "{p.version_prefix} v{version} · {count} {p.count_suffix}" }
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                             "data-testid": "btn-reload-plugins",
                             onclick: move |_| {
                                 let ipc_c = ipc_reload.clone();
@@ -125,7 +125,7 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             span { "{p.btn_reload}" }
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                             "data-testid": "btn-import-plugin-folder",
                             onclick: move |_| {
                                 if let Some(dir) = rfd::FileDialog::new()
@@ -147,7 +147,7 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             span { "{p.btn_import_folder}" }
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                             "data-testid": "btn-import-plugin-zip",
                             onclick: move |_| {
                                 if let Some(file) = rfd::FileDialog::new()
@@ -172,9 +172,9 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                 }
 
-                div { class: "adm-plugins-import-row",
+                div { class: "flex items-center gap-2 flex-wrap",
                     input {
-                        class: "adm-input num",
+                        class: "flex-1 min-w-[220px] h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                         r#type: "text",
                         placeholder: "{p.import_path_placeholder}",
                         "data-testid": "inp-import-plugin-path",
@@ -183,7 +183,7 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             state.write().plugins.import_path_input = evt.value();
                         },
                     }
-                    label { class: "adm-check-label",
+                    label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-import-plugin-overwrite",
@@ -193,7 +193,7 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         span { "{p.lbl_overwrite}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed",
                         disabled: !can_import_text,
                         "data-testid": "btn-import-plugin-path",
                         onclick: move |_| {
@@ -214,14 +214,14 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 if let Some((ok, msg)) = feedback_text {
                     div {
                         class: if ok {
-                            "adm-plugins-feedback is-ok"
+                            "flex items-center justify-between gap-2.5 px-3 py-[9px] rounded-(--radius) border border-status-ok/40 bg-accent-soft text-status-ok text-xs font-medium"
                         } else {
-                            "adm-plugins-feedback is-err"
+                            "flex items-center justify-between gap-2.5 px-3 py-[9px] rounded-(--radius) border border-status-danger/40 bg-danger-soft text-status-danger text-xs font-medium"
                         },
                         "data-testid": "plugins-action-feedback",
                         span { "{msg}" }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                             title: "{p.dismiss_feedback}",
                             onclick: move |_| state.write().plugins.clear_feedback(),
                             IconX { size: 12 }
@@ -231,7 +231,7 @@ pub fn PluginsTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             // 2. Split List + Detail Layout
-            div { class: "adm-plugins-split",
+            div { class: "grid grid-cols-1 min-[961px]:grid-cols-[minmax(250px,320px)_minmax(0,1fr)] gap-3.5 items-start",
                 PluginList { state, ipc: ipc.clone() }
                 PluginDetail { state, ipc }
             }

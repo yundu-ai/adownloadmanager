@@ -233,7 +233,7 @@ fn ssr_renders_english_localization_and_theme_preset_density_attributes() {
 
     let html = render_state_html(state);
 
-    assert!(html.contains(r#"class="adm-shell dark""#));
+    assert!(html.contains("adm-shell dark "));
     assert!(html.contains(r#"data-theme="dark""#));
     assert!(html.contains(r#"data-preset="high_contrast""#));
     assert!(html.contains(r#"data-density="compact""#));

@@ -21,7 +21,7 @@ pub fn GrabberTreeView(
     let g = tr(lang).grabber;
 
     rsx! {
-        div { class: "adm-grab-tree", "data-testid": "grabber-view-tree",
+        div { class: "px-3 py-2 flex flex-col gap-0.5", "data-testid": "grabber-view-tree",
             FolderBranch {
                 node: root,
                 depth: 0,
@@ -50,10 +50,12 @@ fn FolderBranch(
     let total_files = collect_subtree_urls(&node).len();
     let indent_px = depth * 18;
 
+    let tristate_active = "w-4 h-4 rounded-[3px] shrink-0 p-0 border-[1.5px] border-primary bg-primary inline-flex items-center justify-center text-[10px] font-bold text-primary-foreground";
+    let tristate_idle = "w-4 h-4 rounded-[3px] shrink-0 p-0 border-[1.5px] border-input bg-background inline-flex items-center justify-center text-[10px] font-bold text-primary-foreground";
     let (chk_cls, chk_glyph, chk_attr) = match check_state {
-        FolderCheckState::Checked => ("adm-grab-tristate is-checked", "✓", "checked"),
-        FolderCheckState::Partial => ("adm-grab-tristate is-partial", "−", "partial"),
-        FolderCheckState::Unchecked => ("adm-grab-tristate", "", "unchecked"),
+        FolderCheckState::Checked => (tristate_active, "✓", "checked"),
+        FolderCheckState::Partial => (tristate_active, "−", "partial"),
+        FolderCheckState::Unchecked => (tristate_idle, "", "unchecked"),
     };
 
     let node_for_toggle = node.clone();
@@ -65,14 +67,14 @@ fn FolderBranch(
     };
 
     rsx! {
-        div { class: "adm-grab-tree-branch",
+        div {
             div {
-                class: "adm-grab-tree-row is-folder",
+                class: "flex items-center justify-start gap-[7px] min-h-[30px] px-2 py-[3px] rounded-sm text-[12.5px] font-semibold hover:bg-accent",
                 style: "padding-left: {indent_px + 6}px;",
                 "data-testid": "{folder_testid}",
                 button {
                     r#type: "button",
-                    class: "adm-grab-tree-toggle",
+                    class: "w-[18px] h-[18px] border-0 bg-transparent p-0 text-muted-foreground inline-flex items-center justify-center",
                     onclick: move |_| {
                         let mut c = collapsed.write();
                         if c.contains(&path_for_collapse) {
@@ -98,15 +100,15 @@ fn FolderBranch(
                     },
                     "{chk_glyph}"
                 }
-                span { class: "adm-nav-icon",
+                span { class: "inline-flex items-center justify-center shrink-0 opacity-90",
                     if is_collapsed {
                         IconFolder { size: 14 }
                     } else {
                         IconFolderOpen { size: 14 }
                     }
                 }
-                span { class: "adm-grab-tree-name", "{display_name}" }
-                span { class: "adm-grab-tree-meta num", "{total_files}" }
+                span { class: "truncate", "{display_name}" }
+                span { class: "ml-auto inline-flex items-center gap-2 text-[11px] text-muted-foreground shrink-0 num", "{total_files}" }
             }
 
             if !is_collapsed {
@@ -134,7 +136,7 @@ fn FolderBranch(
                         rsx! {
                             label {
                                 key: "leaf-{furl}",
-                                class: "adm-grab-tree-row",
+                                class: "flex items-center justify-start gap-[7px] min-h-[30px] px-2 py-[3px] rounded-sm text-[12.5px] hover:bg-accent",
                                 style: "padding-left: {file_indent}px;",
                                 "data-testid": "tree-file-{file.filename}",
                                 input {
@@ -149,9 +151,9 @@ fn FolderBranch(
                                         }
                                     },
                                 }
-                                span { class: "adm-grab-tree-name", title: "{file.url}", "{file.filename}" }
-                                span { class: "adm-grab-tree-meta",
-                                    span { class: "adm-cat-pill", "{file.resource_kind}" }
+                                span { class: "truncate", title: "{file.url}", "{file.filename}" }
+                                span { class: "ml-auto inline-flex items-center gap-2 text-[11px] text-muted-foreground shrink-0",
+                                    span { class: "inline-flex items-center max-w-full px-[7px] py-px rounded-sm bg-muted text-foreground text-[11px] font-medium overflow-hidden text-ellipsis", "{file.resource_kind}" }
                                     span { class: "num", "{size_str}" }
                                     span { class: "num", "d{file.depth}" }
                                 }

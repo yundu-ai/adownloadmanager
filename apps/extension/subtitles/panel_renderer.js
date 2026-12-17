@@ -52,19 +52,18 @@
 
       this.subTrackIndex.clear()
       const wrap = document.createElement("div")
-      wrap.className = "adm-sub-sec"
-      wrap.style.cssText = "border-top:1px solid #334155;margin-top:6px;padding-top:6px;"
+      wrap.className = "adm-sub-sec border-t border-slate-700 mt-1.5 pt-1.5"
 
       function renderGroupInto(targetEl, heading, tracks) {
         if (!tracks || tracks.length === 0) return
         const h = document.createElement("div")
-        h.style.cssText = "font-size:11px;color:#94a3b8;margin:4px 0 2px;font-weight:600;"
+        h.className = "text-[11px] text-slate-400 mt-1 mb-0.5 font-semibold"
         h.textContent = heading
         targetEl.appendChild(h)
         for (const t of tracks) {
           this.subTrackIndex.set(t.id, t)
           const row = document.createElement("label")
-          row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 4px;font-size:12px;cursor:pointer;"
+          row.className = "flex items-center gap-1.5 px-1 py-0.5 text-xs cursor-pointer"
           const cb = document.createElement("input")
           cb.type = "checkbox"
           cb.checked = this.selectedSubIds.has(t.id)
@@ -88,8 +87,7 @@
         if (subModel.autoTranslated.totalAvailable > subModel.autoTranslated.pinned.length) {
           const toggle = document.createElement("button")
           toggle.type = "button"
-          toggle.style.cssText =
-            "background:#334155;color:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;font-size:11px;cursor:pointer;margin:4px 0;"
+          toggle.className = "bg-slate-700 text-slate-200 border-0 rounded px-2 py-0.5 text-[11px] cursor-pointer my-1"
           toggle.textContent = this.moreLangsOpen
             ? "收起更多翻译语言"
             : `更多语言… (${subModel.autoTranslated.totalAvailable})`
@@ -102,8 +100,8 @@
             const search = document.createElement("input")
             search.placeholder = "搜索语言名称或代码…"
             search.value = this.translateSearch
-            search.style.cssText =
-              "width:100%;box-sizing:border-box;margin:4px 0;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:4px;padding:4px 6px;font-size:11px;"
+            search.className =
+              "w-full box-border my-1 bg-slate-800 text-slate-50 border border-slate-700 rounded px-1.5 py-1 text-[11px]"
             const moreListEl = document.createElement("div")
             // Update only the filtered list container on input so the search box retains focus.
             search.addEventListener("input", () => {
@@ -123,7 +121,7 @@
 
       if (!subModel.totalCount && subModel.autoTranslated.pinned.length === 0) {
         const empty = document.createElement("div")
-        empty.style.cssText = "color:#64748b;font-size:11px;margin:2px 0;"
+        empty.className = "text-slate-500 text-[11px] my-0.5"
         empty.textContent = "暂未嗅探到字幕轨，可使用 DownSub 兜底获取。"
         wrap.appendChild(empty)
       }
@@ -131,8 +129,8 @@
       const selected = this.getSelectedTracks()
       if (hasVideo && selected.length > 0) {
         const modeSel = document.createElement("select")
-        modeSel.style.cssText =
-          "width:100%;box-sizing:border-box;margin:4px 0;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:4px;padding:4px 6px;font-size:11px;"
+        modeSel.className =
+          "w-full box-border my-1 bg-slate-800 text-slate-50 border border-slate-700 rounded px-1.5 py-1 text-[11px]"
         for (const [val, txt] of [
           ["sidecar", "随视频保存同名侧车字幕 (.srt/.vtt)"],
           ["soft_embed", "随视频 FFmpeg 无损软封装"],
@@ -151,7 +149,7 @@
 
       if (root.AdmSubtitlePanelModel?.canEnableBilingualMerge(selected)) {
         const biRow = document.createElement("label")
-        biRow.style.cssText = "display:flex;align-items:center;gap:6px;padding:3px 4px;font-size:12px;cursor:pointer;"
+        biRow.className = "flex items-center gap-1.5 px-1 py-0.5 text-xs cursor-pointer"
         const biCb = document.createElement("input")
         biCb.type = "checkbox"
         biCb.checked = this.bilingualMerge
@@ -167,12 +165,11 @@
       }
 
       const actions = document.createElement("div")
-      actions.style.cssText = "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"
+      actions.className = "flex gap-1.5 mt-1.5 flex-wrap"
       if (selected.length > 0) {
         const dlBtn = document.createElement("button")
         dlBtn.type = "button"
-        dlBtn.style.cssText =
-          "flex:1;background:#2563eb;color:#fff;border:0;border-radius:4px;padding:5px 8px;font-size:12px;cursor:pointer;"
+        dlBtn.className = "flex-1 bg-blue-600 text-white border-0 rounded px-2 py-1 text-xs cursor-pointer"
         dlBtn.textContent = `单独下载已选字幕 (${selected.length})`
         dlBtn.addEventListener("click", () => {
           chrome.runtime
@@ -200,9 +197,9 @@
       if (pageUrl && /^https?:\/\//i.test(pageUrl)) {
         const dsBtn = document.createElement("button")
         dsBtn.type = "button"
-        dsBtn.style.cssText = this.highlightDownSub
-          ? "background:#d97706;color:#fff;border:0;border-radius:4px;padding:5px 8px;font-size:11px;font-weight:600;cursor:pointer;"
-          : "background:#334155;color:#e2e8f0;border:0;border-radius:4px;padding:5px 8px;font-size:11px;cursor:pointer;"
+        dsBtn.className = this.highlightDownSub
+          ? "bg-amber-600 text-white border-0 rounded px-2 py-1 text-[11px] font-semibold cursor-pointer"
+          : "bg-slate-700 text-slate-200 border-0 rounded px-2 py-1 text-[11px] cursor-pointer"
         dsBtn.textContent = "通过 DownSub 下载字幕"
         dsBtn.addEventListener("click", () => {
           this.highlightDownSub = false

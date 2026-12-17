@@ -113,12 +113,12 @@ export function SandboxPermissionsCard({ title, body }: { title: string; body: s
                     aria-checked={isOn}
                     aria-label={item.label}
                     onClick={() => togglePermission(item.id)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent p-0.5 active:scale-[0.95] motion-safe:transition-[background-color,transform] motion-safe:duration-150 motion-safe:ease-[var(--ease-out)] ${
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent p-0.5 active:scale-[0.95] motion-safe:transition-[background-color,transform] motion-safe:duration-150 motion-safe:ease-out ${
                       isOn ? "bg-primary" : "bg-secondary"
                     }`}
                   >
                     <span
-                      className={`block size-4 rounded-full shadow-xs motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-[var(--ease-out)] ${
+                      className={`block size-4 rounded-full shadow-xs motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out ${
                         isOn ? "translate-x-4 bg-primary-foreground" : "translate-x-0 bg-foreground/75"
                       }`}
                     />

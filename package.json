@@ -13,14 +13,18 @@
     "fmt:check": "oxfmt --check",
     "schemas:sync": "pnpm --filter @adm/plugin-contract run sync-schemas",
     "schemas:check": "pnpm --filter @adm/plugin-contract run check-schemas",
+    "styles:sync": "node scripts/sync-tailwind.mjs",
+    "styles:check": "node scripts/sync-tailwind.mjs --check",
     "db:generate": "pnpm --filter @adm/db run generate",
     "db:migrate:local": "pnpm --filter @adm/web run db:migrate:local"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
     "@types/node": "catalog:",
-    "fast-check": "5.0.0-beta.2",
+    "fast-check": "^5.0.0-beta.2",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "tailwindcss": "^4.3.5",
     "typescript": "catalog:"
   },
   "engines": {

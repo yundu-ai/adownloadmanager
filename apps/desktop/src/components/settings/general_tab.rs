@@ -42,25 +42,41 @@ pub fn GeneralTab(
         "#15803d".to_string()
     };
 
+    let card = "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]";
+    let card_title = "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]";
+    let field = "flex flex-col gap-[5px] min-w-0";
+    let lbl = "text-[11.5px] font-semibold text-muted-foreground";
+    let hint = "text-[11px] text-muted-foreground";
+    let chk_lbl = "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer";
+    let inp = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let inp_flex = "flex-1 min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let chip_idle = "h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent";
+    let chip_active = "h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors";
+    let swatch_idle = "inline-flex items-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-border bg-background text-[11.5px]";
+    let swatch_active = "inline-flex items-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-primary ring-1 ring-primary bg-background text-[11.5px] font-semibold";
+    let btn_subtle = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_subtle_sm = "inline-flex items-center justify-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-border bg-card text-foreground text-xs font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_primary_sm = "inline-flex items-center justify-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-primary bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap transition-colors hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-general",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-general",
             // 1. Appearance, Theme, Presets, Accent Color, Density, Typography & Reduced Motion
-            section { class: "adm-settings-card",
-                div { class: "adm-settings-card-head",
+            section { class: card,
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title",
+                        h3 { class: card_title,
                             IconPalette { size: 15 }
                             span { "{t.sec_appearance}" }
                         }
-                        p { class: "adm-settings-card-desc", "{t.sec_appearance_desc}" }
+                        p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{t.sec_appearance_desc}" }
                     }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_language}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_language}" }
                         select {
-                            class: "adm-select",
+                            class: inp,
                             "data-testid": "sel-setting-language",
                             value: "{snap.language}",
                             onchange: move |evt| {
@@ -73,16 +89,16 @@ pub fn GeneralTab(
                         }
                     }
 
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_theme}" }
-                        div { class: "adm-chip-group",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_theme}" }
+                        div { class: "flex flex-wrap gap-1.5",
                             for (mode, label) in [
                                 (ThemeMode::System, t.theme_system),
                                 (ThemeMode::Light, t.theme_light),
                                 (ThemeMode::Dark, t.theme_dark),
                             ] {
                                 button {
-                                    class: if current_theme == mode { "adm-chip is-active" } else { "adm-chip" },
+                                    class: if current_theme == mode { chip_active } else { chip_idle },
                                     "data-testid": "btn-theme-{mode.as_str()}",
                                     onclick: move |_| {
                                         draft.write().ui_preferences.theme = mode.as_str().to_string();
@@ -95,17 +111,17 @@ pub fn GeneralTab(
                     }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_preset}" }
-                        div { class: "adm-chip-group",
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_preset}" }
+                        div { class: "flex flex-wrap gap-1.5",
                             for (mode, label) in [
                                 (VisualPreset::Modern, s.views.preset_modern),
                                 (VisualPreset::Classic, s.views.preset_classic),
                                 (VisualPreset::HighContrast, s.views.preset_high_contrast),
                             ] {
                                 button {
-                                    class: if current_preset == mode { "adm-chip is-active" } else { "adm-chip" },
+                                    class: if current_preset == mode { chip_active } else { chip_idle },
                                     "data-testid": "btn-preset-{mode.as_str()}",
                                     onclick: move |_| {
                                         draft.write().ui_preferences.preset = mode.as_str().to_string();
@@ -117,16 +133,16 @@ pub fn GeneralTab(
                         }
                     }
 
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_density}" }
-                        div { class: "adm-chip-group",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_density}" }
+                        div { class: "flex flex-wrap gap-1.5",
                             for (mode, label) in [
                                 (DensityMode::Compact, s.views.density_compact),
                                 (DensityMode::Comfortable, s.views.density_comfortable),
                                 (DensityMode::Spacious, s.views.density_spacious),
                             ] {
                                 button {
-                                    class: if current_density == mode { "adm-chip is-active" } else { "adm-chip" },
+                                    class: if current_density == mode { chip_active } else { chip_idle },
                                     "data-testid": "btn-density-{mode.as_str()}",
                                     onclick: move |_| {
                                         draft.write().ui_preferences.density = mode.as_str().to_string();
@@ -140,9 +156,9 @@ pub fn GeneralTab(
                 }
 
                 // Accent Color Presets + Custom Hex Input
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_accent_color}" }
-                    div { class: "adm-swatch-row",
+                div { class: field,
+                    label { class: lbl, "{t.lbl_accent_color}" }
+                    div { class: "flex items-center flex-wrap gap-2",
                         for &(name, hex) in ACCENT_PRESETS {
                             {
                                 let active = current_accent.eq_ignore_ascii_case(hex);
@@ -151,21 +167,21 @@ pub fn GeneralTab(
                                 rsx! {
                                     button {
                                         key: "swatch-{name}",
-                                        class: if active { "adm-swatch is-active" } else { "adm-swatch" },
+                                        class: if active { swatch_active } else { swatch_idle },
                                         onclick: move |_| {
                                             draft.write().ui_preferences.accent_color = hex.to_string();
                                             state.write().ui.accent_color = hex.to_string();
                                             accent_hex_input.set(hex.to_string());
                                             accent_error.set(false);
                                         },
-                                        span { class: "adm-swatch-dot", style: "background: {dot_color};" }
+                                        span { class: "w-3 h-3 rounded-full border border-black/20 shrink-0", style: "background: {dot_color};" }
                                         span { "{label}" }
                                     }
                                 }
                             }
                         }
                         input {
-                            class: "adm-color-picker",
+                            class: "w-[34px] h-[30px] p-0.5 rounded-(--radius) border border-input bg-background cursor-pointer",
                             r#type: "color",
                             value: "{picker_hex}",
                             oninput: move |evt| {
@@ -179,7 +195,7 @@ pub fn GeneralTab(
                             },
                         }
                         input {
-                            class: "adm-input adm-input-sm num",
+                            class: "min-w-0 h-7 px-[7px] rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 num",
                             style: "width: 112px;",
                             r#type: "text",
                             placeholder: "#15803d",
@@ -199,19 +215,19 @@ pub fn GeneralTab(
                         }
                     }
                     span {
-                        class: "adm-field-hint",
+                        class: hint,
                         style: if *accent_error.read() { "color: var(--status-danger);" } else { "" },
                         "{t.accent_custom_hint}"
                     }
                 }
 
                 // UI Font Family & Font Size (11..18px)
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_font_family}" }
-                        div { class: "adm-input-row",
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_font_family}" }
+                        div { class: "flex items-center gap-1.5 w-full",
                             select {
-                                class: "adm-select",
+                                class: inp_flex,
                                 "data-testid": "sel-font-preset",
                                 value: "{current_font}",
                                 onchange: move |evt| {
@@ -228,7 +244,7 @@ pub fn GeneralTab(
                                 }
                             }
                             input {
-                                class: "adm-input",
+                                class: inp_flex,
                                 r#type: "text",
                                 placeholder: "{t.font_system_default}",
                                 "data-testid": "inp-font-family",
@@ -242,9 +258,9 @@ pub fn GeneralTab(
                         }
                     }
 
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_font_size}: {current_font_size}px" }
-                        div { class: "adm-input-row",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_font_size}: {current_font_size}px" }
+                        div { class: "flex items-center gap-1.5 w-full",
                             input {
                                 style: "flex: 1;",
                                 r#type: "range",
@@ -266,7 +282,7 @@ pub fn GeneralTab(
                     }
                 }
 
-                label { class: "adm-check-label",
+                label { class: chk_lbl,
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-reduced-motion",
@@ -282,23 +298,23 @@ pub fn GeneralTab(
             }
 
             // 2. Default Download Directory & Native Window / Tray Integration
-            section { class: "adm-settings-card",
-                h3 { class: "adm-settings-card-title",
+            section { class: card,
+                h3 { class: card_title,
                     IconFolder { size: 15 }
                     span { "{t.sec_workspace}" }
                 }
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_download_dir}" }
-                    div { class: "adm-input-row",
+                div { class: field,
+                    label { class: lbl, "{t.lbl_download_dir}" }
+                    div { class: "flex items-center gap-1.5 w-full",
                         input {
-                            class: "adm-input num",
+                            class: "{inp_flex} num",
                             r#type: "text",
                             "data-testid": "inp-default-download-dir",
                             value: "{snap.download_dir}",
                             oninput: move |evt| draft.write().download_dir = evt.value(),
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: btn_subtle,
                             onclick: move |_| {
                                 let cur = draft.read().download_dir.clone();
                                 let initial = (!cur.trim().is_empty()).then(|| Path::new(cur.trim()));
@@ -311,8 +327,8 @@ pub fn GeneralTab(
                     }
                 }
 
-                div { class: "adm-form-grid-2",
-                    label { class: "adm-check-label",
+                div { class: "grid grid-cols-2 gap-2.5",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-close-to-tray",
@@ -321,7 +337,7 @@ pub fn GeneralTab(
                         }
                         span { "{t.lbl_close_to_tray}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-setting-clipboard-monitor",
@@ -330,7 +346,7 @@ pub fn GeneralTab(
                         }
                         span { "{t.lbl_clipboard_monitor}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-setting-drop-target",
@@ -339,7 +355,7 @@ pub fn GeneralTab(
                         }
                         span { "{t.lbl_drop_target}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-setting-show-complete",
@@ -348,7 +364,7 @@ pub fn GeneralTab(
                         }
                         span { "{t.lbl_show_complete_win}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-setting-progress-minimized",
@@ -361,19 +377,19 @@ pub fn GeneralTab(
             }
 
             // 3. Quick Update Settings & Manual Check
-            section { class: "adm-settings-card",
-                div { class: "adm-settings-card-head",
-                    h3 { class: "adm-settings-card-title",
+            section { class: card,
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
+                    h3 { class: card_title,
                         IconRefresh { size: 15 }
                         span { "{t.sec_quick_update}" }
                     }
-                    span { class: "adm-field-hint num",
+                    span { class: "{hint} num",
                         "{t.update_current_ver}: v{CURRENT_VERSION}"
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field adm-field-check-align",
-                        label { class: "adm-check-label",
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "{field} justify-end pb-[5px]",
+                        label { class: chk_lbl,
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-quick-update-enabled",
@@ -383,10 +399,10 @@ pub fn GeneralTab(
                             span { "{t.lbl_quick_update_enabled}" }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_quick_update_days}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_quick_update_days}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "1",
                             max: "90",
@@ -410,49 +426,50 @@ pub fn GeneralTab(
                         Some(ts) if ts > 0 => format_local_timestamp(ts as i64),
                         _ => t.update_never_checked.to_string(),
                     };
+                    let status_base = "inline-flex items-center gap-1.5 px-[9px] py-[5px] rounded-sm text-[11.5px] font-semibold";
                     rsx! {
-                        div { class: "adm-update-check-bar",
-                            div { class: "adm-update-check-meta",
-                                span { class: "adm-field-hint num",
+                        div { class: "flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-border",
+                            div { class: "inline-flex items-center gap-2 flex-wrap",
+                                span { class: "{hint} num",
                                     "{t.update_last_checked}: {last_label}"
                                 }
                                 match update_status {
                                     UpdateCheckStatus::Idle => rsx! {},
                                     UpdateCheckStatus::Checking => rsx! {
-                                        span { class: "adm-json-status", "data-testid": "update-status-checking",
+                                        span { class: status_base, "data-testid": "update-status-checking",
                                             "{t.update_checking}"
                                         }
                                     },
                                     UpdateCheckStatus::UpToDate { ref latest_version, .. } => rsx! {
-                                        span { class: "adm-json-status is-ok num", "data-testid": "update-status-uptodate",
+                                        span { class: "{status_base} bg-accent-soft text-status-ok num", "data-testid": "update-status-uptodate",
                                             IconCheckCircle { size: 13 }
                                             span { "{t.update_up_to_date} (v{latest_version})" }
                                         }
                                     },
                                     UpdateCheckStatus::Available(ref info) => rsx! {
-                                        span { class: "adm-json-status is-ok num", "data-testid": "update-status-available",
+                                        span { class: "{status_base} bg-accent-soft text-status-ok num", "data-testid": "update-status-available",
                                             IconCheckCircle { size: 13 }
                                             span { "{t.update_available_title}: v{info.latest_version}" }
                                         }
                                     },
                                     UpdateCheckStatus::Error(ref err) => rsx! {
-                                        span { class: "adm-json-status is-err", "data-testid": "update-status-error",
+                                        span { class: "{status_base} bg-danger-soft text-status-danger", "data-testid": "update-status-error",
                                             "{t.update_check_failed}: {err}"
                                         }
                                     },
                                 }
                             }
-                            div { class: "adm-update-check-actions",
+                            div { class: "inline-flex items-center gap-2 flex-wrap",
                                 if matches!(state.read().update_status, UpdateCheckStatus::Available(_)) {
                                     button {
-                                        class: "adm-btn adm-btn-primary adm-btn-sm",
+                                        class: btn_primary_sm,
                                         "data-testid": "btn-settings-open-update",
                                         onclick: move |_| state.write().open_dialog(ActiveDialog::UpdateAvailable),
                                         "{t.btn_view_update}"
                                     }
                                 }
                                 button {
-                                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                    class: btn_subtle_sm,
                                     disabled: checking,
                                     "data-testid": "btn-check-updates-now",
                                     onclick: move |_| trigger_manual_update_check(state),

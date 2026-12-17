@@ -19,6 +19,7 @@ pub fn GrabberNavSection(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
     let mut menu_state = use_signal(|| Option::<GrabberMenuState>::None);
 
     let snap = state.read();
+    let collapsed = snap.ui.sidebar_collapsed;
     let lang = snap.ui.language;
     let active_view = snap.ui.active_view;
     let active_pid = snap.ui.grabber_project_id.clone();
@@ -26,33 +27,43 @@ pub fn GrabberNavSection(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
     drop(snap);
 
     let g = tr(lang).grabber;
+    let nav_item_cls = |active: bool| -> &'static str {
+        match (collapsed, active) {
+            (true, true) => "flex items-center justify-center p-1.5 gap-2 w-full min-h-8 border-0 rounded-(--radius) bg-accent-soft text-primary font-semibold text-left transition-colors",
+            (true, false) => "flex items-center justify-center p-1.5 gap-2 w-full min-h-8 border-0 rounded-(--radius) bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground text-left transition-colors",
+            (false, true) => "flex items-center gap-2 w-full min-h-8 px-2 py-[5px] border-0 rounded-(--radius) bg-accent-soft text-primary font-semibold text-left transition-colors",
+            (false, false) => "flex items-center gap-2 w-full min-h-8 px-2 py-[5px] border-0 rounded-(--radius) bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground text-left transition-colors",
+        }
+    };
 
     rsx! {
-        div { class: "adm-nav-section", "data-testid": "sidebar-grabber-projects",
-            div { class: "adm-grab-nav-head",
-                div { class: "adm-nav-heading", "{g.sidebar_section_projects}" }
-                button {
-                    r#type: "button",
-                    class: "adm-mini-btn",
-                    title: "{g.new_project_btn}",
-                    "data-testid": "btn-sidebar-new-grabber",
-                    onclick: move |_| state.write().open_grabber_new(),
-                    IconPlus { size: 12 }
+        div { class: "flex flex-col gap-0.5", "data-testid": "sidebar-grabber-projects",
+            if !collapsed {
+                div { class: "flex items-center justify-between pr-1",
+                    div { class: "text-[11px] font-semibold tracking-[0.04em] uppercase text-muted-foreground px-2 pt-0.5 pb-1 truncate",
+                        "{g.sidebar_section_projects}"
+                    }
+                    button {
+                        r#type: "button",
+                        class: "inline-flex items-center justify-center w-[22px] h-[22px] p-0 rounded-sm border border-border bg-card text-muted-foreground text-[12px] leading-none hover:bg-accent hover:text-foreground disabled:opacity-35 disabled:cursor-not-allowed transition-colors",
+                        title: "{g.new_project_btn}",
+                        "data-testid": "btn-sidebar-new-grabber",
+                        onclick: move |_| state.write().open_grabber_new(),
+                        IconPlus { size: 12 }
+                    }
                 }
             }
 
             if projects.is_empty() {
                 button {
                     r#type: "button",
-                    class: if active_view == ActiveView::Grabber && active_pid.is_none() {
-                        "adm-nav-item is-active"
-                    } else {
-                        "adm-nav-item"
-                    },
+                    class: nav_item_cls(active_view == ActiveView::Grabber && active_pid.is_none()),
                     title: "{g.new_project_btn}",
                     onclick: move |_| state.write().open_grabber_new(),
-                    span { class: "adm-nav-icon", IconGlobe { size: 14 } }
-                    span { class: "adm-nav-label", "{g.sidebar_empty_projects}" }
+                    span { class: "inline-flex items-center justify-center shrink-0 opacity-90", IconGlobe { size: 14 } }
+                    if !collapsed {
+                        span { class: "flex-1 min-w-0 truncate text-[12.5px]", "{g.sidebar_empty_projects}" }
+                    }
                 }
             } else {
                 for project in projects.iter() {
@@ -72,17 +83,22 @@ pub fn GrabberNavSection(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
                         };
                         let res_count = project.resources.len();
                         let dot_cls = match project.state.as_str() {
-                            "crawling" => "adm-crawl-dot is-crawling",
-                            "completed" => "adm-crawl-dot is-completed",
-                            "stopped" => "adm-crawl-dot is-stopped",
-                            _ => "adm-crawl-dot",
+                            "crawling" => "w-[7px] h-[7px] rounded-full shrink-0 bg-status-success animate-pulse",
+                            "completed" => "w-[7px] h-[7px] rounded-full shrink-0 bg-primary",
+                            "stopped" => "w-[7px] h-[7px] rounded-full shrink-0 bg-status-warning",
+                            _ => "w-[7px] h-[7px] rounded-full shrink-0 bg-muted-foreground",
+                        };
+                        let count_cls = if is_selected {
+                            "text-[11px] px-1.5 py-px rounded-full bg-primary/18 text-primary shrink-0 num"
+                        } else {
+                            "text-[11px] text-muted-foreground px-1.5 py-px rounded-full bg-muted shrink-0 num"
                         };
 
                         rsx! {
                             button {
                                 key: "gproj-{pid}",
                                 r#type: "button",
-                                class: if is_selected { "adm-nav-item is-active" } else { "adm-nav-item" },
+                                class: nav_item_cls(is_selected),
                                 title: "{label}",
                                 "data-testid": "sidebar-grabber-{pid}",
                                 "data-grabber-state": "{project.state}",
@@ -103,21 +119,23 @@ pub fn GrabberNavSection(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
                                         y: coords.y as f32,
                                     }));
                                 },
-                                span { class: "adm-nav-icon",
+                                span { class: "inline-flex items-center justify-center shrink-0 opacity-90",
                                     span { class: "{dot_cls}" }
                                 }
-                                span { class: "adm-nav-label", "{label}" }
-                                span { class: "adm-queue-meta",
-                                    if is_scheduled {
-                                        span {
-                                            class: "adm-queue-clock",
-                                            "data-testid": "sidebar-grabber-clock-{pid}",
-                                            title: "{tr(lang).common.scheduled_tag}",
-                                            IconClock { size: 12 }
+                                if !collapsed {
+                                    span { class: "flex-1 min-w-0 truncate text-[12.5px]", "{label}" }
+                                    span { class: "inline-flex items-center gap-1 shrink-0",
+                                        if is_scheduled {
+                                            span {
+                                                class: "text-muted-foreground inline-flex",
+                                                "data-testid": "sidebar-grabber-clock-{pid}",
+                                                title: "{tr(lang).common.scheduled_tag}",
+                                                IconClock { size: 12 }
+                                            }
                                         }
-                                    }
-                                    if res_count > 0 {
-                                        span { class: "adm-nav-count num", "{res_count}" }
+                                        if res_count > 0 {
+                                            span { class: "{count_cls}", "{res_count}" }
+                                        }
                                     }
                                 }
                             }
@@ -164,23 +182,25 @@ pub fn GrabberProjectContextMenu(
     let menu_x = ctx.x.max(8.0);
     let menu_y = ctx.y.max(8.0);
 
+    let menu_item_cls = "flex items-center gap-2 w-full px-[9px] py-1.5 border-0 rounded-sm bg-transparent text-popover-foreground text-[12.5px] text-left hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+
     rsx! {
         div {
-            class: "adm-menu-backdrop",
+            class: "fixed inset-0 z-60",
             onclick: move |_| menu_state.set(None),
             oncontextmenu: move |evt| {
                 evt.prevent_default();
                 menu_state.set(None);
             },
             div {
-                class: "adm-context-menu",
+                class: "fixed z-61 min-w-[224px] p-[5px] rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_14px_36px_oklch(0_0_0/20%)] flex flex-col gap-0.5",
                 "data-testid": "grabber-context-menu",
                 style: "left: {menu_x}px; top: {menu_y}px;",
                 onclick: move |evt| evt.stop_propagation(),
 
                 button {
                     r#type: "button",
-                    class: "adm-menu-item",
+                    class: menu_item_cls,
                     "data-testid": "grabber-ctx-run-toggle",
                     onclick: move |_| {
                         if is_crawling {
@@ -208,7 +228,7 @@ pub fn GrabberProjectContextMenu(
 
                 button {
                     r#type: "button",
-                    class: "adm-menu-item",
+                    class: menu_item_cls,
                     "data-testid": "grabber-ctx-edit",
                     onclick: move |_| {
                         state
@@ -222,7 +242,7 @@ pub fn GrabberProjectContextMenu(
 
                 button {
                     r#type: "button",
-                    class: "adm-menu-item",
+                    class: menu_item_cls,
                     "data-testid": "grabber-ctx-schedule",
                     onclick: move |_| {
                         state
@@ -234,11 +254,11 @@ pub fn GrabberProjectContextMenu(
                     span { "{g.ctx_schedule_step4}" }
                 }
 
-                div { class: "adm-menu-sep" }
+                div { class: "h-px my-1 mx-0.5 bg-border" }
 
                 button {
                     r#type: "button",
-                    class: "adm-menu-item is-danger",
+                    class: "flex items-center gap-2 w-full px-[9px] py-1.5 border-0 rounded-sm bg-transparent text-status-danger text-[12.5px] text-left hover:bg-danger-soft disabled:opacity-45 disabled:cursor-not-allowed transition-colors",
                     "data-testid": "grabber-ctx-delete",
                     onclick: move |_| {
                         ipc_del.send(MessageBody::DeleteGrabberProject {

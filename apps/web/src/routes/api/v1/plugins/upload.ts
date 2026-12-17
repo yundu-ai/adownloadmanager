@@ -1,11 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { submitPluginVersion } from "@adm/db"
-import { inspectPluginArchive, MAX_PLUGIN_ARCHIVE_BYTES, PluginArchiveError } from "@adm/plugin-contract"
-
 import { getSessionUserFromRequest } from "@/server/auth"
 import { getDatabase, logError, logInfo } from "@/server/runtime"
 import { buildPluginArchiveKey, putPluginArchive } from "@/server/storage"
+import { submitPluginVersion } from "@adm/db"
+import { inspectPluginArchive, MAX_PLUGIN_ARCHIVE_BYTES, PluginArchiveError } from "@adm/plugin-contract"
 
 export const Route = createFileRoute("/api/v1/plugins/upload")({
   server: {

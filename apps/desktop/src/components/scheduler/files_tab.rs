@@ -37,18 +37,18 @@ pub fn FilesTab(mut state: Signal<DesktopState>, ipc: IpcHandle, queue: QueueDto
 
     if tasks.is_empty() {
         return rsx! {
-            div { class: "adm-sched-empty", "data-testid": "queue-files-empty",
-                div { class: "adm-empty-icon", IconInbox { size: 22 } }
-                h3 { class: "adm-empty-title", "{sc.files_empty_title}" }
-                p { class: "adm-empty-sub", "{sc.files_empty_desc}" }
+            div { class: "py-11 px-6 flex flex-col items-center justify-center gap-2 text-center", "data-testid": "queue-files-empty",
+                div { class: "w-11 h-11 rounded-full bg-muted text-muted-foreground flex items-center justify-center", IconInbox { size: 22 } }
+                h3 { class: "m-0 text-sm font-semibold text-foreground", "{sc.files_empty_title}" }
+                p { class: "m-0 text-xs text-muted-foreground max-w-sm", "{sc.files_empty_desc}" }
             }
         };
     }
 
     rsx! {
-        div { class: "adm-files-tab", "data-testid": "queue-files-list",
-            div { class: "adm-files-hint", "{sc.files_reorder_hint}" }
-            div { class: "adm-files-list",
+        div { class: "flex flex-col gap-3", "data-testid": "queue-files-list",
+            div { class: "text-xs text-muted-foreground", "{sc.files_reorder_hint}" }
+            div { class: "flex flex-col gap-[7px]",
                 for (idx, task) in tasks.into_iter().enumerate() {
                     {
                         let tid = task.task_id.clone();
@@ -79,11 +79,11 @@ pub fn FilesTab(mut state: Signal<DesktopState>, ipc: IpcHandle, queue: QueueDto
                         let is_drop_over = drop_target_id.read().as_deref() == Some(tid.as_str())
                             && !is_dragging;
                         let row_cls = if is_dragging {
-                            "adm-qfile-row is-dragging"
+                            "flex items-center justify-between gap-2.5 px-[11px] py-[9px] rounded-(--radius) border border-border bg-sidebar cursor-grab opacity-45 transition-colors hover:bg-accent"
                         } else if is_drop_over {
-                            "adm-qfile-row is-drop-target"
+                            "flex items-center justify-between gap-2.5 px-[11px] py-[9px] rounded-(--radius) border border-primary shadow-[inset_0_2px_0_var(--primary)] bg-sidebar cursor-grab transition-colors hover:bg-accent"
                         } else {
-                            "adm-qfile-row"
+                            "flex items-center justify-between gap-2.5 px-[11px] py-[9px] rounded-(--radius) border border-border bg-sidebar cursor-grab transition-colors hover:bg-accent"
                         };
 
                         let status_text = localize_status(lang, &task.status);
@@ -147,20 +147,20 @@ pub fn FilesTab(mut state: Signal<DesktopState>, ipc: IpcHandle, queue: QueueDto
                                     drop_target_id.set(None);
                                 },
 
-                                div { class: "adm-qfile-main",
-                                    span { class: "adm-qfile-grip", IconGrip { size: 13 } }
-                                    span { class: "adm-qfile-idx num", "{idx + 1}" }
-                                    div { class: "adm-qfile-info",
-                                        div { class: "adm-qfile-name-line",
-                                            span { class: "adm-qfile-name", title: "{task.filename}", "{task.filename}" }
-                                            span { class: "adm-status-badge", "{status_text}" }
-                                            span { class: "adm-qfile-size num", "{size_text} · {pct}" }
+                                div { class: "flex-1 min-w-0 flex items-center gap-[9px]",
+                                    span { class: "text-muted-foreground inline-flex shrink-0", IconGrip { size: 13 } }
+                                    span { class: "w-[22px] text-right text-[11.5px] text-muted-foreground shrink-0 num", "{idx + 1}" }
+                                    div { class: "flex-1 min-w-0 flex flex-col gap-1",
+                                        div { class: "flex items-center gap-[7px] min-w-0 flex-wrap",
+                                            span { class: "text-[12.5px] font-semibold truncate max-w-[340px]", title: "{task.filename}", "{task.filename}" }
+                                            span { class: "inline-flex items-center px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-[11px] font-semibold", "{status_text}" }
+                                            span { class: "text-[11.5px] text-muted-foreground num", "{size_text} · {pct}" }
                                         }
                                         if is_sync {
-                                            div { class: "adm-qfile-sync-meta", "data-testid": "sync-meta-{tid}",
+                                            div { class: "flex items-center flex-wrap gap-2.5 text-[11px] text-muted-foreground", "data-testid": "sync-meta-{tid}",
                                                 span { class: "num", "{sc.files_last_attempt}: {last_attempt_text}" }
                                                 span { class: "num", "{sc.files_server_mtime}: {server_mtime_text}" }
-                                                label { class: "adm-check-label adm-sync-force-chk",
+                                                label { class: "inline-flex items-center gap-1.5 text-[11.5px] text-foreground cursor-pointer",
                                                     input {
                                                         r#type: "checkbox",
                                                         "data-testid": "chk-file-force-sync-{tid}",
@@ -192,9 +192,9 @@ pub fn FilesTab(mut state: Signal<DesktopState>, ipc: IpcHandle, queue: QueueDto
                                     }
                                 }
 
-                                div { class: "adm-qfile-controls",
+                                div { class: "inline-flex items-center gap-[5px] shrink-0",
                                     select {
-                                        class: "adm-select adm-select-sm adm-qfile-move-select",
+                                        class: "w-[158px] min-w-0 h-7 px-2 rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft",
                                         title: "{sc.files_move_queue_label}",
                                         "data-testid": "select-move-queue-{tid}",
                                         value: "{task.queue_id}",
@@ -237,7 +237,7 @@ pub fn FilesTab(mut state: Signal<DesktopState>, ipc: IpcHandle, queue: QueueDto
                                         }
                                     }
                                     button {
-                                        class: "adm-mini-btn",
+                                        class: "inline-flex items-center justify-center w-[22px] h-[22px] p-0 rounded-sm border border-border bg-card text-muted-foreground text-xs leading-none transition-colors hover:bg-accent hover:text-foreground disabled:opacity-35 disabled:cursor-not-allowed",
                                         disabled: idx == 0,
                                         title: "{sc.files_move_up}",
                                         "data-testid": "btn-move-up-{tid}",
@@ -253,7 +253,7 @@ pub fn FilesTab(mut state: Signal<DesktopState>, ipc: IpcHandle, queue: QueueDto
                                         IconChevronUp { size: 13 }
                                     }
                                     button {
-                                        class: "adm-mini-btn",
+                                        class: "inline-flex items-center justify-center w-[22px] h-[22px] p-0 rounded-sm border border-border bg-card text-muted-foreground text-xs leading-none transition-colors hover:bg-accent hover:text-foreground disabled:opacity-35 disabled:cursor-not-allowed",
                                         disabled: idx + 1 >= total_rows,
                                         title: "{sc.files_move_down}",
                                         "data-testid": "btn-move-down-{tid}",

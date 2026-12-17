@@ -19,7 +19,7 @@ export function DetailPendingView() {
 
       <Card>
         <CardContent className="flex flex-wrap justify-between gap-6 pbs-6">
-          <div className="flex grow-[999] basis-0 flex-col gap-3 [min-inline-size:min(100%,56%)]">
+          <div className="flex grow-999 basis-0 flex-col gap-3 min-inline-[min(100%,56%)]">
             <Skeleton className="h-8 w-64" />
             <Skeleton className="h-3.5 w-48" />
             <Skeleton className="h-4 w-full max-w-2xl" />
@@ -37,7 +37,7 @@ export function DetailPendingView() {
       </Card>
 
       <div className="flex flex-wrap items-start gap-6">
-        <div className="flex grow-[999] basis-0 flex-col gap-6 [min-inline-size:min(100%,58%)]">
+        <div className="flex grow-999 basis-0 flex-col gap-6 min-inline-[min(100%,58%)]">
           <Card>
             <CardHeader>
               <Skeleton className="h-5 w-48" />

@@ -94,14 +94,14 @@ pub fn PluginSchemaForm(
     let saved_fallback = p.action_settings_saved;
 
     rsx! {
-        section { class: "adm-settings-card", "data-testid": "plugin-schema-form",
-            h3 { class: "adm-settings-card-title",
+        section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]", "data-testid": "plugin-schema-form",
+            h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                 IconSliders { size: 15 }
                 span { "{p.sec_settings}" }
             }
 
             if fields.is_empty() {
-                p { class: "adm-field-hint", "{p.no_settings_schema}" }
+                p { class: "text-[11px] text-muted-foreground", "{p.no_settings_schema}" }
             } else {
                 for field in fields {
                     {
@@ -115,12 +115,12 @@ pub fn PluginSchemaForm(
                 }
 
                 if !validation_errors.is_empty() {
-                    div { class: "adm-plugin-diag-box", "data-testid": "plugin-validation-errors",
-                        div { class: "adm-rule-title-line",
+                    div { class: "px-3 py-2.5 rounded-(--radius) border border-status-danger/45 bg-danger-soft text-status-danger flex flex-col gap-[5px]", "data-testid": "plugin-validation-errors",
+                        div { class: "flex items-center gap-[7px] flex-wrap text-[12.5px] font-semibold",
                             IconAlertTriangle { size: 14 }
                             span { "{p.validation_errors_title}" }
                         }
-                        ul { class: "adm-plugin-perm-list",
+                        ul { class: "m-0 pl-4 list-disc text-[11.5px] text-foreground flex flex-col gap-0.5",
                             for err in validation_errors.iter() {
                                 li { class: "num", "{err}" }
                             }
@@ -128,9 +128,9 @@ pub fn PluginSchemaForm(
                     }
                 }
 
-                div { class: "adm-plugin-form-footer",
+                div { class: "flex items-center justify-end gap-2 pt-1.5 border-t border-border",
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                         "data-testid": "btn-plugin-reset-defaults",
                         onclick: move |_| {
                             let defaults = reset_to_defaults(&schema_reset);
@@ -142,7 +142,7 @@ pub fn PluginSchemaForm(
                         span { "{p.btn_reset_defaults}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed",
                         "data-testid": "btn-plugin-save-settings",
                         onclick: move |_| {
                             let payload = draft.read().clone();
@@ -197,8 +197,8 @@ fn render_schema_field(
             let checked = field.current_value.as_bool().unwrap_or(false);
             let k_cb = key.clone();
             rsx! {
-                div { key: "sf-{key}", class: "adm-field",
-                    label { class: "adm-check-label",
+                div { key: "sf-{key}", class: "flex flex-col gap-[5px] min-w-0",
+                    label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                         input {
                             r#type: "checkbox",
                             "data-testid": "{test_id}",
@@ -210,10 +210,10 @@ fn render_schema_field(
                         span { "{field.title}" }
                     }
                     if let Some(ref desc) = field.description {
-                        span { class: "adm-field-hint", "{desc}" }
+                        span { class: "text-[11px] text-muted-foreground", "{desc}" }
                     }
                     for err in field_errs {
-                        span { class: "adm-plugin-field-err num", "{err}" }
+                        span { class: "text-[11.5px] text-status-danger font-medium num", "{err}" }
                     }
                 }
             }
@@ -222,10 +222,10 @@ fn render_schema_field(
             let current = value_to_text(&field.current_value);
             let f_cb = field.clone();
             rsx! {
-                div { key: "sf-{key}", class: "adm-field",
-                    label { class: "adm-label", "{field.title}" }
+                div { key: "sf-{key}", class: "flex flex-col gap-[5px] min-w-0",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{field.title}" }
                     select {
-                        class: "adm-select",
+                        class: "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed",
                         "data-testid": "{test_id}",
                         value: "{current}",
                         onchange: move |evt| {
@@ -238,10 +238,10 @@ fn render_schema_field(
                         }
                     }
                     if let Some(ref desc) = field.description {
-                        span { class: "adm-field-hint", "{desc}" }
+                        span { class: "text-[11px] text-muted-foreground", "{desc}" }
                     }
                     for err in field_errs {
-                        span { class: "adm-plugin-field-err num", "{err}" }
+                        span { class: "text-[11.5px] text-status-danger font-medium num", "{err}" }
                     }
                 }
             }
@@ -254,15 +254,15 @@ fn render_schema_field(
             let constraint = format_string_constraint(p, *min_length, *max_length);
             let f_cb = field.clone();
             rsx! {
-                div { key: "sf-{key}", class: "adm-field",
-                    div { class: "adm-form-row-between",
-                        label { class: "adm-label", "{field.title}" }
+                div { key: "sf-{key}", class: "flex flex-col gap-[5px] min-w-0",
+                    div { class: "flex items-center justify-between gap-2.5 flex-wrap",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{field.title}" }
                         if let Some(c) = constraint {
-                            span { class: "adm-field-hint num", "{c}" }
+                            span { class: "text-[11px] text-muted-foreground num", "{c}" }
                         }
                     }
                     input {
-                        class: "adm-input",
+                        class: "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed",
                         r#type: "text",
                         "data-testid": "{test_id}",
                         value: "{current}",
@@ -273,10 +273,10 @@ fn render_schema_field(
                         },
                     }
                     if let Some(ref desc) = field.description {
-                        span { class: "adm-field-hint", "{desc}" }
+                        span { class: "text-[11px] text-muted-foreground", "{desc}" }
                     }
                     for err in field_errs {
-                        span { class: "adm-plugin-field-err num", "{err}" }
+                        span { class: "text-[11.5px] text-status-danger font-medium num", "{err}" }
                     }
                 }
             }
@@ -334,15 +334,15 @@ fn render_numeric_field(
         .unwrap_or_else(|| value_to_text(&field.current_value));
     let f_cb = field.clone();
     rsx! {
-        div { key: "sf-{key}", class: "adm-field",
-            div { class: "adm-form-row-between",
-                label { class: "adm-label", "{field.title}" }
+        div { key: "sf-{key}", class: "flex flex-col gap-[5px] min-w-0",
+            div { class: "flex items-center justify-between gap-2.5 flex-wrap",
+                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{field.title}" }
                 if let Some(c) = constraint {
-                    span { class: "adm-field-hint num", "{c}" }
+                    span { class: "text-[11px] text-muted-foreground num", "{c}" }
                 }
             }
             input {
-                class: "adm-input num",
+                class: "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                 r#type: "number",
                 step: "{step}",
                 min: "{min_attr}",
@@ -356,10 +356,10 @@ fn render_numeric_field(
                 },
             }
             if let Some(ref desc) = field.description {
-                span { class: "adm-field-hint", "{desc}" }
+                span { class: "text-[11px] text-muted-foreground", "{desc}" }
             }
             for err in field_errs {
-                span { class: "adm-plugin-field-err num", "{err}" }
+                span { class: "text-[11.5px] text-status-danger font-medium num", "{err}" }
             }
         }
     }

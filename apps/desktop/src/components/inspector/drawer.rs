@@ -59,9 +59,9 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
     }
 
     let drawer_class = if is_open {
-        "adm-inspector-drawer is-open"
+        "adm-inspector-drawer is-open w-[376px] max-[980px]:w-[312px] opacity-100 shrink-0 overflow-hidden flex flex-col bg-sidebar border-l border-border translate-x-0 transition-all duration-200 outline-none"
     } else {
-        "adm-inspector-drawer"
+        "adm-inspector-drawer w-0 opacity-0 shrink-0 overflow-hidden flex flex-col bg-sidebar border-l-0 border-border translate-x-[14px] transition-all duration-200 outline-none"
     };
 
     let Some(task) = active_task else {
@@ -102,6 +102,15 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
     let ipc_limit_tog = ipc.clone();
     let ipc_quota = ipc.clone();
     let ipc_comp = ipc.clone();
+    let section_cls = "px-[11px] py-2.5 rounded-(--radius) border border-border bg-card flex flex-col gap-2";
+    let head_cls = "flex items-center justify-between gap-2";
+    let title_cls = "inline-flex items-center gap-[5px] text-xs font-semibold text-foreground";
+    let kv_cls = "flex flex-col gap-0.5 text-[11.5px]";
+    let kv_num_cls = "flex flex-col gap-0.5 text-[11.5px] num";
+    let k_cls = "text-[11px] text-muted-foreground";
+    let v_cls = "text-foreground";
+    let btn_subtle_xs = "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+    let btn_primary_xs = "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[11.5px] font-semibold whitespace-nowrap hover:bg-primary/90 disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
 
     rsx! {
         aside {
@@ -117,18 +126,18 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
             },
 
             // Header
-            div { class: "adm-insp-header",
-                div { class: "adm-insp-title-wrap",
-                    div { class: "adm-insp-filename", title: "{task.filename}", "{task.filename}" }
-                    div { class: "adm-insp-sub",
-                        span { class: "adm-status-badge is-active", "{status_label}" }
+            div { class: "shrink-0 px-3.5 py-3 border-b border-border flex items-start justify-between gap-2.5 bg-card",
+                div { class: "min-w-0 flex-1 flex flex-col gap-1",
+                    div { class: "text-[13.5px] font-semibold truncate", title: "{task.filename}", "{task.filename}" }
+                    div { class: "flex items-center gap-[7px] min-w-0",
+                        span { class: "inline-flex items-center gap-[5px] h-[22px] px-2 rounded-full text-[11.5px] font-semibold bg-accent-soft text-status-success", "{status_label}" }
                         if !host.is_empty() {
-                            span { class: "adm-file-host", "{host}" }
+                            span { class: "text-[11px] text-muted-foreground truncate", "{host}" }
                         }
                     }
                 }
                 button {
-                    class: "adm-btn adm-btn-icon adm-btn-subtle",
+                    class: "inline-flex items-center justify-center w-8 h-8 p-0 rounded-(--radius) border border-border bg-card text-foreground hover:bg-accent transition-colors",
                     title: "{insp.close}",
                     "data-testid": "btn-close-inspector",
                     onclick: move |_| state.write().active_inspector_id = None,
@@ -136,22 +145,22 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                 }
             }
 
-            div { class: "adm-insp-body",
+            div { class: "flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2.5",
                 // Live Recording Control Banner
                 if is_live {
-                    section { class: "adm-insp-banner is-live", "data-testid": "inspector-live-recording",
-                        div { class: "adm-insp-banner-head",
-                            span { class: "adm-live-dot" }
+                    section { class: "px-[11px] py-2.5 rounded-(--radius) border border-status-danger/40 bg-danger-soft flex flex-col gap-2", "data-testid": "inspector-live-recording",
+                        div { class: "flex items-center gap-1.5 text-[12.5px]",
+                            span { class: "w-2 h-2 rounded-full bg-status-danger shrink-0" }
                             IconRadio { size: 14 }
                             strong { "{insp.live_recording_title}" }
                         }
-                        div { class: "adm-insp-live-stats num",
+                        div { class: "flex flex-wrap gap-2.5 text-[11.5px] text-foreground num",
                             span { "{insp.live_elapsed}: {format_duration(task.recorded_duration_secs)}" }
                             span { "{insp.live_recorded}: {format_bytes(task.downloaded_bytes)}" }
                             span { "{format_speed(task.speed_bps)}" }
                         }
                         button {
-                            class: "adm-btn adm-btn-danger adm-btn-sm",
+                            class: "inline-flex items-center justify-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-status-danger/80 bg-status-danger text-[oklch(0.99_0_0)] text-xs font-semibold whitespace-nowrap hover:bg-status-danger/90 disabled:opacity-45 disabled:cursor-not-allowed transition-colors",
                             "data-testid": "btn-stop-live-recording",
                             onclick: move |_| {
                                 ipc_stop.send_and_refresh_tasks(MessageBody::StopLiveRecording {
@@ -166,14 +175,14 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
 
                 // Inline File Conflict Resolution Banner
                 if is_conflict {
-                    section { class: "adm-insp-banner is-conflict", "data-testid": "inspector-conflict-banner",
-                        div { class: "adm-insp-banner-head",
+                    section { class: "px-[11px] py-2.5 rounded-(--radius) border border-status-warning/45 bg-warning-soft flex flex-col gap-2", "data-testid": "inspector-conflict-banner",
+                        div { class: "flex items-center gap-1.5 text-[12.5px]",
                             IconAlertTriangle { size: 15 }
                             strong { "{insp.conflict_title}" }
                         }
-                        div { class: "adm-insp-conflict-actions",
+                        div { class: "flex flex-wrap gap-1.5",
                             button {
-                                class: "adm-btn adm-btn-primary adm-btn-xs",
+                                class: btn_primary_xs,
                                 "data-testid": "btn-conflict-rename",
                                 onclick: move |_| {
                                     ipc_c1.send_and_refresh_tasks(MessageBody::ResolveConflict {
@@ -184,7 +193,7 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                                 "{insp.conflict_auto_rename}"
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: btn_subtle_xs,
                                 "data-testid": "btn-conflict-overwrite",
                                 onclick: move |_| {
                                     ipc_c2.send_and_refresh_tasks(MessageBody::ResolveConflict {
@@ -195,7 +204,7 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                                 "{insp.conflict_overwrite}"
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: btn_subtle_xs,
                                 "data-testid": "btn-conflict-skip",
                                 onclick: move |_| {
                                     ipc_c3.send_and_refresh_tasks(MessageBody::ResolveConflict {
@@ -216,12 +225,12 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                 {render_connection_table(&task.segments, lang)}
 
                 // Quick Controls: Speed Limit, Ignore Quota, Completion Action
-                section { class: "adm-insp-section", "data-testid": "inspector-quick-controls",
-                    div { class: "adm-insp-section-head",
-                        span { class: "adm-insp-section-title", "{insp.quick_controls_title}" }
+                section { class: section_cls, "data-testid": "inspector-quick-controls",
+                    div { class: head_cls,
+                        span { class: title_cls, "{insp.quick_controls_title}" }
                     }
-                    div { class: "adm-insp-control-row",
-                        label { class: "adm-check-label",
+                    div { class: "flex items-center justify-between gap-2",
+                        label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                             input {
                                 r#type: "checkbox",
                                 checked: *limit_enabled.read(),
@@ -240,18 +249,18 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                             }
                             span { "{insp.speed_limit_label}" }
                         }
-                        div { class: "adm-insp-inline-input",
+                        div { class: "flex items-center gap-1.5",
                             input {
-                                class: "adm-input adm-input-xs num",
+                                class: "w-[72px] h-6 px-1.5 rounded-(--radius) border border-input bg-background text-foreground text-[11.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                                 r#type: "number",
                                 min: "1",
                                 disabled: !*limit_enabled.read(),
                                 value: "{limit_kbps_input}",
                                 oninput: move |evt| limit_kbps_input.set(evt.value()),
                             }
-                            span { class: "adm-unit", "{insp.speed_limit_unit}" }
+                            span { class: "text-[11px] text-muted-foreground shrink-0", "{insp.speed_limit_unit}" }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: btn_subtle_xs,
                                 disabled: !*limit_enabled.read(),
                                 onclick: move |_| {
                                     let kbps = limit_kbps_input.read().trim().parse::<u64>().unwrap_or(0);
@@ -266,7 +275,7 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                         }
                     }
 
-                    label { class: "adm-check-label",
+                    label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-ignore-quota",
@@ -291,10 +300,10 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                         span { "{insp.ignore_quota_label}" }
                     }
 
-                    div { class: "adm-insp-control-row",
-                        span { class: "adm-insp-k", "{insp.completion_action_label}" }
+                    div { class: "flex items-center justify-between gap-2",
+                        span { class: k_cls, "{insp.completion_action_label}" }
                         select {
-                            class: "adm-select adm-select-sm",
+                            class: "min-w-0 h-7 px-[7px] rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft",
                             "data-testid": "select-completion-action",
                             value: "{completion_val}",
                             onchange: move |evt| {
@@ -338,13 +347,13 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                 }
 
                 // Task Metadata
-                section { class: "adm-insp-section", "data-testid": "inspector-metadata",
-                    div { class: "adm-insp-section-head",
-                        span { class: "adm-insp-section-title", "{insp.metadata_title}" }
-                        div { class: "adm-creator-row",
+                section { class: section_cls, "data-testid": "inspector-metadata",
+                    div { class: head_cls,
+                        span { class: title_cls, "{insp.metadata_title}" }
+                        div { class: "flex items-center gap-1.5",
                             if is_completed_video {
                                 button {
-                                    class: "adm-btn adm-btn-primary adm-btn-xs",
+                                    class: btn_primary_xs,
                                     "data-testid": "btn-inspector-publish",
                                     onclick: move |_| {
                                         let seed = PublishDraftSeed::from_download_task(&task_for_publish);
@@ -355,7 +364,7 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                                 }
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: btn_subtle_xs,
                                 onclick: move |_| {
                                     state.write().open_dialog(ActiveDialog::TaskProperties {
                                         task_id: tid_props.clone(),
@@ -366,12 +375,12 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                             }
                         }
                     }
-                    div { class: "adm-insp-kv",
-                        span { class: "adm-insp-k", "{insp.meta_url}" }
-                        div { class: "adm-insp-url-row",
-                            span { class: "adm-insp-v adm-break-all", "{task.url}" }
+                    div { class: kv_cls,
+                        span { class: k_cls, "{insp.meta_url}" }
+                        div { class: "flex items-start justify-between gap-1.5",
+                            span { class: "text-foreground break-all", "{task.url}" }
                             button {
-                                class: "adm-mini-btn",
+                                class: "inline-flex items-center justify-center w-[22px] h-[22px] p-0 shrink-0 rounded-sm border border-border bg-card text-muted-foreground text-xs leading-none hover:bg-accent hover:text-foreground transition-colors",
                                 title: "{s.context_menu.copy_url}",
                                 onclick: move |_| {
                                     if write_clipboard_text(&url_copy) {
@@ -382,43 +391,43 @@ pub fn InspectorDrawer(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Eleme
                             }
                         }
                         if *copied_url.read() {
-                            span { class: "adm-copy-ok", "{insp.copy_done}" }
+                            span { class: "text-[11px] text-status-success font-semibold", "{insp.copy_done}" }
                         }
                     }
-                    div { class: "adm-insp-kv",
-                        span { class: "adm-insp-k", "{insp.meta_save_path}" }
-                        span { class: "adm-insp-v adm-break-all", "{task.output_path}" }
+                    div { class: kv_cls,
+                        span { class: k_cls, "{insp.meta_save_path}" }
+                        span { class: "text-foreground break-all", "{task.output_path}" }
                     }
-                    div { class: "adm-insp-kv",
-                        span { class: "adm-insp-k", "{s.table.col_queue} / {s.table.col_category}" }
-                        span { class: "adm-insp-v", "{queue_name} · {task.category}" }
+                    div { class: kv_cls,
+                        span { class: k_cls, "{s.table.col_queue} / {s.table.col_category}" }
+                        span { class: v_cls, "{queue_name} · {task.category}" }
                     }
                     if let Some(ref referer) = task.referer.as_deref().filter(|v| !v.is_empty()) {
-                        div { class: "adm-insp-kv",
-                            span { class: "adm-insp-k", "{insp.meta_referer}" }
-                            span { class: "adm-insp-v adm-break-all", "{referer}" }
+                        div { class: kv_cls,
+                            span { class: k_cls, "{insp.meta_referer}" }
+                            span { class: "text-foreground break-all", "{referer}" }
                         }
                     }
                     if let Some(ref desc) = task.description.as_deref().filter(|v| !v.is_empty()) {
-                        div { class: "adm-insp-kv",
-                            span { class: "adm-insp-k", "{insp.meta_description}" }
-                            span { class: "adm-insp-v", "{desc}" }
+                        div { class: kv_cls,
+                            span { class: k_cls, "{insp.meta_description}" }
+                            span { class: v_cls, "{desc}" }
                         }
                     }
-                    div { class: "adm-insp-kv num",
-                        span { class: "adm-insp-k", "{insp.meta_created_at}" }
-                        span { class: "adm-insp-v", "{format_local_timestamp(task.created_at)}" }
+                    div { class: kv_num_cls,
+                        span { class: k_cls, "{insp.meta_created_at}" }
+                        span { class: v_cls, "{format_local_timestamp(task.created_at)}" }
                     }
-                    div { class: "adm-insp-kv num",
-                        span { class: "adm-insp-k", "{insp.meta_last_attempt}" }
-                        span { class: "adm-insp-v",
+                    div { class: kv_num_cls,
+                        span { class: k_cls, "{insp.meta_last_attempt}" }
+                        span { class: v_cls,
                             "{task.last_attempt_at.map(format_local_timestamp).unwrap_or_else(|| \"—\".to_string())}"
                         }
                     }
                     if task.retry_count > 0 {
-                        div { class: "adm-insp-kv num",
-                            span { class: "adm-insp-k", "{insp.meta_retries}" }
-                            span { class: "adm-insp-v", "{task.retry_count}" }
+                        div { class: kv_num_cls,
+                            span { class: k_cls, "{insp.meta_retries}" }
+                            span { class: v_cls, "{task.retry_count}" }
                         }
                     }
                 }

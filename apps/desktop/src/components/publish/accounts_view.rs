@@ -31,14 +31,14 @@ pub fn AccountsWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
     let ipc_refresh_all = ipc.clone();
 
     rsx! {
-        section { class: "adm-creator-page", "data-testid": "view-accounts",
-            header { class: "adm-settings-header",
+        section { class: "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pt-4 pb-6", "data-testid": "view-accounts",
+            header { class: "flex shrink-0 items-start justify-between gap-3.5",
                 div {
-                    h2 { class: "adm-overview-title", "{c.acc_title}" }
-                    p { class: "adm-overview-desc", "{c.acc_desc}" }
+                    h2 { class: "m-0 text-base font-semibold text-foreground", "{c.acc_title}" }
+                    p { class: "m-0 mt-0.5 text-xs text-muted-foreground", "{c.acc_desc}" }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                    class: "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                     "data-testid": "btn-refresh-accounts",
                     onclick: move |_| ipc_refresh_all.send(MessageBody::ListPublishAccounts),
                     IconRefresh { size: 12 }
@@ -47,10 +47,10 @@ pub fn AccountsWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
             }
 
             // Create new Publish Account bar
-            section { class: "adm-settings-card",
-                div { class: "adm-creator-row",
+            section { class: "flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground",
+                div { class: "flex flex-wrap items-center gap-2",
                     select {
-                        class: "adm-select",
+                        class: "h-8 min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         "data-testid": "select-new-account-platform",
                         value: "{new_platform.read().as_str()}",
                         onchange: move |evt| {
@@ -63,14 +63,14 @@ pub fn AccountsWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
                         option { value: "douyin", "{c.acc_platform_douyin}" }
                     }
                     input {
-                        class: "adm-input",
+                        class: "h-8 min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         style: "flex: 1; min-width: 180px;",
                         "data-testid": "input-new-account-alias",
                         placeholder: "{c.acc_alias_placeholder}",
                         value: "{new_alias}",
                         oninput: move |evt| new_alias.set(evt.value()),
                     }
-                    label { class: "adm-check-row",
+                    label { class: "inline-flex cursor-pointer items-center gap-1.5 text-[12.5px]",
                         input {
                             r#type: "checkbox",
                             checked: *new_set_default.read(),
@@ -79,7 +79,7 @@ pub fn AccountsWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
                         span { "{c.acc_set_default}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        class: "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2 text-[11.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                         "data-testid": "btn-create-account",
                         disabled: new_alias.read().trim().is_empty(),
                         onclick: move |_| {
@@ -103,15 +103,15 @@ pub fn AccountsWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
             }
 
             // Bilibili Accounts Group
-            section { class: "adm-settings-card", "data-testid": "accounts-group-bilibili",
-                h3 { class: "adm-settings-card-title",
+            section { class: "flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground", "data-testid": "accounts-group-bilibili",
+                h3 { class: "m-0 inline-flex items-center gap-1.5 text-[13.5px] font-semibold",
                     IconKey { size: 15 }
                     span { "{c.acc_platform_bili} ({bili_accounts.len()})" }
                 }
                 if bili_accounts.is_empty() {
-                    p { class: "adm-field-hint", "{c.acc_empty}" }
+                    p { class: "m-0 text-[11px] text-muted-foreground", "{c.acc_empty}" }
                 } else {
-                    div { class: "adm-creator-grid",
+                    div { class: "grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3",
                         for acc in bili_accounts {
                             {render_account_card(acc, ipc.clone(), confirm_delete_id, editing_alias, c)}
                         }
@@ -120,15 +120,15 @@ pub fn AccountsWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
             }
 
             // Douyin Accounts Group
-            section { class: "adm-settings-card", "data-testid": "accounts-group-douyin",
-                h3 { class: "adm-settings-card-title",
+            section { class: "flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground", "data-testid": "accounts-group-douyin",
+                h3 { class: "m-0 inline-flex items-center gap-1.5 text-[13.5px] font-semibold",
                     IconKey { size: 15 }
                     span { "{c.acc_platform_douyin} ({douyin_accounts.len()})" }
                 }
                 if douyin_accounts.is_empty() {
-                    p { class: "adm-field-hint", "{c.acc_empty}" }
+                    p { class: "m-0 text-[11px] text-muted-foreground", "{c.acc_empty}" }
                 } else {
-                    div { class: "adm-creator-grid",
+                    div { class: "grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3",
                         for acc in douyin_accounts {
                             {render_account_card(acc, ipc.clone(), confirm_delete_id, editing_alias, c)}
                         }
@@ -145,10 +145,18 @@ pub fn AccountsWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Ele
 
 fn auth_badge_class(st: AuthStatus) -> &'static str {
     match st {
-        AuthStatus::Authenticated => "adm-creator-pill is-ok",
-        AuthStatus::PendingQr => "adm-creator-pill is-warn",
-        AuthStatus::Expired | AuthStatus::Unsupported => "adm-creator-pill is-err",
-        AuthStatus::Unauthenticated => "adm-creator-pill",
+        AuthStatus::Authenticated => {
+            "inline-flex items-center gap-1 rounded-full border border-status-ok/45 bg-accent-soft px-2 py-0.5 text-[11px] text-status-ok"
+        }
+        AuthStatus::PendingQr => {
+            "inline-flex items-center gap-1 rounded-full border border-status-warn/45 bg-warning-soft px-2 py-0.5 text-[11px] text-status-warn"
+        }
+        AuthStatus::Expired | AuthStatus::Unsupported => {
+            "inline-flex items-center gap-1 rounded-full border border-status-danger/45 bg-danger-soft px-2 py-0.5 text-[11px] text-status-danger"
+        }
+        AuthStatus::Unauthenticated => {
+            "inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-foreground"
+        }
     }
 }
 
@@ -186,23 +194,26 @@ fn render_account_card(
     let id_qr2 = acc_id.clone();
     let id_input = acc_id.clone();
 
+    let btn_subtle_xs = "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
+    let btn_primary_xs = "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2 text-[11.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50";
+
     rsx! {
         div {
             key: "acc-{acc_id}",
-            class: "adm-creator-card",
+            class: "flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 text-card-foreground",
             "data-testid": "account-card-{acc_id}",
-            div { class: "adm-creator-card-head",
+            div { class: "flex items-center justify-between gap-2",
                 if let Some(val) = edit_val {
-                    div { class: "adm-creator-row", style: "flex: 1;",
+                    div { class: "flex flex-wrap items-center gap-2", style: "flex: 1;",
                         input {
-                            class: "adm-input",
+                            class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                             value: "{val}",
                             oninput: move |evt| {
                                 editing_alias.set(Some((id_input.clone(), evt.value())));
                             },
                         }
                         button {
-                            class: "adm-btn adm-btn-primary adm-btn-xs",
+                            class: btn_primary_xs,
                             onclick: move |_| {
                                 if let Some((id, next_alias)) = editing_alias.read().clone() {
                                     ipc_rename.send(MessageBody::UpdatePublishAccount(
@@ -219,15 +230,15 @@ fn render_account_card(
                         }
                     }
                 } else {
-                    div { class: "adm-creator-badges",
+                    div { class: "flex flex-wrap items-center gap-1.5",
                         strong { "{acc.alias}" }
                         if acc.is_default {
-                            span { class: "adm-creator-pill is-ok", "{c.acc_badge_default}" }
+                            span { class: "inline-flex items-center gap-1 rounded-full border border-status-ok/45 bg-accent-soft px-2 py-0.5 text-[11px] text-status-ok", "{c.acc_badge_default}" }
                         }
                     }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                    class: btn_subtle_xs,
                     onclick: move |_| {
                         editing_alias.set(Some((id_edit_open.clone(), alias_orig.clone())));
                     },
@@ -236,12 +247,12 @@ fn render_account_card(
             }
 
             if acc.remote_nickname.is_some() || acc.remote_uid.is_some() {
-                div { class: "adm-field-hint num",
+                div { class: "text-[11px] text-muted-foreground num",
                     "{acc.remote_nickname.as_deref().unwrap_or(\"\")} ({acc.remote_uid.as_deref().unwrap_or(\"-\")})"
                 }
             }
 
-            div { class: "adm-creator-badges",
+            div { class: "flex flex-wrap items-center gap-1.5",
                 if acc.platform == PublishPlatform::Bilibili {
                     span { class: "{auth_badge_class(acc.biliup_auth_status)}", "biliup: {acc.biliup_auth_status.as_str()}" }
                     span { class: "{auth_badge_class(acc.bili_cli_auth_status)}", "bilibili-cli: {acc.bili_cli_auth_status.as_str()}" }
@@ -250,10 +261,10 @@ fn render_account_card(
                 }
             }
 
-            div { class: "adm-creator-row",
+            div { class: "flex flex-wrap items-center gap-2",
                 if acc.platform == PublishPlatform::Bilibili {
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        class: btn_primary_xs,
                         onclick: move |_| {
                             ipc_qr1.send(MessageBody::StartPublishAccountLogin(
                                 StartPublishAccountLoginRequest {
@@ -265,7 +276,7 @@ fn render_account_card(
                         "{c.acc_btn_qr_login} (biliup)"
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         onclick: move |_| {
                             ipc_qr2.send(MessageBody::StartPublishAccountLogin(
                                 StartPublishAccountLoginRequest {
@@ -278,7 +289,7 @@ fn render_account_card(
                     }
                 } else {
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        class: btn_primary_xs,
                         onclick: move |_| {
                             ipc_qr1.send(MessageBody::StartPublishAccountLogin(
                                 StartPublishAccountLoginRequest {
@@ -292,7 +303,7 @@ fn render_account_card(
                 }
                 if !acc.is_default {
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         onclick: move |_| {
                             ipc_def.send(MessageBody::UpdatePublishAccount(
                                 UpdatePublishAccountRequest {
@@ -306,7 +317,7 @@ fn render_account_card(
                     }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                    class: btn_subtle_xs,
                     onclick: move |_| {
                         ipc_ref.send(MessageBody::RefreshPublishAccountStatus(
                             RefreshPublishAccountRequest {
@@ -317,7 +328,7 @@ fn render_account_card(
                     "{c.acc_btn_refresh}"
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                    class: btn_subtle_xs,
                     onclick: move |_| {
                         ipc_logout.send(MessageBody::LogoutPublishAccount(
                             LogoutPublishAccountRequest {
@@ -331,11 +342,11 @@ fn render_account_card(
             }
 
             if is_confirming_del {
-                div { class: "adm-creator-notice",
+                div { class: "rounded-md border border-status-warn/40 bg-warning-soft px-2.5 py-2 text-xs text-foreground",
                     span { "{c.acc_confirm_delete}" }
-                    div { class: "adm-creator-row", style: "margin-top: 6px;",
+                    div { class: "flex flex-wrap items-center gap-2", style: "margin-top: 6px;",
                         button {
-                            class: "adm-btn adm-btn-danger adm-btn-xs",
+                            class: "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-destructive/80 bg-destructive px-2 text-[11.5px] font-semibold text-white transition-colors hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50",
                             onclick: move |_| {
                                 ipc_del.send(MessageBody::DeletePublishAccount {
                                     account_id: id_del.clone(),
@@ -345,16 +356,16 @@ fn render_account_card(
                             "{c.acc_btn_delete}"
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             onclick: move |_| confirm_delete_id.set(None),
                             IconX { size: 11 }
                         }
                     }
                 }
             } else {
-                div { class: "adm-creator-row",
+                div { class: "flex flex-wrap items-center gap-2",
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         onclick: move |_| confirm_delete_id.set(Some(id_del_arm.clone())),
                         "{c.acc_btn_delete}"
                     }

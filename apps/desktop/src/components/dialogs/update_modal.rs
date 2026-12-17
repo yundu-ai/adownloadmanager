@@ -128,37 +128,37 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
 
     rsx! {
         div {
-            class: "adm-modal-backdrop is-topmost",
+            class: "adm-modal-backdrop fixed inset-0 z-95 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             onclick: move |_| state.write().close_dialog(),
             div {
-                class: "adm-modal adm-modal-lg",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 "data-testid": "dialog-update-available",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title",
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold",
                         IconCheckCircle { size: 16 }
                         span { "{t.update_available_title}: {info.release_name}" }
                     }
                     button {
-                        class: "adm-mini-btn",
+                        class: "inline-flex h-[26px] w-[26px] items-center justify-center rounded-md border border-border bg-card p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45",
                         "data-testid": "btn-update-close",
                         onclick: move |_| state.write().close_dialog(),
                         IconX { size: 14 }
                     }
                 }
 
-                div { class: "adm-modal-body",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
                     // Version transition strip
-                    div { class: "adm-update-ver-row",
-                        span { class: "adm-badge num", "v{info.current_version}" }
-                        span { class: "adm-update-arrow", "→" }
-                        span { class: "adm-badge adm-badge-success num", "v{info.latest_version}" }
+                    div { class: "flex flex-wrap items-center gap-2",
+                        span { class: "inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground num", "v{info.current_version}" }
+                        span { class: "font-semibold text-muted-foreground", "→" }
+                        span { class: "inline-flex items-center rounded-full border border-primary/45 bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-primary num", "v{info.latest_version}" }
                         if let Some(ref pub_at) = info.published_at {
-                            span { class: "adm-field-hint num", "{pub_at}" }
+                            span { class: "text-[11px] text-muted-foreground num", "{pub_at}" }
                         }
                         if let Some(ts) = last_checked {
-                            span { class: "adm-field-hint num",
+                            span { class: "text-[11px] text-muted-foreground num",
                                 "{t.update_last_checked}: {format_local_timestamp(ts as i64)}"
                             }
                         }
@@ -166,19 +166,19 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
 
                     // Matched native installer badge
                     if let Some(ref name) = asset_name {
-                        div { class: "adm-update-asset-row", "data-testid": "update-matched-asset",
-                            span { class: "adm-label", "{t.update_asset_lbl}" }
-                            div { class: "adm-update-asset-meta num",
+                        div { class: "flex items-center justify-between gap-2.5 rounded-md border border-border bg-sidebar px-2.5 py-2", "data-testid": "update-matched-asset",
+                            span { class: "text-[11.5px] font-semibold text-muted-foreground", "{t.update_asset_lbl}" }
+                            div { class: "inline-flex items-center gap-1.5 text-xs font-semibold num",
                                 span { "{name}" }
                                 if let Some(sz) = asset_size.filter(|&n| n > 0) {
-                                    span { class: "adm-field-hint", "({format_bytes(sz)})" }
+                                    span { class: "text-[11px] text-muted-foreground", "({format_bytes(sz)})" }
                                 }
                             }
                         }
                     }
 
                     // Safe upgrade & SQLite/settings preservation guarantee
-                    div { class: "adm-update-preserve-box", "data-testid": "update-preserve-notice",
+                    div { class: "flex items-start gap-2 rounded-md border border-primary/40 bg-accent-soft px-3 py-2 text-xs leading-[1.48] text-foreground", "data-testid": "update-preserve-notice",
                         IconShield { size: 15 }
                         span { "{t.update_preserve_notice}" }
                     }
@@ -186,11 +186,11 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
                     // Live installer download progress / completion feedback
                     if let Some(ref tk) = matched_task {
                         div {
-                            class: "adm-update-asset-row",
+                            class: "flex flex-col gap-1.5 rounded-md border border-border bg-sidebar px-2.5 py-2",
                             "data-testid": "update-download-progress",
-                            div { class: "adm-form-row-between",
-                                span { class: "adm-label", "{localize_status(lang, &tk.status)}" }
-                                span { class: "adm-field-hint num",
+                            div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                                span { class: "text-[11.5px] font-semibold text-muted-foreground", "{localize_status(lang, &tk.status)}" }
+                                span { class: "text-[11px] text-muted-foreground num",
                                     if let Some(tot) = tk.total_bytes.filter(|&n| n > 0) {
                                         "{format_bytes(tk.downloaded_bytes)} / {format_bytes(tot)}"
                                     } else {
@@ -213,31 +213,31 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
                     }
 
                     if let Some(ref err) = err_banner {
-                        div { class: "adm-inline-error", "{err}" }
+                        div { class: "rounded bg-danger-soft px-2 py-1.5 text-[11.5px] text-status-danger", "{err}" }
                     }
 
                     // Release notes changelog
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.update_release_notes_lbl}" }
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{t.update_release_notes_lbl}" }
                         pre {
-                            class: "adm-update-notes",
+                            class: "m-0 max-h-[210px] overflow-y-auto whitespace-pre-wrap wrap-break-word rounded-md border border-border bg-background px-3 py-2.5 font-mono text-[11.5px] leading-normal",
                             "data-testid": "update-release-notes",
                             "{notes_text}"
                         }
                     }
                 }
 
-                div { class: "adm-modal-footer",
+                div { class: "flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         "data-testid": "btn-update-later",
                         onclick: move |_| state.write().close_dialog(),
                         "{t.btn_update_later}"
                     }
-                    div { class: "adm-modal-footer-right",
+                    div { class: "flex items-center gap-2",
                         if !release_url.trim().is_empty() {
                             button {
-                                class: "adm-btn adm-btn-subtle",
+                                class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                 "data-testid": "btn-update-open-release",
                                 onclick: move |_| {
                                     let _ = open_release_url(&release_url);
@@ -253,7 +253,7 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
                                     let tid_open = tk.task_id.clone();
                                     rsx! {
                                         button {
-                                            class: "adm-btn adm-btn-subtle",
+                                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                             "data-testid": "btn-update-reveal-installer",
                                             onclick: move |_| {
                                                 ipc_reveal.send(MessageBody::RevealTaskInFolder {
@@ -264,7 +264,7 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
                                             span { "{w.complete_reveal_folder}" }
                                         }
                                         button {
-                                            class: "adm-btn adm-btn-primary",
+                                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                                             "data-testid": "btn-update-open-installer",
                                             onclick: move |_| {
                                                 ipc_open.send(MessageBody::OpenTaskFile {
@@ -279,7 +279,7 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
                             }
                         } else if matched_task.is_some() && !task_failed {
                             button {
-                                class: "adm-btn adm-btn-primary",
+                                class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                                 "data-testid": "btn-update-view-tasks",
                                 onclick: move |_| {
                                     let mut st = state.write();
@@ -290,7 +290,7 @@ pub fn UpdateAvailableModal(mut state: Signal<DesktopState>, ipc: IpcHandle) -> 
                             }
                         } else {
                             button {
-                                class: "adm-btn adm-btn-primary",
+                                class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                                 disabled: is_submitting,
                                 "data-testid": "btn-update-download",
                                 onclick: move |_| {

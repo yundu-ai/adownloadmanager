@@ -52,10 +52,10 @@ export function PluginDetailPage({ detail }: { detail: PluginDetailView }) {
 
         <Card>
           <CardContent className="flex flex-wrap items-start justify-between gap-6 pbs-6">
-            <div className="flex grow-[999] basis-0 flex-col gap-3 [min-inline-size:min(100%,56%)]">
+            <div className="flex grow-999 basis-0 flex-col gap-3 min-inline-[min(100%,56%)]">
               <div className="flex flex-wrap items-center gap-2">
                 <ViewTransition name={`plugin-title-${plugin.id}`} share="text-morph" default="none">
-                  <h1 className="font-display text-[length:var(--text-page)] leading-tight font-semibold tracking-tight">
+                  <h1 className="font-display text-(length:--text-page) leading-tight font-semibold tracking-tight">
                     {plugin.name}
                   </h1>
                 </ViewTransition>
@@ -133,7 +133,7 @@ export function PluginDetailPage({ detail }: { detail: PluginDetailView }) {
         </Card>
 
         <div className="flex flex-wrap items-start gap-6">
-          <div className="flex grow-[999] basis-0 flex-col gap-6 [min-inline-size:min(100%,58%)]">
+          <div className="flex grow-999 basis-0 flex-col gap-6 min-inline-[min(100%,58%)]">
             <Card>
               <CardHeader>
                 <CardTitle>{t("detail.permissionsTitle")}</CardTitle>

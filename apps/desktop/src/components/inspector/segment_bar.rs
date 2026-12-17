@@ -78,29 +78,29 @@ pub fn render_segment_bar(task: &TaskStatusDto, lang: Language) -> Element {
         .unwrap_or_else(|| "?".to_string());
 
     rsx! {
-        section { class: "adm-insp-section", "data-testid": "inspector-segment-bar",
-            div { class: "adm-insp-section-head",
-                span { class: "adm-insp-section-title", "{s.segments_title}" }
-                span { class: "adm-insp-stat num", "{pct_text}" }
+        section { class: "px-[11px] py-2.5 rounded-(--radius) border border-border bg-card flex flex-col gap-2", "data-testid": "inspector-segment-bar",
+            div { class: "flex items-center justify-between gap-2",
+                span { class: "inline-flex items-center gap-[5px] text-xs font-semibold text-foreground", "{s.segments_title}" }
+                span { class: "text-[11px] text-muted-foreground num", "{pct_text}" }
             }
-            div { class: "adm-seg-track", "data-segment-count": "{seg_count}",
+            div { class: "relative h-3.5 rounded-sm bg-muted border border-border overflow-hidden", "data-segment-count": "{seg_count}",
                 if seg_count == 0 {
                     div {
-                        class: "adm-seg-fallback-fill",
+                        class: "relative h-full bg-primary overflow-hidden transition-[width] duration-150",
                         style: "width: {fallback_width};",
                         if task_active {
-                            div { class: "adm-seg-shimmer adm-segment-shimmer" }
+                            div { class: "absolute inset-0 w-1/2 bg-[linear-gradient(90deg,transparent,oklch(1_0_0/38%),transparent)] pointer-events-none adm-segment-shimmer" }
                         }
                     }
                 } else {
                     for seg in visuals.into_iter() {
                         {
-                            let seg_cls = if seg.is_done {
-                                "adm-seg-slice is-done"
+                            let fill_cls = if seg.is_done {
+                                "h-full transition-[width] duration-150 bg-status-success"
                             } else if seg.is_active {
-                                "adm-seg-slice is-active"
+                                "h-full transition-[width] duration-150 bg-[linear-gradient(90deg,var(--accent-brand),var(--chart-2))]"
                             } else {
-                                "adm-seg-slice is-pending"
+                                "h-full transition-[width] duration-150 bg-muted-foreground/35"
                             };
                             let left = format!("{:.3}%", seg.left_pct);
                             let width = format!("{:.3}%", seg.total_pct);
@@ -108,15 +108,15 @@ pub fn render_segment_bar(task: &TaskStatusDto, lang: Language) -> Element {
                             rsx! {
                                 div {
                                     key: "seg-{seg.id}",
-                                    class: "{seg_cls}",
+                                    class: "absolute top-0 bottom-0 overflow-hidden border-r border-background/70",
                                     style: "left: {left}; width: {width};",
                                     title: "{seg.label}",
                                     div {
-                                        class: "adm-seg-slice-fill",
+                                        class: "{fill_cls}",
                                         style: "width: {fill_w};",
                                     }
                                     if seg.is_active {
-                                        div { class: "adm-seg-shimmer adm-segment-shimmer" }
+                                        div { class: "absolute inset-0 w-1/2 bg-[linear-gradient(90deg,transparent,oklch(1_0_0/38%),transparent)] pointer-events-none adm-segment-shimmer" }
                                     }
                                 }
                             }
@@ -124,7 +124,7 @@ pub fn render_segment_bar(task: &TaskStatusDto, lang: Language) -> Element {
                     }
                 }
             }
-            div { class: "adm-seg-meta num",
+            div { class: "flex items-center justify-between gap-2 text-[11px] text-muted-foreground num",
                 span { "{format_bytes(task.downloaded_bytes)} / {total_str}" }
                 span {
                     "{s.workers_label}: {task.active_workers} · {s.splits_label}: {task.total_splits}"

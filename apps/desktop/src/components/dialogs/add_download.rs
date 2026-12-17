@@ -70,7 +70,7 @@ pub fn AddDownloadDialog(
 
     rsx! {
         div {
-            class: "adm-modal-backdrop",
+            class: "adm-modal-backdrop fixed inset-0 z-80 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             "data-testid": "dialog-add-download",
             onclick: move |_| state.write().close_dialog(),
             onkeydown: move |evt| {
@@ -80,26 +80,26 @@ pub fn AddDownloadDialog(
                 }
             },
             div {
-                class: "adm-modal adm-modal-lg",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title", "{d.add_download_title}" }
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold", "{d.add_download_title}" }
                     button {
-                        class: "adm-btn adm-btn-icon adm-btn-subtle",
+                        class: "inline-flex h-8 w-8 items-center justify-center whitespace-nowrap rounded-md border border-border bg-card p-0 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         title: "{d.close}",
                         onclick: move |_| state.write().close_dialog(),
                         IconX { size: 15 }
                     }
                 }
 
-                div { class: "adm-modal-body",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
                     // URL input + persisted URL history dropdown
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{d.url_label}" }
-                        div { class: "adm-input-row adm-popover-anchor",
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.url_label}" }
+                        div { class: "relative flex w-full items-center gap-1.5",
                             input {
-                                class: "adm-input",
+                                class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 r#type: "url",
                                 "data-testid": "input-add-url",
                                 placeholder: "{d.url_placeholder}",
@@ -107,7 +107,7 @@ pub fn AddDownloadDialog(
                                 oninput: move |evt| url_input.set(evt.value()),
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                 "data-testid": "btn-url-history",
                                 onclick: move |_| {
                                     let next = !*history_open.read();
@@ -118,10 +118,10 @@ pub fn AddDownloadDialog(
                             }
                             if *history_open.read() {
                                 div {
-                                    class: "adm-url-history-dropdown",
+                                    class: "absolute top-[calc(100%+4px)] right-0 left-0 z-90 flex max-h-[200px] flex-col gap-0.5 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-xl",
                                     "data-testid": "url-history-dropdown",
                                     if url_history.is_empty() {
-                                        div { class: "adm-menu-hint", "{d.url_history_empty}" }
+                                        div { class: "px-2.5 py-1.5 text-[11.5px] text-muted-foreground", "{d.url_history_empty}" }
                                     } else {
                                         for item in url_history.iter() {
                                             {
@@ -129,7 +129,7 @@ pub fn AddDownloadDialog(
                                                 rsx! {
                                                     button {
                                                         key: "hist-{item}",
-                                                        class: "adm-url-history-item",
+                                                        class: "w-full truncate rounded border-0 bg-transparent px-2 py-1.5 text-left text-xs text-popover-foreground hover:bg-accent",
                                                         title: "{item}",
                                                         onclick: move |_| {
                                                             url_input.set(item_val.clone());
@@ -147,29 +147,29 @@ pub fn AddDownloadDialog(
                     }
 
                     // Filename + Save Directory
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.filename_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.filename_label}" }
                             input {
-                                class: "adm-input",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 r#type: "text",
                                 placeholder: "{d.filename_placeholder}",
                                 value: "{filename_input}",
                                 oninput: move |evt| filename_input.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.save_dir_label}" }
-                            div { class: "adm-input-row",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.save_dir_label}" }
+                            div { class: "flex w-full items-center gap-1.5",
                                 input {
-                                    class: "adm-input",
+                                    class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                     r#type: "text",
                                     "data-testid": "input-add-save-dir",
                                     value: "{save_dir_input}",
                                     oninput: move |evt| save_dir_input.set(evt.value()),
                                 }
                                 button {
-                                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                    class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                     onclick: move |_| {
                                         let cur = save_dir_input.read().clone();
                                         let init = (!cur.trim().is_empty()).then(|| Path::new(cur.as_str()));
@@ -185,11 +185,11 @@ pub fn AddDownloadDialog(
                     }
 
                     // Category + Queue
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.category_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.category_label}" }
                             select {
-                                class: "adm-select",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 value: "{category_id}",
                                 onchange: move |evt| {
                                     let val = evt.value();
@@ -206,10 +206,10 @@ pub fn AddDownloadDialog(
                                 }
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.queue_label}" }
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.queue_label}" }
                             select {
-                                class: "adm-select",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 value: "{queue_id}",
                                 onchange: move |evt| queue_id.set(evt.value()),
                                 for q in queues.iter() {
@@ -220,31 +220,39 @@ pub fn AddDownloadDialog(
                     }
 
                     // Start Now vs Download Later
-                    div { class: "adm-field",
-                        div { class: "adm-radio-group",
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        div { class: "inline-flex items-center gap-1.5",
                             button {
-                                class: if *start_now.read() { "adm-chip is-active" } else { "adm-chip" },
+                                class: if *start_now.read() {
+                                    "h-7 rounded-md border border-primary bg-accent-soft px-2.5 text-xs font-semibold text-primary transition-colors"
+                                } else {
+                                    "h-7 rounded-md border border-border bg-background px-2.5 text-xs text-foreground transition-colors hover:bg-accent"
+                                },
                                 onclick: move |_| start_now.set(true),
                                 "{d.start_now}"
                             }
                             button {
-                                class: if !*start_now.read() { "adm-chip is-active" } else { "adm-chip" },
+                                class: if !*start_now.read() {
+                                    "h-7 rounded-md border border-primary bg-accent-soft px-2.5 text-xs font-semibold text-primary transition-colors"
+                                } else {
+                                    "h-7 rounded-md border border-border bg-background px-2.5 text-xs text-foreground transition-colors hover:bg-accent"
+                                },
                                 onclick: move |_| start_now.set(false),
                                 "{d.download_later}"
                             }
                         }
-                        label { class: "adm-check-row", style: "margin-top: 6px;",
+                        label { class: "mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[12.5px]",
                             input { r#type: "checkbox", "data-testid": "chk-open-publish-draft", checked: *open_publish_on_complete.read(), onchange: move |evt| open_publish_on_complete.set(evt.checked()) }
                             span { "{s.creator.chk_open_publish_on_complete}" }
                         }
                     }
 
                     // Max Connections, Speed Limit, Expected Checksum
-                    div { class: "adm-form-grid-3",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.max_connections_label}" }
+                    div { class: "grid grid-cols-3 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.max_connections_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "num h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 r#type: "number",
                                 min: "1",
                                 max: "32",
@@ -252,20 +260,20 @@ pub fn AddDownloadDialog(
                                 oninput: move |evt| max_conns_input.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.speed_limit_kbps_label}" }
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.speed_limit_kbps_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "num h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 r#type: "number",
                                 min: "0",
                                 value: "{speed_limit_input}",
                                 oninput: move |evt| speed_limit_input.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.expected_checksum_label}" }
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.expected_checksum_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "num h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 r#type: "text",
                                 value: "{checksum_input}",
                                 oninput: move |evt| checksum_input.set(evt.value()),
@@ -274,9 +282,9 @@ pub fn AddDownloadDialog(
                     }
 
                     // Collapsible Server Auth & Custom HTTP Headers
-                    div { class: "adm-collapsible",
+                    div { class: "overflow-hidden rounded-md border border-border bg-sidebar",
                         button {
-                            class: "adm-collapsible-trigger",
+                            class: "flex w-full items-center justify-between border-0 bg-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent",
                             "data-testid": "btn-toggle-advanced-headers",
                             onclick: move |_| {
                                 let next = !*advanced_open.read();
@@ -290,40 +298,40 @@ pub fn AddDownloadDialog(
                             }
                         }
                         if *advanced_open.read() {
-                            div { class: "adm-collapsible-body",
-                                div { class: "adm-form-grid-2",
-                                    div { class: "adm-field",
-                                        label { class: "adm-label", "{d.username_label}" }
+                            div { class: "flex flex-col gap-2.5 border-t border-border px-3 py-2.5",
+                                div { class: "grid grid-cols-2 gap-2.5",
+                                    div { class: "flex min-w-0 flex-col gap-1.5",
+                                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.username_label}" }
                                         input {
-                                            class: "adm-input",
+                                            class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                             r#type: "text",
                                             value: "{username_input}",
                                             oninput: move |evt| username_input.set(evt.value()),
                                         }
                                     }
-                                    div { class: "adm-field",
-                                        label { class: "adm-label", "{d.password_label}" }
+                                    div { class: "flex min-w-0 flex-col gap-1.5",
+                                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.password_label}" }
                                         input {
-                                            class: "adm-input",
+                                            class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                             r#type: "password",
                                             value: "{password_input}",
                                             oninput: move |evt| password_input.set(evt.value()),
                                         }
                                     }
                                 }
-                                div { class: "adm-field",
-                                    label { class: "adm-label", "{d.referer_label}" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.referer_label}" }
                                     input {
-                                        class: "adm-input",
+                                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                         r#type: "url",
                                         value: "{referer_input}",
                                         oninput: move |evt| referer_input.set(evt.value()),
                                     }
                                 }
-                                div { class: "adm-field",
-                                    label { class: "adm-label", "{d.custom_headers_label}" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.custom_headers_label}" }
                                     textarea {
-                                        class: "adm-textarea num",
+                                        class: "num w-full min-w-0 resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-[12.5px] leading-snug text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                         rows: "3",
                                         placeholder: "{d.custom_headers_placeholder}",
                                         value: "{custom_headers_input}",
@@ -335,25 +343,25 @@ pub fn AddDownloadDialog(
                     }
 
                     if let Some(err) = zip_error.read().as_ref() {
-                        div { class: "adm-inline-error", "{err}" }
+                        div { class: "rounded bg-danger-soft px-2 py-1.5 text-[11.5px] text-status-danger", "{err}" }
                     }
                     if let Some(ref list) = *zip_entries.read() {
-                        div { class: "adm-zip-preview-box", "data-testid": "add-download-zip-preview",
-                            div { class: "adm-insp-section-head",
-                                span { class: "adm-insp-section-title", "{insp.zip_title}" }
-                                span { class: "adm-insp-stat num", "{list.len()} {insp.zip_entries_count} · {format_bytes(*zip_total_bytes.read())}" }
+                        div { class: "flex flex-col gap-2 rounded-md border border-border bg-sidebar p-2.5", "data-testid": "add-download-zip-preview",
+                            div { class: "flex items-center justify-between gap-2",
+                                span { class: "inline-flex items-center gap-1 text-xs font-semibold text-foreground", "{insp.zip_title}" }
+                                span { class: "num text-[11px] text-muted-foreground", "{list.len()} {insp.zip_entries_count} · {format_bytes(*zip_total_bytes.read())}" }
                             }
                             if list.is_empty() {
-                                div { class: "adm-insp-empty", "{insp.zip_empty}" }
+                                div { class: "p-2 text-center text-[11.5px] text-muted-foreground", "{insp.zip_empty}" }
                             } else {
-                                div { class: "adm-zip-list",
+                                div { class: "max-h-[170px] overflow-y-auto rounded border border-border bg-background",
                                     for item in list.iter().take(100) {
-                                        div { key: "add-zip-{item.path}", class: "adm-zip-row",
-                                            span { class: "adm-zip-path", title: "{item.path}",
+                                        div { key: "add-zip-{item.path}", class: "flex items-center justify-between gap-2 border-b border-border px-2 py-1 text-[11.5px] last:border-b-0",
+                                            span { class: "min-w-0 flex-1 truncate", title: "{item.path}",
                                                 if item.is_dir { "📁 " }
                                                 "{item.path}"
                                             }
-                                            span { class: "adm-zip-sizes num", "{format_bytes(item.compressed_size)} → {format_bytes(item.uncompressed_size)}" }
+                                            span { class: "num shrink-0 text-[11px] text-muted-foreground", "{format_bytes(item.compressed_size)} → {format_bytes(item.uncompressed_size)}" }
                                         }
                                     }
                                 }
@@ -362,9 +370,9 @@ pub fn AddDownloadDialog(
                     }
                 }
 
-                div { class: "adm-modal-footer",
+                div { class: "flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         "data-testid": "btn-add-preview-zip",
                         disabled: !can_submit || *zip_loading.read(),
                         onclick: move |_| {
@@ -409,14 +417,14 @@ pub fn AddDownloadDialog(
                             if *zip_loading.read() { "{insp.zip_loading}" } else { "{d.preview_zip_btn}" }
                         }
                     }
-                    div { class: "adm-modal-footer-right",
+                    div { class: "flex items-center gap-2",
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             onclick: move |_| state.write().close_dialog(),
                             "{d.cancel}"
                         }
                         button {
-                            class: "adm-btn adm-btn-primary",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "btn-submit-add-download",
                             disabled: !can_submit,
                             onclick: move |_| {

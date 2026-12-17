@@ -42,9 +42,9 @@ pub fn ShellRoot(state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     drop(snap);
 
     let shell_class = if theme == ThemeMode::Dark {
-        "adm-shell dark"
+        "adm-shell dark flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground"
     } else {
-        "adm-shell"
+        "adm-shell flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground"
     };
     let mut style_parts = vec![format!("--font-ui-size: {font_size}px;")];
     if !accent.is_empty() {

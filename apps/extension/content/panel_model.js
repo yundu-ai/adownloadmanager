@@ -364,49 +364,7 @@
     return { openUp, alignLeft }
   }
 
-  const SHADOW_PANEL_STYLES = `
-    .adm-wrap { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; }
-    .adm-wrap.align-left { align-items: flex-start; }
-    .adm-wrap.open-up { flex-direction: column-reverse; }
-    .adm-bar { display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden; box-shadow: 0 3px 10px rgba(0,0,0,0.38); border: 1px solid rgba(255,255,255,0.22); user-select: none; touch-action: none; }
-    .adm-bar.dragging { cursor: grabbing; opacity: 0.92; box-shadow: 0 8px 24px rgba(0,0,0,0.52); }
-    .adm-drag-handle { background: rgba(15, 23, 42, 0.88); color: #94a3b8; border: 0; border-right: 1px solid rgba(255,255,255,0.16); padding: 0 6px; font-size: 12px; cursor: grab; display: inline-flex; align-items: center; line-height: 1; touch-action: none; user-select: none; }
-    .adm-drag-handle:hover { background: #0f172a; color: #f8fafc; }
-    .adm-bar.dragging .adm-drag-handle, .adm-bar.dragging .adm-btn { cursor: grabbing; }
-    .adm-btn { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; border: 0; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-    .adm-btn:hover { background: #1d4ed8; }
-    .adm-btn.live { background: linear-gradient(135deg, #dc2626, #b91c1c); }
-    .adm-btn.live:hover { background: #991b1b; }
-    .adm-btn.drm { background: #475569; color: #cbd5e1; cursor: not-allowed; }
-    .adm-hide-btn { background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 0; border-left: 1px solid rgba(255,255,255,0.18); padding: 0 7px; font-size: 13px; font-weight: 700; cursor: pointer; line-height: 1; }
-    .adm-hide-btn:hover { background: #0f172a; color: #fff; }
-    .adm-toast { margin-top: 4px; background: #14532d; color: #dcfce7; border: 1px solid #22c55e; border-radius: 6px; padding: 5px 9px; font-size: 11px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.35); display: none; }
-    .adm-wrap.open-up .adm-toast { margin-top: 0; margin-bottom: 4px; }
-    .adm-toast.error { background: #7f1d1d; color: #fecaca; border-color: #ef4444; }
-    .adm-toast.show { display: block; }
-    .adm-menu { margin-top: 4px; min-width: 260px; max-width: 360px; max-height: 340px; overflow-y: auto; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.48); padding: 7px; display: none; }
-    .adm-wrap.open-up .adm-menu { margin-top: 0; margin-bottom: 4px; }
-    .adm-menu.open { display: block; }
-    .adm-tabs-title { color: #94a3b8; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 4px 2px; }
-    .adm-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; padding-bottom: 6px; border-bottom: 1px solid #1e293b; }
-    .adm-tab { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 3px 8px; font-size: 11px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .adm-tab:hover { border-color: #38bdf8; color: #f8fafc; }
-    .adm-tab.active { background: #2563eb; border-color: #60a5fa; color: #fff; font-weight: 600; }
-    .adm-tab.live { border-color: #ef4444; color: #fecaca; }
-    .adm-tab.live.active { background: #dc2626; border-color: #f87171; color: #fff; }
-    .adm-live-banner { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: rgba(185, 28, 28, 0.25); border: 1px solid #dc2626; border-radius: 6px; padding: 5px 8px; margin-bottom: 6px; font-size: 11px; color: #fecaca; font-weight: 600; }
-    .adm-item { width: 100%; text-align: left; background: transparent; color: #e2e8f0; border: 0; border-radius: 5px; padding: 6px 8px; font-size: 12px; cursor: pointer; display: block; word-break: break-word; }
-    .adm-item:hover { background: #1e293b; color: #38bdf8; }
-    .adm-item.live-primary { background: #dc2626; color: #fff; font-weight: 600; margin-bottom: 4px; text-align: center; }
-    .adm-item.live-primary:hover { background: #b91c1c; color: #fff; }
-    .adm-select { width: 100%; margin-bottom: 5px; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; padding: 4px 6px; font-size: 11px; }
-    .adm-drm { color: #fca5a5; font-size: 12px; padding: 6px 8px; }
-    .adm-status { color: #94a3b8; font-size: 11px; padding: 4px 8px; }
-    .adm-footer { margin-top: 6px; padding-top: 6px; border-top: 1px solid #1e293b; display: flex; justify-content: space-between; gap: 6px; }
-    .adm-footer-btn { flex: 1; background: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 5px; padding: 4px 6px; font-size: 11px; cursor: pointer; }
-    .adm-footer-btn:hover { background: #334155; color: #f8fafc; }
-    .adm-footer-btn.danger:hover { background: #7f1d1d; border-color: #ef4444; color: #fecaca; }
-  `
+  const SHADOW_PANEL_STYLES = ""
 
   function computeFloatingButtonAppearance(values, subtitleState, t) {
     const subCount = (subtitleState?.tracks || []).length
@@ -432,15 +390,24 @@
   function appendStreamTabsToMenu(menuEl, selectorItems, activeUrl, t, onSelect) {
     if (!selectorItems || selectorItems.length <= 1) return
     const hdr = document.createElement("div")
-    hdr.className = "adm-tabs-title"
+    hdr.className = "adm-tabs-title text-slate-400 text-[10px] uppercase tracking-wider mb-1 ml-0.5"
     hdr.textContent = `${t("panel_streams_header", "Detected streams & files")} (${selectorItems.length})`
     menuEl.appendChild(hdr)
     const tabs = document.createElement("div")
-    tabs.className = "adm-tabs"
+    tabs.className = "adm-tabs flex flex-wrap gap-1 mb-1.5 pb-1.5 border-b border-slate-800"
     for (const s of selectorItems) {
       const pill = document.createElement("button")
       pill.type = "button"
-      pill.className = `adm-tab${s.mediaUrl === activeUrl ? " active" : ""}${s.isLive ? " live" : ""}`
+      const isActive = s.mediaUrl === activeUrl
+      const stateCls =
+        isActive && s.isLive
+          ? "active live bg-red-600 border-red-400 text-white font-semibold"
+          : isActive
+            ? "active bg-blue-600 border-blue-400 text-white font-semibold"
+            : s.isLive
+              ? "live bg-slate-800 border-red-500 text-red-200 hover:text-slate-50"
+              : "bg-slate-800 border-slate-700 text-slate-300 hover:border-sky-400 hover:text-slate-50"
+      pill.className = `adm-tab border rounded-full px-2 py-0.5 text-[11px] cursor-pointer max-w-full truncate ${stateCls}`
       pill.textContent = s.isLive ? `🔴 ${s.shortLabel}` : s.shortLabel
       pill.title = s.mediaUrl
       pill.addEventListener("click", () => onSelect(s.mediaUrl))
@@ -451,23 +418,26 @@
 
   function appendPanelMenuFooter(menuEl, t, onHideOnce, onHideSite, onResetPosition) {
     const footer = document.createElement("div")
-    footer.className = "adm-footer"
+    footer.className = "adm-footer mt-1.5 pt-1.5 border-t border-slate-800 flex justify-between gap-1.5"
+    const baseBtn =
+      "adm-footer-btn flex-1 bg-slate-800 text-slate-400 border border-slate-700 rounded px-1.5 py-1 text-[11px] cursor-pointer hover:bg-slate-700 hover:text-slate-50"
     if (typeof onResetPosition === "function") {
       const resetBtn = document.createElement("button")
       resetBtn.type = "button"
-      resetBtn.className = "adm-footer-btn"
+      resetBtn.className = baseBtn
       resetBtn.textContent = t("panel_reset_pos", "Reset position")
       resetBtn.addEventListener("click", onResetPosition)
       footer.appendChild(resetBtn)
     }
     const hideOnceBtn = document.createElement("button")
     hideOnceBtn.type = "button"
-    hideOnceBtn.className = "adm-footer-btn"
+    hideOnceBtn.className = baseBtn
     hideOnceBtn.textContent = t("panel_hide_once", "Hide once")
     hideOnceBtn.addEventListener("click", onHideOnce)
     const hideSiteBtn = document.createElement("button")
     hideSiteBtn.type = "button"
-    hideSiteBtn.className = "adm-footer-btn danger"
+    hideSiteBtn.className =
+      "adm-footer-btn danger flex-1 bg-slate-800 text-slate-400 border border-slate-700 rounded px-1.5 py-1 text-[11px] cursor-pointer hover:bg-red-900 hover:border-red-500 hover:text-red-200"
     hideSiteBtn.textContent = t("panel_hide_site", "Never show on this site")
     hideSiteBtn.addEventListener("click", onHideSite)
     footer.appendChild(hideOnceBtn)
@@ -483,10 +453,12 @@
         ? entry.candidateAudioTracks
         : [{ url: entry.pairedAudioUrl, label: entry.pairedAudioLabel || "Audio" }]
     const row = document.createElement("div")
-    row.className = "picker"
+    row.className = "picker mt-1.5"
     const lbl = document.createElement("label")
+    lbl.className = "block text-[11px] text-slate-400"
     lbl.textContent = msgFn("badge_audio_paired", "Paired Audio Track (Lossless Remux)")
     const sel = document.createElement("select")
+    sel.className = "w-full mt-1 bg-slate-800 text-slate-50 border border-slate-700 rounded px-1.5 py-1 text-[11px]"
     for (const c of candidates) {
       const opt = document.createElement("option")
       opt.value = c.url

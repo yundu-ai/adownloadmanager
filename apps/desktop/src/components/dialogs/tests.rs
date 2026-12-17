@@ -316,7 +316,7 @@ fn ssr_renders_inspector_segments_connections_checksum_zip_live_and_conflict() {
         let mut st = fixture_state(lang);
         st.select_single("t-zip");
         let html = render_shell(st.clone());
-        assert!(html.contains(r#"class="adm-inspector-drawer is-open""#));
+        assert!(html.contains("adm-inspector-drawer is-open"));
         assert!(html.contains(r#"data-testid="inspector-segment-bar""#));
         assert!(html.contains(r#"data-segment-count="2""#));
         assert!(html.contains(r#"data-testid="inspector-connection-table""#));

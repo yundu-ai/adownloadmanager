@@ -25,13 +25,13 @@ export function ArchitectureSection() {
     <section
       id="architecture"
       aria-labelledby="architecture-h"
-      className="full-width border-bs border-border bg-card/35 py-[var(--space-section)]"
+      className="full-width border-bs border-border bg-card/35 py-(--space-section)"
     >
       <div className="flex flex-col gap-8">
         <div className="max-w-2xl">
           <h2
             id="architecture-h"
-            className="font-display text-[length:var(--text-section)] leading-tight font-semibold tracking-tight"
+            className="font-display text-(length:--text-section) leading-tight font-semibold tracking-tight"
           >
             {t("engineTitle")} <span className="text-muted-foreground">{t("engineMuted")}</span>
           </h2>

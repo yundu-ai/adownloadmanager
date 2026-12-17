@@ -44,11 +44,15 @@ pub fn QueueListPanel(
     let ipc_create = ipc.clone();
 
     rsx! {
-        aside { class: "adm-sched-sidebar", "data-testid": "scheduler-queue-list",
-            div { class: "adm-sched-sidebar-head",
-                span { class: "adm-sched-sidebar-title", "{sc.queues_heading}" }
+        aside { class: "min-h-0 flex flex-col gap-2.5 p-3 rounded-lg border border-border bg-sidebar overflow-hidden", "data-testid": "scheduler-queue-list",
+            div { class: "shrink-0 flex items-center justify-between gap-2",
+                span { class: "text-[12.5px] font-semibold text-foreground", "{sc.queues_heading}" }
                 button {
-                    class: if *create_open.read() { "adm-btn adm-btn-subtle adm-btn-xs" } else { "adm-btn adm-btn-primary adm-btn-xs" },
+                    class: if *create_open.read() {
+                        "inline-flex items-center justify-center gap-1 h-6 px-2 rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent"
+                    } else {
+                        "inline-flex items-center justify-center gap-1 h-6 px-2 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[11.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90"
+                    },
                     "data-testid": "btn-toggle-new-queue",
                     onclick: move |_| {
                         let next = !*create_open.read();
@@ -66,7 +70,7 @@ pub fn QueueListPanel(
 
             if *create_open.read() {
                 form {
-                    class: "adm-new-queue-form",
+                    class: "shrink-0 p-2.5 rounded-(--radius) border border-border bg-card flex flex-col gap-2",
                     "data-testid": "new-queue-form",
                     onsubmit: move |evt| {
                         evt.prevent_default();
@@ -105,13 +109,17 @@ pub fn QueueListPanel(
                         new_sync_mins.set(DEFAULT_SYNC_INTERVAL_MINS.to_string());
                         create_open.set(false);
                     },
-                    div { class: "adm-new-queue-title", "{sc.new_queue_title}" }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.queue_type_label}" }
-                        div { class: "adm-type-segment",
+                    div { class: "text-xs font-semibold", "{sc.new_queue_title}" }
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.queue_type_label}" }
+                        div { class: "grid grid-cols-2 gap-1.5",
                             button {
                                 r#type: "button",
-                                class: if !is_new_sync { "adm-chip is-active" } else { "adm-chip" },
+                                class: if !is_new_sync {
+                                    "inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors"
+                                } else {
+                                    "inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent"
+                                },
                                 "data-testid": "btn-new-type-download",
                                 onclick: move |_| new_type.set(QueueType::Download),
                                 IconQueueDownload { size: 13 }
@@ -119,7 +127,11 @@ pub fn QueueListPanel(
                             }
                             button {
                                 r#type: "button",
-                                class: if is_new_sync { "adm-chip is-active" } else { "adm-chip" },
+                                class: if is_new_sync {
+                                    "inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors"
+                                } else {
+                                    "inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent"
+                                },
                                 "data-testid": "btn-new-type-sync",
                                 onclick: move |_| new_type.set(QueueType::Sync),
                                 IconQueueSync { size: 13 }
@@ -127,10 +139,10 @@ pub fn QueueListPanel(
                             }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.queue_name_label}" }
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.queue_name_label}" }
                         input {
-                            class: "adm-input adm-input-sm",
+                            class: "w-full min-w-0 h-7 px-2 rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft",
                             r#type: "text",
                             "data-testid": "input-new-queue-name",
                             placeholder: "{sc.queue_name_placeholder}",
@@ -138,11 +150,11 @@ pub fn QueueListPanel(
                             oninput: move |evt| new_name.set(evt.value()),
                         }
                     }
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{sc.max_concurrent_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex flex-col gap-1.5 min-w-0",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.max_concurrent_label}" }
                             input {
-                                class: "adm-input adm-input-sm num",
+                                class: "w-full min-w-0 h-7 px-2 rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft num",
                                 r#type: "number",
                                 min: "1",
                                 max: "16",
@@ -152,10 +164,10 @@ pub fn QueueListPanel(
                             }
                         }
                         if is_new_sync {
-                            div { class: "adm-field",
-                                label { class: "adm-label", "{sc.sync_interval_mins_label}" }
+                            div { class: "flex flex-col gap-1.5 min-w-0",
+                                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.sync_interval_mins_label}" }
                                 input {
-                                    class: "adm-input adm-input-sm num",
+                                    class: "w-full min-w-0 h-7 px-2 rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft num",
                                     r#type: "number",
                                     min: "1",
                                     "data-testid": "input-new-queue-sync-mins",
@@ -165,10 +177,10 @@ pub fn QueueListPanel(
                             }
                         }
                     }
-                    div { class: "adm-new-queue-actions",
+                    div { class: "flex justify-end",
                         button {
                             r#type: "submit",
-                            class: "adm-btn adm-btn-primary adm-btn-sm",
+                            class: "inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed",
                             disabled: !can_create,
                             "data-testid": "btn-create-queue-submit",
                             "{sc.create_queue_confirm}"
@@ -177,7 +189,7 @@ pub fn QueueListPanel(
                 }
             }
 
-            div { class: "adm-sched-queue-cards",
+            div { class: "flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5",
                 for q in queues.into_iter() {
                     {
                         let qid = q.queue_id.clone();
@@ -204,9 +216,9 @@ pub fn QueueListPanel(
                             sc.queue_type_download
                         };
                         let kind_cls = if is_sync {
-                            "adm-queue-kind is-sync"
+                            "text-[10px] px-[5px] py-px rounded-sm font-semibold bg-info-soft text-status-info"
                         } else {
-                            "adm-queue-kind is-download"
+                            "text-[10px] px-[5px] py-px rounded-sm font-semibold bg-accent-soft text-primary"
                         };
                         let status_text = if running {
                             sc.status_running
@@ -220,45 +232,49 @@ pub fn QueueListPanel(
                         rsx! {
                             div {
                                 key: "sched-qcard-{qid}",
-                                class: if is_selected { "adm-qcard is-selected" } else { "adm-qcard" },
+                                class: if is_selected {
+                                    "px-[11px] py-2.5 rounded-(--radius) border border-primary ring-1 ring-primary bg-accent-soft/40 flex flex-col gap-[7px] cursor-pointer transition-colors"
+                                } else {
+                                    "px-[11px] py-2.5 rounded-(--radius) border border-border bg-card flex flex-col gap-[7px] cursor-pointer transition-colors hover:bg-accent"
+                                },
                                 "data-testid": "sched-queue-item-{qid}",
                                 "data-queue-type": if is_sync { "sync" } else { "download" },
                                 onclick: move |_| {
                                     state.write().ui.selected_scheduler_queue_id = Some(qid_select.clone());
                                 },
-                                div { class: "adm-qcard-top",
-                                    div { class: "adm-qcard-name-wrap",
-                                        span { class: if is_sync { "adm-qcard-icon is-sync" } else { "adm-qcard-icon is-download" },
+                                div { class: "flex items-center justify-between gap-2",
+                                    div { class: "inline-flex items-center gap-1.5 min-w-0",
+                                        span { class: if is_sync { "inline-flex items-center shrink-0 text-status-info" } else { "inline-flex items-center shrink-0 text-primary" },
                                             if is_sync {
                                                 IconQueueSync { size: 15 }
                                             } else {
                                                 IconQueueDownload { size: 15 }
                                             }
                                         }
-                                        span { class: "adm-qcard-name", title: "{q.name}", "{q.name}" }
+                                        span { class: "text-[12.5px] font-semibold truncate", title: "{q.name}", "{q.name}" }
                                         if is_scheduled {
                                             span {
-                                                class: "adm-queue-clock",
+                                                class: "inline-flex items-center text-muted-foreground shrink-0",
                                                 title: "{s.common.scheduled_tag}",
                                                 "data-testid": "sched-queue-clock-{qid}",
                                                 IconClock { size: 12 }
                                             }
                                         }
                                     }
-                                    span { class: "adm-qcard-live", title: "{status_text}",
-                                        span { class: if running { "adm-q-dot is-running" } else { "adm-q-dot is-idle" } }
+                                    span { class: "inline-flex items-center gap-1.5 text-[11px] text-muted-foreground shrink-0", title: "{status_text}",
+                                        span { class: if running { "w-[7px] h-[7px] rounded-full bg-status-success" } else { "w-[7px] h-[7px] rounded-full bg-muted-foreground/55" } }
                                         span { "{status_text}" }
                                     }
                                 }
-                                div { class: "adm-qcard-meta",
+                                div { class: "flex items-center justify-between gap-1.5 flex-wrap",
                                     span { class: "{kind_cls}", "{kind_label}" }
-                                    span { class: "adm-qcard-counts num",
+                                    span { class: "text-[11px] text-muted-foreground num",
                                         "{sc.active_count_label} {active_cnt} · {sc.queued_count_label} {queued_cnt} · {sc.total_count_label} {total_cnt}"
                                     }
                                 }
-                                div { class: "adm-qcard-actions",
+                                div { class: "flex items-center gap-1.5",
                                     button {
-                                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                        class: "inline-flex items-center justify-center gap-1 h-6 px-2 rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent",
                                         "data-testid": "btn-queue-toggle-{qid}",
                                         onclick: move |evt| {
                                             evt.stop_propagation();
@@ -278,7 +294,7 @@ pub fn QueueListPanel(
                                     }
                                     if is_sync {
                                         button {
-                                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                            class: "inline-flex items-center justify-center gap-1 h-6 px-2 rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent",
                                             "data-testid": "btn-list-sync-now-{qid}",
                                             onclick: move |evt| {
                                                 evt.stop_propagation();
@@ -290,7 +306,7 @@ pub fn QueueListPanel(
                                         }
                                     }
                                     button {
-                                        class: "adm-btn adm-btn-subtle adm-btn-xs adm-btn-danger-ghost adm-qcard-del",
+                                        class: "ml-auto inline-flex items-center justify-center gap-1 h-6 px-2 rounded-(--radius) border border-border bg-card text-status-danger text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-danger-soft hover:border-status-danger/40 disabled:opacity-50 disabled:cursor-not-allowed",
                                         disabled: is_main,
                                         title: if is_main { sc.builtin_main_protected } else { sc.delete_queue_btn },
                                         "data-testid": "btn-delete-queue-{qid}",

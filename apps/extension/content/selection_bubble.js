@@ -85,65 +85,7 @@
     return { left, top, right, bottom, width: right - left, height: bottom - top }
   }
 
-  const BUBBLE_STYLES = `
-    :host { all: initial; }
-    .adm-sel-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      background: #0f172a;
-      color: #f8fafc;
-      border: 1px solid #3b82f6;
-      border-radius: 999px;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
-      padding: 2px;
-      font: 600 12px/1.2 system-ui, -apple-system, sans-serif;
-      user-select: none;
-    }
-    .adm-sel-action {
-      border: 0;
-      background: #2563eb;
-      color: #ffffff;
-      border-radius: 999px;
-      padding: 6px 12px;
-      font: inherit;
-      cursor: pointer;
-      white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .adm-sel-action:hover { background: #1d4ed8; }
-    .adm-sel-close {
-      border: 0;
-      background: transparent;
-      color: #94a3b8;
-      width: 24px;
-      height: 24px;
-      border-radius: 999px;
-      cursor: pointer;
-      font: 700 14px/1 system-ui, sans-serif;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .adm-sel-close:hover { background: #1e293b; color: #f8fafc; }
-    .adm-sel-toast {
-      position: fixed;
-      right: 16px;
-      bottom: 16px;
-      background: #0f172a;
-      color: #f8fafc;
-      border: 1px solid #22c55e;
-      border-radius: 8px;
-      padding: 8px 12px;
-      font: 500 12px/1.4 system-ui, -apple-system, sans-serif;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
-      display: none;
-    }
-    .adm-sel-toast.err { border-color: #ef4444; color: #fecaca; }
-    .adm-sel-toast.show { display: block; }
-  `
+  const BUBBLE_STYLES = ":host { all: initial; }"
 
   function isEditableTarget(el) {
     if (!el || el.nodeType !== 1) return false
@@ -186,13 +128,14 @@
       const host = document.createElement("adm-selection-bubble")
       host.style.cssText = "position:fixed;z-index:2147483647;left:0;top:0;display:none;pointer-events:auto;"
       const shadow = host.attachShadow({ mode: "open" })
+      const twCss = globalThis.AdmExtensionTailwindCss || ""
       shadow.innerHTML = `
-        <style>${BUBBLE_STYLES}</style>
-        <div class="adm-sel-pill" role="dialog" aria-label="ADM Selection Download">
-          <button class="adm-sel-action" type="button"></button>
-          <button class="adm-sel-close" type="button">×</button>
+        <style>${BUBBLE_STYLES}${twCss}</style>
+        <div class="adm-sel-pill inline-flex items-center gap-0.5 bg-slate-900 text-slate-50 border border-blue-500 rounded-full shadow-2xl p-0.5 font-sans text-xs font-semibold leading-tight select-none" role="dialog" aria-label="ADM Selection Download">
+          <button class="adm-sel-action border-0 bg-blue-600 hover:bg-blue-700 text-white rounded-full px-3 py-1.5 font-semibold cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5" type="button"></button>
+          <button class="adm-sel-close border-0 bg-transparent text-slate-400 hover:bg-slate-800 hover:text-slate-50 w-6 h-6 rounded-full cursor-pointer font-bold text-sm leading-none inline-flex items-center justify-center" type="button">×</button>
         </div>
-        <div class="adm-sel-toast" role="status"></div>
+        <div class="adm-sel-toast hidden [&.show]:block fixed right-4 bottom-4 bg-slate-900 text-slate-50 border border-green-500 [&.err]:border-red-500 [&.err]:text-red-200 rounded-lg px-3 py-2 font-sans text-xs font-medium leading-snug shadow-2xl" role="status"></div>
       `
       this.hostEl = host
       this.pillEl = shadow.querySelector(".adm-sel-pill")

@@ -151,41 +151,48 @@ pub fn PublishDraftDialog(
     let ipc_confirm = ipc.clone();
     let build_for_draft = build_submit_req.clone();
 
+    let input_cls = "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
+    let btn_subtle_xs = "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
+    let chip_active = "h-7 rounded-md border border-primary bg-accent-soft px-2.5 text-xs font-semibold text-primary transition-colors";
+    let chip_idle = "h-7 rounded-md border border-border bg-background px-2.5 text-xs text-foreground transition-colors hover:bg-accent";
+
     rsx! {
-        div { class: "adm-modal-backdrop", "data-testid": "publish-draft-dialog",
-            div { class: "adm-modal adm-modal-lg",
-                header { class: "adm-modal-header",
-                    h3 { "{c.draft_title}" }
+        div {
+            class: "adm-modal-backdrop fixed inset-0 z-80 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
+            "data-testid": "publish-draft-dialog",
+            div { class: "flex max-h-[calc(100vh-44px)] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
+                header { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 text-[14.5px] font-semibold", "{c.draft_title}" }
                     button {
-                        class: "adm-mini-btn",
+                        class: "inline-flex h-[26px] w-[26px] items-center justify-center rounded-md border border-border bg-card p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45",
                         onclick: move |_| state.write().close_dialog(),
                         IconX { size: 14 }
                     }
                 }
 
-                div { class: "adm-modal-body",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
                     // ADR-0003 Lossless Subtitle Boundary Notice
                     if has_sub_notice {
-                        div { class: "adm-creator-notice", "data-testid": "draft-lossless-notice",
+                        div { class: "flex items-center gap-1.5 rounded-md border border-status-warn/40 bg-warning-soft px-2.5 py-2 text-xs text-foreground", "data-testid": "draft-lossless-notice",
                             IconAlertTriangle { size: 14 }
                             span { " {notice_text}" }
                         }
                     }
 
                     // Video files (multi-P support + ordering)
-                    div { class: "adm-field",
-                        label { class: "adm-field-label", "{c.draft_files_label}" }
-                        div { class: "adm-creator-lang-list",
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_files_label}" }
+                        div { class: "flex flex-col gap-1.5",
                             for (idx, file) in media_files.read().iter().enumerate() {
                                 {
                                     let total = media_files.read().len();
                                     let file_display = file.clone();
                                     rsx! {
-                                        div { key: "mfile-{idx}-{file_display}", class: "adm-creator-lang-chip",
-                                            span { class: "num", "P{idx + 1}: {file_display}" }
-                                            div { class: "adm-creator-row",
+                                        div { key: "mfile-{idx}-{file_display}", class: "flex items-center justify-between gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-1.5",
+                                            span { class: "min-w-0 flex-1 truncate num", "P{idx + 1}: {file_display}" }
+                                            div { class: "flex flex-wrap items-center gap-2",
                                                 button {
-                                                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                                    class: btn_subtle_xs,
                                                     disabled: idx == 0,
                                                     onclick: move |_| {
                                                         let mut list = media_files.write();
@@ -196,7 +203,7 @@ pub fn PublishDraftDialog(
                                                     "↑"
                                                 }
                                                 button {
-                                                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                                    class: btn_subtle_xs,
                                                     disabled: idx + 1 >= total,
                                                     onclick: move |_| {
                                                         let mut list = media_files.write();
@@ -207,7 +214,7 @@ pub fn PublishDraftDialog(
                                                     "↓"
                                                 }
                                                 button {
-                                                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                                    class: btn_subtle_xs,
                                                     onclick: move |_| {
                                                         let mut list = media_files.write();
                                                         if idx < list.len() {
@@ -222,16 +229,16 @@ pub fn PublishDraftDialog(
                                 }
                             }
                         }
-                        div { class: "adm-creator-row", style: "margin-top: 6px;",
+                        div { class: "flex flex-wrap items-center gap-2", style: "margin-top: 6px;",
                             input {
-                                class: "adm-input",
+                                class: "h-8 min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 style: "flex: 1;",
                                 placeholder: "/path/to/video.mp4",
                                 value: "{manual_file_input}",
                                 oninput: move |evt| manual_file_input.set(evt.value()),
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: btn_subtle_xs,
                                 onclick: move |_| {
                                     let p = manual_file_input.read().trim().to_string();
                                     if !p.is_empty() {
@@ -242,7 +249,7 @@ pub fn PublishDraftDialog(
                                 IconPlus { size: 12 }
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: btn_subtle_xs,
                                 onclick: move |_| {
                                     if let Some(paths) = rfd::FileDialog::new()
                                         .add_filter("Video", &["mp4", "mkv", "flv", "mov", "webm"])
@@ -261,15 +268,15 @@ pub fn PublishDraftDialog(
                     }
 
                     // Target platforms & multi-account checkboxes
-                    div { class: "adm-field",
-                        label { class: "adm-field-label", "{c.draft_targets_label}" }
-                        div { class: "adm-creator-row",
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_targets_label}" }
+                        div { class: "flex flex-wrap items-center gap-2",
                             for acc in accounts.iter() {
                                 {
                                     let aid = acc.id.clone();
                                     let checked = selected_accounts.read().contains(&aid);
                                     rsx! {
-                                        label { key: "target-{aid}", class: "adm-creator-pill",
+                                        label { key: "target-{aid}", class: "inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-foreground",
                                             input {
                                                 r#type: "checkbox",
                                                 checked,
@@ -291,26 +298,26 @@ pub fn PublishDraftDialog(
                     }
 
                     // Common Title + Cover
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-field-label", "{c.draft_title_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_title_label}" }
                             input {
-                                class: "adm-input",
+                                class: input_cls,
                                 value: "{title}",
                                 oninput: move |evt| title.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-field-label", "{c.draft_cover_label}" }
-                            div { class: "adm-creator-row",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_cover_label}" }
+                            div { class: "flex flex-wrap items-center gap-2",
                                 input {
-                                    class: "adm-input",
+                                    class: "h-8 min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                     style: "flex: 1;",
                                     value: "{cover_path}",
                                     oninput: move |evt| cover_path.set(evt.value()),
                                 }
                                 button {
-                                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                    class: btn_subtle_xs,
                                     onclick: move |_| {
                                         if let Some(p) = pick_open_file("Select cover", "Images", &["jpg", "jpeg", "png", "webp"]) {
                                             cover_path.set(p.display().to_string());
@@ -324,13 +331,13 @@ pub fn PublishDraftDialog(
 
                     // Bilibili Section
                     if any_bili_selected {
-                        section { class: "adm-settings-card", "data-testid": "draft-section-bilibili",
-                            h4 { "{c.draft_bili_section}" }
-                            div { class: "adm-form-grid-3",
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "{c.draft_tid_label}" }
+                        section { class: "flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground", "data-testid": "draft-section-bilibili",
+                            h4 { class: "m-0 text-[13px] font-semibold", "{c.draft_bili_section}" }
+                            div { class: "grid grid-cols-3 gap-2.5",
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_tid_label}" }
                                     select {
-                                        class: "adm-select",
+                                        class: input_cls,
                                         "data-testid": "select-bili-tid",
                                         value: "{bili_tid}",
                                         onchange: move |evt| bili_tid.set(evt.value()),
@@ -344,10 +351,10 @@ pub fn PublishDraftDialog(
                                         option { value: "5", "娱乐 (5)" }
                                     }
                                 }
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "Line" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "Line" }
                                     select {
-                                        class: "adm-select",
+                                        class: input_cls,
                                         value: "{bili_line}",
                                         onchange: move |evt| bili_line.set(evt.value()),
                                         option { value: "", "auto" }
@@ -358,50 +365,50 @@ pub fn PublishDraftDialog(
                                         option { value: "alia", "alia" }
                                     }
                                 }
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "{c.draft_tags_label}" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_tags_label}" }
                                     input {
-                                        class: "adm-input",
+                                        class: input_cls,
                                         value: "{bili_tags}",
                                         oninput: move |evt| bili_tags.set(evt.value()),
                                     }
                                 }
                             }
-                            div { class: "adm-creator-row",
+                            div { class: "flex flex-wrap items-center gap-2",
                                 button {
-                                    class: if *bili_copyright.read() == 1 { "adm-chip is-active" } else { "adm-chip" },
+                                    class: if *bili_copyright.read() == 1 { chip_active } else { chip_idle },
                                     onclick: move |_| bili_copyright.set(1),
                                     "{c.draft_copyright_original}"
                                 }
                                 button {
-                                    class: if *bili_copyright.read() == 2 { "adm-chip is-active" } else { "adm-chip" },
+                                    class: if *bili_copyright.read() == 2 { chip_active } else { chip_idle },
                                     onclick: move |_| bili_copyright.set(2),
                                     "{c.draft_copyright_reprint}"
                                 }
                             }
                             if *bili_copyright.read() == 2 {
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "{c.draft_source_url_label}" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_source_url_label}" }
                                     input {
-                                        class: "adm-input",
+                                        class: input_cls,
                                         value: "{bili_source_url}",
                                         oninput: move |evt| bili_source_url.set(evt.value()),
                                     }
                                 }
                             }
-                            div { class: "adm-form-grid-2",
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "{c.draft_desc_label}" }
+                            div { class: "grid grid-cols-2 gap-2.5",
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_desc_label}" }
                                     input {
-                                        class: "adm-input",
+                                        class: input_cls,
                                         value: "{bili_desc}",
                                         oninput: move |evt| bili_desc.set(evt.value()),
                                     }
                                 }
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "{c.draft_dtime_label}" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_dtime_label}" }
                                     input {
-                                        class: "adm-input num",
+                                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                                         value: "{bili_dtime}",
                                         oninput: move |evt| bili_dtime.set(evt.value()),
                                     }
@@ -412,21 +419,21 @@ pub fn PublishDraftDialog(
 
                     // Douyin Section
                     if any_dy_selected {
-                        section { class: "adm-settings-card", "data-testid": "draft-section-douyin",
-                            h4 { "{c.draft_douyin_section}" }
-                            div { class: "adm-form-grid-2",
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "{c.draft_hashtags_label}" }
+                        section { class: "flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground", "data-testid": "draft-section-douyin",
+                            h4 { class: "m-0 text-[13px] font-semibold", "{c.draft_douyin_section}" }
+                            div { class: "grid grid-cols-2 gap-2.5",
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_hashtags_label}" }
                                     input {
-                                        class: "adm-input",
+                                        class: input_cls,
                                         value: "{dy_hashtags}",
                                         oninput: move |evt| dy_hashtags.set(evt.value()),
                                     }
                                 }
-                                div { class: "adm-field",
-                                    label { class: "adm-field-label", "{c.draft_desc_label}" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{c.draft_desc_label}" }
                                     input {
-                                        class: "adm-input",
+                                        class: input_cls,
                                         value: "{dy_desc}",
                                         oninput: move |evt| dy_desc.set(evt.value()),
                                     }
@@ -436,9 +443,9 @@ pub fn PublishDraftDialog(
                     }
                 }
 
-                footer { class: "adm-modal-footer",
+                footer { class: "flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         disabled: !can_submit,
                         "data-testid": "btn-save-publish-draft",
                         onclick: move |_| {
@@ -450,7 +457,7 @@ pub fn PublishDraftDialog(
                         "{c.draft_btn_save_draft}"
                     }
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                         disabled: !can_submit,
                         "data-testid": "btn-confirm-publish",
                         onclick: move |_| {

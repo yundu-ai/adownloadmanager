@@ -59,7 +59,7 @@ export function DownloadPage({ release }: { release: ReleaseSummary }) {
               <time className="font-mono text-xs text-muted-foreground tabular-nums">{release.publishedAt}</time>
             ) : null}
           </div>
-          <h1 className="font-display text-[length:var(--text-page)] leading-tight font-semibold tracking-tight">
+          <h1 className="font-display text-(length:--text-page) leading-tight font-semibold tracking-tight">
             {t("title")}
           </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("subtitle")}</p>
@@ -194,7 +194,7 @@ export function DownloadPage({ release }: { release: ReleaseSummary }) {
                     href={asset.downloadUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="group block no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
+                    className="group block no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out"
                   >
                     <Card className="flex h-full flex-col justify-between group-hover:ring-primary/60 motion-safe:transition-[border-color] motion-safe:duration-150">
                       <CardHeader className="flex flex-col gap-1.5">

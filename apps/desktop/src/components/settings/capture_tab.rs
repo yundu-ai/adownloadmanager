@@ -49,19 +49,34 @@ pub fn CaptureTab(
     let ipc_refresh = ipc.clone();
     let ipc_import = ipc.clone();
 
+    let card = "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]";
+    let card_title = "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]";
+    let field = "flex flex-col gap-[5px] min-w-0";
+    let lbl = "text-[11.5px] font-semibold text-muted-foreground";
+    let hint = "text-[11px] text-muted-foreground";
+    let chk_lbl = "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer";
+    let inp = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let txt = "w-full min-w-0 px-[9px] py-[7px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] leading-[1.45] resize-y transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
+    let chip_idle = "h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent";
+    let chip_active = "h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors";
+    let btn_subtle_xs = "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_primary = "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed";
+    let status_ok = "inline-flex items-center gap-1.5 px-[9px] py-[5px] rounded-sm text-[11.5px] font-semibold bg-accent-soft text-status-ok";
+    let status_err = "inline-flex items-center gap-1.5 px-[9px] py-[5px] rounded-sm text-[11.5px] font-semibold bg-danger-soft text-status-danger";
+
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-capture",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-capture",
             // 1. Auto-Capture Extensions & Excluded Domains / URL Path Wildcards
-            section { class: "adm-settings-card",
-                h3 { class: "adm-settings-card-title",
+            section { class: card,
+                h3 { class: card_title,
                     IconFilter { size: 15 }
                     span { "{t.sec_capture}" }
                 }
-                div { class: "adm-field",
-                    div { class: "adm-form-row-between",
-                        label { class: "adm-label", "{t.lbl_capture_exts}" }
+                div { class: field,
+                    div { class: "flex items-center justify-between gap-2.5 flex-wrap",
+                        label { class: lbl, "{t.lbl_capture_exts}" }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             "data-testid": "btn-reset-capture-exts",
                             onclick: move |_| {
                                 draft.write().capture_extensions = default_capture_extensions();
@@ -71,7 +86,7 @@ pub fn CaptureTab(
                         }
                     }
                     textarea {
-                        class: "adm-textarea num",
+                        class: "{txt} num",
                         rows: "2",
                         "data-testid": "txt-capture-exts",
                         value: "{format_list_comma(&snap.capture_extensions)}",
@@ -82,11 +97,11 @@ pub fn CaptureTab(
                     }
                 }
 
-                div { class: "adm-field",
-                    div { class: "adm-form-row-between",
-                        label { class: "adm-label", "{t.lbl_excluded_domains}" }
+                div { class: field,
+                    div { class: "flex items-center justify-between gap-2.5 flex-wrap",
+                        label { class: lbl, "{t.lbl_excluded_domains}" }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             "data-testid": "btn-reset-excluded-domains",
                             onclick: move |_| {
                                 draft.write().excluded_domains = default_excluded_domains();
@@ -96,7 +111,7 @@ pub fn CaptureTab(
                         }
                     }
                     textarea {
-                        class: "adm-textarea num",
+                        class: "{txt} num",
                         rows: "3",
                         placeholder: "*.example.com\nhttps://host/path/*.bin",
                         "data-testid": "txt-excluded-domains",
@@ -106,31 +121,31 @@ pub fn CaptureTab(
                         },
                         "{format_list_lines(&snap.excluded_domains)}"
                     }
-                    span { class: "adm-field-hint", "{t.hint_excluded_domains}" }
+                    span { class: hint, "{t.hint_excluded_domains}" }
                 }
             }
 
             // 2. Dual Customizable Capture Hotkeys
-            section { class: "adm-settings-card",
-                h3 { class: "adm-settings-card-title", "{t.sec_hotkeys}" }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_force_hotkey}" }
+            section { class: card,
+                h3 { class: card_title, "{t.sec_hotkeys}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_force_hotkey}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "text",
                             "data-testid": "inp-force-hotkey",
                             value: "{snap.force_capture_hotkey}",
                             oninput: move |evt| draft.write().force_capture_hotkey = evt.value(),
                         }
-                        div { class: "adm-chip-group",
+                        div { class: "flex flex-wrap gap-1.5",
                             for &hk in FORCE_HOTKEY_PRESETS {
                                 button {
                                     key: "fhk-{hk}",
                                     class: if snap.force_capture_hotkey.eq_ignore_ascii_case(hk) {
-                                        "adm-chip is-active"
+                                        chip_active
                                     } else {
-                                        "adm-chip"
+                                        chip_idle
                                     },
                                     onclick: move |_| draft.write().force_capture_hotkey = hk.to_string(),
                                     "{hk}"
@@ -139,23 +154,23 @@ pub fn CaptureTab(
                         }
                     }
 
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_bypass_hotkey}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_bypass_hotkey}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "text",
                             "data-testid": "inp-bypass-hotkey",
                             value: "{snap.bypass_capture_hotkey}",
                             oninput: move |evt| draft.write().bypass_capture_hotkey = evt.value(),
                         }
-                        div { class: "adm-chip-group",
+                        div { class: "flex flex-wrap gap-1.5",
                             for &hk in BYPASS_HOTKEY_PRESETS {
                                 button {
                                     key: "bhk-{hk}",
                                     class: if snap.bypass_capture_hotkey.eq_ignore_ascii_case(hk) {
-                                        "adm-chip is-active"
+                                        chip_active
                                     } else {
-                                        "adm-chip"
+                                        chip_idle
                                     },
                                     onclick: move |_| draft.write().bypass_capture_hotkey = hk.to_string(),
                                     "{hk}"
@@ -164,20 +179,20 @@ pub fn CaptureTab(
                         }
                     }
                 }
-                span { class: "adm-field-hint", "{t.hint_hotkeys}" }
+                span { class: hint, "{t.hint_hotkeys}" }
             }
 
             // 3. Floating Media Panel Customization
-            section { class: "adm-settings-card", "data-testid": "sec-media-panel",
-                h3 { class: "adm-settings-card-title",
+            section { class: card, "data-testid": "sec-media-panel",
+                h3 { class: card_title,
                     IconFilm { size: 15 }
                     span { "{t.sec_media_panel}" }
                 }
-                div { class: "adm-field",
-                    div { class: "adm-form-row-between",
-                        label { class: "adm-label", "{t.lbl_media_exts}" }
+                div { class: field,
+                    div { class: "flex items-center justify-between gap-2.5 flex-wrap",
+                        label { class: lbl, "{t.lbl_media_exts}" }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             onclick: move |_| {
                                 draft.write().media_panel.custom_extensions = default_media_panel_extensions();
                             },
@@ -186,7 +201,7 @@ pub fn CaptureTab(
                         }
                     }
                     input {
-                        class: "adm-input num",
+                        class: "{inp} num",
                         r#type: "text",
                         "data-testid": "inp-media-exts",
                         value: "{format_list_comma(&snap.media_panel.custom_extensions)}",
@@ -194,14 +209,14 @@ pub fn CaptureTab(
                             draft.write().media_panel.custom_extensions = parse_extensions_list(&evt.value());
                         },
                     }
-                    span { class: "adm-field-hint", "{t.hint_media_exts}" }
+                    span { class: hint, "{t.hint_media_exts}" }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_media_min_kb}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_media_min_kb}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "0",
                             "data-testid": "inp-media-min-kb",
@@ -213,10 +228,10 @@ pub fn CaptureTab(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_media_excluded}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_media_excluded}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "text",
                             placeholder: "ads.example.com, *.tracker.net",
                             "data-testid": "inp-media-excluded",
@@ -228,8 +243,8 @@ pub fn CaptureTab(
                     }
                 }
 
-                div { class: "adm-form-row-checks",
-                    label { class: "adm-check-label",
+                div { class: "flex flex-wrap gap-4",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-capture-audio",
@@ -240,7 +255,7 @@ pub fn CaptureTab(
                         }
                         span { "{t.lbl_capture_audio}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-selection-bubble",
@@ -251,7 +266,7 @@ pub fn CaptureTab(
                         }
                         span { "{t.lbl_selection_bubble}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-auto-best-quality",
@@ -266,16 +281,16 @@ pub fn CaptureTab(
             }
 
             // 4. Declarative JSON Site Rules Hot-Import
-            section { class: "adm-settings-card", "data-testid": "sec-site-rules",
-                div { class: "adm-settings-card-head",
+            section { class: card, "data-testid": "sec-site-rules",
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title", "{t.sec_site_rules}" }
-                        p { class: "adm-settings-card-desc", "{t.sec_site_rules_desc}" }
+                        h3 { class: card_title, "{t.sec_site_rules}" }
+                        p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{t.sec_site_rules_desc}" }
                     }
-                    div { class: "adm-settings-dirty-actions",
-                        span { class: "adm-nav-count num", "{t.site_rules_version_lbl} v{rules_version}" }
+                    div { class: "flex items-center gap-2",
+                        span { class: "text-[11px] text-muted-foreground px-1.5 py-px rounded-full bg-muted shrink-0 num", "{t.site_rules_version_lbl} v{rules_version}" }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             onclick: move |_| ipc_refresh.send(MessageBody::ListSiteRules),
                             IconRefresh { size: 12 }
                             span { "{t.btn_refresh}" }
@@ -284,7 +299,7 @@ pub fn CaptureTab(
                 }
 
                 textarea {
-                    class: "adm-textarea adm-code-textarea",
+                    class: "w-full min-w-0 min-h-[170px] px-[9px] py-[7px] rounded-(--radius) border border-input bg-background text-foreground font-mono text-[11.5px] leading-[1.45] resize-y transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20",
                     "data-testid": "txt-site-rules-json",
                     value: "{rules_json}",
                     oninput: move |evt| {
@@ -294,20 +309,20 @@ pub fn CaptureTab(
                     "{rules_json}"
                 }
 
-                div { class: "adm-form-row-between",
+                div { class: "flex items-center justify-between gap-2.5 flex-wrap",
                     if json_valid {
-                        span { class: "adm-json-status is-ok", "data-testid": "site-rules-valid-badge",
+                        span { class: status_ok, "data-testid": "site-rules-valid-badge",
                             IconCheck { size: 13 }
                             span { "{t.site_rules_valid} ({json_count})" }
                         }
                     } else {
-                        span { class: "adm-json-status is-err", "data-testid": "site-rules-error-badge",
+                        span { class: status_err, "data-testid": "site-rules-error-badge",
                             "{t.site_rules_invalid}: {json_err}"
                         }
                     }
 
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: btn_primary,
                         disabled: !json_valid,
                         "data-testid": "btn-import-site-rules",
                         onclick: move |_| {
@@ -338,7 +353,7 @@ pub fn CaptureTab(
 
                 if let Some((ok, msg)) = rules_feedback.read().as_ref() {
                     div {
-                        class: if *ok { "adm-json-status is-ok" } else { "adm-json-status is-err" },
+                        class: if *ok { status_ok } else { status_err },
                         "{msg}"
                     }
                 }

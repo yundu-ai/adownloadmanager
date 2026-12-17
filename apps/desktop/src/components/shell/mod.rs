@@ -62,21 +62,23 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     rsx! {
         TopBar { state, ipc: ipc.clone() }
         if let Some(info) = available_update {
-            div { class: "adm-update-banner", "data-testid": "update-available-banner",
-                span { class: "adm-update-banner-msg",
+            div {
+                class: "shrink-0 flex items-center justify-between gap-2.5 px-3.5 py-1.5 border-b border-primary/40 bg-accent-soft text-foreground text-[12px]",
+                "data-testid": "update-available-banner",
+                span { class: "inline-flex items-center gap-2",
                     IconCheckCircle { size: 14 }
                     span { "{s.settings.update_available_banner}: " }
                     strong { class: "num", "v{info.latest_version}" }
                 }
-                div { class: "adm-update-banner-actions",
+                div { class: "inline-flex items-center gap-2",
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        class: "inline-flex items-center justify-center gap-1 h-6 px-2 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[11.5px] font-semibold whitespace-nowrap hover:bg-primary/90 disabled:opacity-45 disabled:cursor-not-allowed transition-colors",
                         "data-testid": "btn-open-update-modal",
                         onclick: move |_| state.write().open_dialog(ActiveDialog::UpdateAvailable),
                         "{s.settings.btn_view_update}"
                     }
                     button {
-                        class: "adm-mini-btn",
+                        class: "inline-flex items-center justify-center w-[22px] h-[22px] p-0 rounded-sm border border-border bg-card text-muted-foreground text-[12px] leading-none hover:bg-accent hover:text-foreground disabled:opacity-35 disabled:cursor-not-allowed transition-colors",
                         title: "{s.scheduler.dismiss_notice}",
                         "data-testid": "btn-dismiss-update-banner",
                         onclick: move |_| state.write().update_banner_dismissed = true,
@@ -86,13 +88,15 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
         }
         if let Some(notice) = transient_notice {
-            div { class: "adm-notice-banner", "data-testid": "transient-notice-banner",
-                span { class: "adm-notice-banner-msg",
+            div {
+                class: "shrink-0 flex items-center justify-between gap-2.5 px-3.5 py-[7px] bg-warning-soft border-b border-status-warning/45 text-[12px]",
+                "data-testid": "transient-notice-banner",
+                span { class: "inline-flex items-center gap-[7px] min-w-0",
                     IconAlertTriangle { size: 14 }
                     span { "{notice}" }
                 }
                 button {
-                    class: "adm-mini-btn",
+                    class: "inline-flex items-center justify-center w-[22px] h-[22px] p-0 rounded-sm border border-border bg-card text-muted-foreground text-[12px] leading-none hover:bg-accent hover:text-foreground disabled:opacity-35 disabled:cursor-not-allowed transition-colors",
                     title: "{s.scheduler.dismiss_notice}",
                     "data-testid": "btn-dismiss-notice",
                     onclick: move |_| state.write().ui.transient_notice = None,
@@ -100,15 +104,15 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 }
             }
         }
-        div { class: "adm-workspace",
+        div { class: "flex flex-1 min-h-0 overflow-hidden",
             Sidebar { state, ipc: ipc.clone() }
-            main { class: "adm-main", "data-testid": "main-pane",
+            main { class: "flex-1 min-w-0 flex flex-col overflow-hidden bg-background", "data-testid": "main-pane",
                 match active_view {
                     ActiveView::Tasks => match task_view_mode {
                         TaskViewMode::Workbench => {
                             let wb_ipc = ipc.to_transport();
                             rsx! {
-                                div { class: "adm-tasks-stage",
+                                div { class: "flex-1 min-h-0 flex overflow-hidden relative",
                                     adm_ui::WorkbenchPanel {
                                         app_label: "adm-desktop".to_string(),
                                         endpoint_label: ws_endpoint.clone(),
@@ -151,7 +155,7 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             }
                         }
                         TaskViewMode::Table => rsx! {
-                            div { class: "adm-tasks-stage",
+                            div { class: "flex-1 min-h-0 flex overflow-hidden relative",
                                 TaskTable { state, ipc: ipc.clone() }
                                 InspectorDrawer { state, ipc: ipc.clone() }
                             }
@@ -163,7 +167,7 @@ pub fn ShellFrame(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     ActiveView::Accounts => rsx! { AccountsWorkbench { state, ipc: ipc.clone() } },
                     ActiveView::Settings => rsx! { SettingsCenter { state, ipc: ipc.clone() } },
                 }
-                footer { class: "adm-footer-strip",
+                footer { class: "h-7 shrink-0 px-3.5 border-t border-border bg-sidebar flex items-center justify-between text-[11.5px] text-muted-foreground",
                     span { class: "num",
                         "{visible_count} / {total_count} {s.common.tasks_unit}"
                         if selected_count > 0 {

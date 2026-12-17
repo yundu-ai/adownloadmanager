@@ -32,18 +32,27 @@ pub fn ChecksumPanel(
 
     let s = tr(lang).inspector;
     let status_badge = checksum_status.as_deref().map(|st| match st {
-        "verified" | "match" => ("adm-status-badge is-completed", s.checksum_verified),
-        "mismatch" => ("adm-status-badge is-failed", s.checksum_mismatch),
-        _ => ("adm-status-badge is-queued", s.checksum_computed),
+        "verified" | "match" => (
+            "inline-flex items-center gap-[5px] h-[22px] px-2 rounded-full text-[11.5px] font-semibold bg-accent-soft text-status-success",
+            s.checksum_verified,
+        ),
+        "mismatch" => (
+            "inline-flex items-center gap-[5px] h-[22px] px-2 rounded-full text-[11.5px] font-semibold bg-danger-soft text-status-danger",
+            s.checksum_mismatch,
+        ),
+        _ => (
+            "inline-flex items-center gap-[5px] h-[22px] px-2 rounded-full text-[11.5px] font-semibold bg-info-soft text-status-info",
+            s.checksum_computed,
+        ),
     });
 
     let tid_verify = task_id.clone();
     let ipc_verify = ipc.clone();
 
     rsx! {
-        section { class: "adm-insp-section", "data-testid": "inspector-checksum-panel",
-            div { class: "adm-insp-section-head",
-                span { class: "adm-insp-section-title",
+        section { class: "px-[11px] py-2.5 rounded-(--radius) border border-border bg-card flex flex-col gap-2", "data-testid": "inspector-checksum-panel",
+            div { class: "flex items-center justify-between gap-2",
+                span { class: "inline-flex items-center gap-[5px] text-xs font-semibold text-foreground",
                     IconShield { size: 13 }
                     span { "{s.checksum_title}" }
                 }
@@ -52,9 +61,9 @@ pub fn ChecksumPanel(
                 }
             }
 
-            div { class: "adm-insp-row",
+            div { class: "flex items-center gap-1.5",
                 select {
-                    class: "adm-select adm-select-sm",
+                    class: "w-full min-w-0 h-7 px-[7px] rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft",
                     "data-testid": "checksum-algo-select",
                     value: "{algorithm}",
                     onchange: move |evt| algorithm.set(evt.value()),
@@ -63,7 +72,7 @@ pub fn ChecksumPanel(
                     option { value: "md5", "MD5" }
                 }
                 input {
-                    class: "adm-input adm-input-sm num",
+                    class: "w-full min-w-0 h-7 px-[7px] rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft num",
                     r#type: "text",
                     placeholder: "{s.checksum_expected_placeholder}",
                     value: "{expected_input}",
@@ -72,7 +81,7 @@ pub fn ChecksumPanel(
             }
 
             button {
-                class: "adm-btn adm-btn-subtle adm-btn-sm",
+                class: "inline-flex items-center justify-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-border bg-card text-foreground text-xs font-medium whitespace-nowrap hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors",
                 "data-testid": "btn-verify-checksum",
                 disabled: *verifying.read(),
                 onclick: move |_| {
@@ -114,20 +123,20 @@ pub fn ChecksumPanel(
             }
 
             if let Some(err) = error_msg.read().as_ref() {
-                div { class: "adm-inline-error", "{err}" }
+                div { class: "px-2 py-1.5 rounded-sm bg-danger-soft text-status-danger text-[11.5px]", "{err}" }
             }
 
             if let Some(actual) = actual_checksum.as_deref().filter(|v| !v.is_empty()) {
-                div { class: "adm-insp-kv",
-                    span { class: "adm-insp-k", "{s.checksum_actual}" }
-                    code { class: "adm-insp-code num", "{actual}" }
+                div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                    span { class: "text-[11px] text-muted-foreground", "{s.checksum_actual}" }
+                    code { class: "block px-[7px] py-[5px] rounded-sm bg-muted text-[11px] break-all num", "{actual}" }
                 }
             }
 
             if let Some(pp) = post_process_result.as_deref().filter(|v| !v.is_empty()) {
-                div { class: "adm-insp-kv",
-                    span { class: "adm-insp-k", "{s.post_process_label}" }
-                    span { class: "adm-insp-v", "{pp}" }
+                div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                    span { class: "text-[11px] text-muted-foreground", "{s.post_process_label}" }
+                    span { class: "text-foreground", "{pp}" }
                 }
             }
         }

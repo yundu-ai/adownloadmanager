@@ -18,7 +18,7 @@ export function DocsIndexPage() {
     <PageTransition mode="directional">
       <div className="flex flex-col gap-8 py-[clamp(2.5rem,1.5rem+2.5vw,4rem)]">
         <div className="flex flex-col gap-2">
-          <h1 className="font-display text-[length:var(--text-page)] leading-tight font-semibold tracking-tight">
+          <h1 className="font-display text-(length:--text-page) leading-tight font-semibold tracking-tight">
             {t("title")}
           </h1>
           <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
@@ -31,7 +31,7 @@ export function DocsIndexPage() {
               to="/docs/$slug"
               params={{ slug: doc.slug }}
               transitionType="nav-forward"
-              className="group block no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
+              className="group block no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out"
             >
               <Card className="flex h-full flex-col justify-between group-hover:ring-primary/60 motion-safe:transition-[box-shadow,border-color] motion-safe:duration-150">
                 <CardHeader className="flex flex-col gap-2">

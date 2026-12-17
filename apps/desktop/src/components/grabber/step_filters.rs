@@ -50,21 +50,28 @@ pub fn StepFilters(
     let sched_opt = cfg.schedule.clone();
     let sched_enabled = sched_opt.is_some();
 
+    let card_cls = "px-3.5 py-[13px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-2.5";
+    let input_num_cls = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num";
+    let chip_active = "h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors";
+    let chip_idle = "h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent";
+    let day_active = "min-w-[38px] h-[30px] px-[9px] rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors";
+    let day_idle = "min-w-[38px] h-[30px] px-[9px] rounded-(--radius) border border-border bg-background text-muted-foreground text-xs font-semibold transition-colors hover:bg-accent hover:text-foreground";
+
     rsx! {
-        div { class: "adm-sched-form", "data-testid": "grabber-step-4",
+        div { class: "flex flex-col gap-3", "data-testid": "grabber-step-4",
             // File Filters Card
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: card_cls,
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconSliders { size: 15 }
                         span { "{g.filters_heading}" }
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.include_ext_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.include_ext_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-include-ext",
                             placeholder: "jpg, png, pdf, mp4",
@@ -76,10 +83,10 @@ pub fn StepFilters(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.exclude_ext_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.exclude_ext_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-exclude-ext",
                             placeholder: "tmp, bak, map",
@@ -91,10 +98,10 @@ pub fn StepFilters(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.include_mime_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.include_mime_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-include-mime",
                             placeholder: "image/, application/pdf",
@@ -106,10 +113,10 @@ pub fn StepFilters(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.filename_patterns_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.filename_patterns_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "text",
                             "data-testid": "input-filename-patterns",
                             placeholder: "{g.filename_patterns_placeholder}",
@@ -124,12 +131,12 @@ pub fn StepFilters(
                 }
 
                 // Min & Max Size Bounds (KB / MB)
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.min_size_label}" }
-                        div { class: "adm-grab-size-row",
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.min_size_label}" }
+                        div { class: "grid grid-cols-[minmax(0,1fr)_74px] gap-1.5",
                             input {
-                                class: "adm-input num",
+                                class: input_num_cls,
                                 r#type: "number",
                                 min: "0",
                                 "data-testid": "input-min-size",
@@ -142,7 +149,7 @@ pub fn StepFilters(
                                 },
                             }
                             select {
-                                class: "adm-select num",
+                                class: input_num_cls,
                                 "data-testid": "select-min-unit",
                                 value: "{min_unit}",
                                 onchange: move |evt| {
@@ -156,11 +163,11 @@ pub fn StepFilters(
                             }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.max_size_label}" }
-                        div { class: "adm-grab-size-row",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.max_size_label}" }
+                        div { class: "grid grid-cols-[minmax(0,1fr)_74px] gap-1.5",
                             input {
-                                class: "adm-input num",
+                                class: input_num_cls,
                                 r#type: "number",
                                 min: "0",
                                 "data-testid": "input-max-size",
@@ -173,7 +180,7 @@ pub fn StepFilters(
                                 },
                             }
                             select {
-                                class: "adm-select num",
+                                class: input_num_cls,
                                 "data-testid": "select-max-unit",
                                 value: "{max_unit}",
                                 onchange: move |evt| {
@@ -190,7 +197,7 @@ pub fn StepFilters(
                 }
 
                 // Hide duplicate files (auto-disabled in MirrorDirectory with explicit notice)
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         disabled: dedup_disabled,
@@ -206,7 +213,7 @@ pub fn StepFilters(
                 }
                 if dedup_disabled {
                     div {
-                        class: "adm-grab-disabled-notice",
+                        class: "flex items-start gap-2 px-2.5 py-2 rounded-sm text-[11.5px] leading-[1.45] border border-status-warn/45 bg-warning-soft text-foreground",
                         "data-testid": "grabber-dedup-disabled-notice",
                         IconAlertTriangle { size: 14 }
                         span { "{g.hide_duplicates_mirror_disabled}" }
@@ -215,21 +222,21 @@ pub fn StepFilters(
             }
 
             // Execution Mode Toggle
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title", "{g.exec_mode_heading}" }
+            div { class: card_cls,
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold", "{g.exec_mode_heading}" }
                 }
-                div { class: "adm-chip-group",
+                div { class: "flex flex-wrap gap-1.5",
                     button {
                         r#type: "button",
-                        class: if !cfg.auto_download { "adm-chip is-active" } else { "adm-chip" },
+                        class: if !cfg.auto_download { chip_active } else { chip_idle },
                         "data-testid": "btn-exec-preview",
                         onclick: move |_| draft.write().auto_download = false,
                         "{g.exec_mode_preview}"
                     }
                     button {
                         r#type: "button",
-                        class: if cfg.auto_download { "adm-chip is-active" } else { "adm-chip" },
+                        class: if cfg.auto_download { chip_active } else { chip_idle },
                         "data-testid": "btn-exec-auto",
                         onclick: move |_| draft.write().auto_download = true,
                         "{g.exec_mode_auto}"
@@ -238,14 +245,14 @@ pub fn StepFilters(
             }
 
             // Independent Grabber Schedule Section
-            div { class: "adm-sched-card", "data-testid": "grabber-schedule-section",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: card_cls, "data-testid": "grabber-schedule-section",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconCalendar { size: 15 }
                         span { "{g.schedule_heading}" }
                     }
                 }
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-grabber-schedule-enable",
@@ -272,9 +279,9 @@ pub fn StepFilters(
                 }
 
                 if let Some(sched) = sched_opt {
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-time-pair",
-                            label { class: "adm-check-label",
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex flex-col gap-1.5",
+                            label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                                 input {
                                     r#type: "checkbox",
                                     "data-testid": "chk-grab-sched-start",
@@ -288,7 +295,7 @@ pub fn StepFilters(
                                 span { "{sc.start_time_enable}" }
                             }
                             input {
-                                class: "adm-input num",
+                                class: input_num_cls,
                                 r#type: "time",
                                 disabled: !sched.start_enabled,
                                 "data-testid": "input-grab-sched-start-time",
@@ -300,8 +307,8 @@ pub fn StepFilters(
                                 },
                             }
                         }
-                        div { class: "adm-time-pair",
-                            label { class: "adm-check-label",
+                        div { class: "flex flex-col gap-1.5",
+                            label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                                 input {
                                     r#type: "checkbox",
                                     "data-testid": "chk-grab-sched-stop",
@@ -315,7 +322,7 @@ pub fn StepFilters(
                                 span { "{sc.stop_time_enable}" }
                             }
                             input {
-                                class: "adm-input num",
+                                class: input_num_cls,
                                 r#type: "time",
                                 disabled: !sched.stop_enabled,
                                 "data-testid": "input-grab-sched-stop-time",
@@ -329,10 +336,10 @@ pub fn StepFilters(
                         }
                     }
 
-                    div { class: "adm-chip-group",
+                    div { class: "flex flex-wrap gap-1.5",
                         button {
                             r#type: "button",
-                            class: if sched.recurring { "adm-chip is-active" } else { "adm-chip" },
+                            class: if sched.recurring { chip_active } else { chip_idle },
                             "data-testid": "btn-grab-sched-weekly",
                             onclick: move |_| {
                                 if let Some(ref mut s) = draft.write().schedule {
@@ -344,7 +351,7 @@ pub fn StepFilters(
                         }
                         button {
                             r#type: "button",
-                            class: if !sched.recurring { "adm-chip is-active" } else { "adm-chip" },
+                            class: if !sched.recurring { chip_active } else { chip_idle },
                             "data-testid": "btn-grab-sched-onetime",
                             onclick: move |_| {
                                 if let Some(ref mut s) = draft.write().schedule {
@@ -356,7 +363,7 @@ pub fn StepFilters(
                     }
 
                     if sched.recurring {
-                        div { class: "adm-weekday-pills", "data-testid": "grab-weekday-pills",
+                        div { class: "flex flex-wrap gap-1.5", "data-testid": "grab-weekday-pills",
                             for (idx, day_label) in sc.weekday_short.iter().enumerate() {
                                 {
                                     let active = is_weekday_enabled(sched.days_mask, idx);
@@ -364,7 +371,7 @@ pub fn StepFilters(
                                         button {
                                             key: "gwd-{idx}",
                                             r#type: "button",
-                                            class: if active { "adm-day-pill is-active" } else { "adm-day-pill" },
+                                            class: if active { day_active } else { day_idle },
                                             "data-testid": "grab-weekday-{idx}",
                                             onclick: move |_| {
                                                 if let Some(ref mut s) = draft.write().schedule {
@@ -378,10 +385,10 @@ pub fn StepFilters(
                             }
                         }
                     } else {
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{sc.one_time_date_label}" }
+                        div { class: "flex flex-col gap-[5px] min-w-0",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.one_time_date_label}" }
                             input {
-                                class: "adm-input num",
+                                class: input_num_cls,
                                 r#type: "date",
                                 "data-testid": "input-grab-onetime-date",
                                 value: "{sched.one_time_date.clone().unwrap_or_default()}",
@@ -395,7 +402,7 @@ pub fn StepFilters(
                         }
                     }
 
-                    label { class: "adm-check-label",
+                    label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-grab-start-on-startup",

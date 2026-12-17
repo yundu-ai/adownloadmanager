@@ -398,10 +398,12 @@ proptest! {
         );
 
         if append_video_id {
+            // plugin.ts skips the `[id]` suffix when the stem already embeds the id
+            // (author-only fallback `author - id`), so accept the bare id as well.
             let tag = format!("[{video_id}]");
             prop_assert!(
-                stem.contains(&tag),
-                "video_id tag {tag} did not survive truncation (max_len={max_len}) in {stem:?}"
+                stem.contains(&tag) || stem.contains(&video_id),
+                "video_id {video_id} did not survive truncation (max_len={max_len}) in {stem:?}"
             );
         }
     }

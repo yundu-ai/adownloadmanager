@@ -40,96 +40,136 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
 
     let s = tr(lang);
     let sidebar_class = if collapsed {
-        "adm-sidebar is-collapsed"
+        "adm-sidebar is-collapsed w-[62px] shrink-0 flex flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border transition-[width] duration-200 overflow-hidden"
     } else {
-        "adm-sidebar"
+        "adm-sidebar w-[244px] max-[980px]:w-[204px] shrink-0 flex flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border transition-[width] duration-200 overflow-hidden"
     };
 
     let (conn_dot_cls, conn_label) = match &conn_status {
-        ConnectionStatus::Connected => ("adm-conn-dot is-connected", s.common.connected),
-        ConnectionStatus::Connecting => ("adm-conn-dot is-reconnecting", s.common.connecting),
-        ConnectionStatus::Reconnecting => ("adm-conn-dot is-reconnecting", s.common.reconnecting),
-        ConnectionStatus::Error(_) => ("adm-conn-dot is-error", s.common.disconnected),
+        ConnectionStatus::Connected => ("w-[7px] h-[7px] rounded-full shrink-0 bg-status-success", s.common.connected),
+        ConnectionStatus::Connecting => ("w-[7px] h-[7px] rounded-full shrink-0 bg-status-warning", s.common.connecting),
+        ConnectionStatus::Reconnecting => ("w-[7px] h-[7px] rounded-full shrink-0 bg-status-warning", s.common.reconnecting),
+        ConnectionStatus::Error(_) => ("w-[7px] h-[7px] rounded-full shrink-0 bg-status-danger", s.common.disconnected),
     };
 
     let is_status_active = |target: SidebarFilter| {
         active_view == ActiveView::Tasks && filter == target
     };
+    let nav_item_cls = |active: bool| -> &'static str {
+        match (collapsed, active) {
+            (true, true) => "flex items-center justify-center p-1.5 gap-2 w-full min-h-8 border-0 rounded-(--radius) bg-accent-soft text-primary font-semibold text-left transition-colors",
+            (true, false) => "flex items-center justify-center p-1.5 gap-2 w-full min-h-8 border-0 rounded-(--radius) bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground text-left transition-colors",
+            (false, true) => "flex items-center gap-2 w-full min-h-8 px-2 py-[5px] border-0 rounded-(--radius) bg-accent-soft text-primary font-semibold text-left transition-colors",
+            (false, false) => "flex items-center gap-2 w-full min-h-8 px-2 py-[5px] border-0 rounded-(--radius) bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground text-left transition-colors",
+        }
+    };
+    let queue_item_cls = |active: bool| -> &'static str {
+        match (collapsed, active) {
+            (true, true) => "flex-1 min-w-0 flex items-center justify-center p-1.5 gap-2 min-h-8 border-0 rounded-(--radius) bg-accent-soft text-primary font-semibold text-left transition-colors",
+            (true, false) => "flex-1 min-w-0 flex items-center justify-center p-1.5 gap-2 min-h-8 border-0 rounded-(--radius) bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground text-left transition-colors",
+            (false, true) => "flex-1 min-w-0 flex items-center gap-2 min-h-8 px-2 py-[5px] border-0 rounded-(--radius) bg-accent-soft text-primary font-semibold text-left transition-colors",
+            (false, false) => "flex-1 min-w-0 flex items-center gap-2 min-h-8 px-2 py-[5px] border-0 rounded-(--radius) bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground text-left transition-colors",
+        }
+    };
+    let nav_count_cls = |active: bool| -> &'static str {
+        if active {
+            "text-[11px] px-1.5 py-px rounded-full bg-primary/18 text-primary shrink-0 num"
+        } else {
+            "text-[11px] text-muted-foreground px-1.5 py-px rounded-full bg-muted shrink-0 num"
+        }
+    };
+    let heading_cls = "text-[11px] font-semibold tracking-[0.04em] uppercase text-muted-foreground px-2 pt-0.5 pb-1 truncate";
+    let icon_cls = "inline-flex items-center justify-center shrink-0 opacity-90";
+    let label_cls = "flex-1 min-w-0 truncate text-[12.5px]";
 
     rsx! {
         aside {
             class: "{sidebar_class}",
             "data-testid": "sidebar",
-            div { class: "adm-sidebar-scroll",
+            div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 py-2.5 flex flex-col gap-3.5",
                 // Status navigation section
-                div { class: "adm-nav-section",
-                    div { class: "adm-nav-heading", "{s.sidebar.section_status}" }
+                div { class: "flex flex-col gap-0.5",
+                    if !collapsed {
+                        div { class: heading_cls, "{s.sidebar.section_status}" }
+                    }
                     button {
-                        class: if is_status_active(SidebarFilter::All) { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(is_status_active(SidebarFilter::All)),
                         title: "{s.sidebar.filter_all}",
                         onclick: move |_| {
                             let mut st = state.write();
                             st.ui.active_view = ActiveView::Tasks;
                             st.filter = SidebarFilter::All;
                         },
-                        span { class: "adm-nav-icon", IconInbox {} }
-                        span { class: "adm-nav-label", "{s.sidebar.filter_all}" }
-                        span { class: "adm-nav-count num", "{counts.all}" }
+                        span { class: icon_cls, IconInbox {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.filter_all}" }
+                            span { class: nav_count_cls(is_status_active(SidebarFilter::All)), "{counts.all}" }
+                        }
                     }
                     button {
-                        class: if is_status_active(SidebarFilter::Active) { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(is_status_active(SidebarFilter::Active)),
                         title: "{s.sidebar.filter_active}",
                         onclick: move |_| {
                             let mut st = state.write();
                             st.ui.active_view = ActiveView::Tasks;
                             st.filter = SidebarFilter::Active;
                         },
-                        span { class: "adm-nav-icon", IconArrowDown {} }
-                        span { class: "adm-nav-label", "{s.sidebar.filter_active}" }
-                        span { class: "adm-nav-count num", "{counts.active}" }
+                        span { class: icon_cls, IconArrowDown {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.filter_active}" }
+                            span { class: nav_count_cls(is_status_active(SidebarFilter::Active)), "{counts.active}" }
+                        }
                     }
                     button {
-                        class: if is_status_active(SidebarFilter::Queued) { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(is_status_active(SidebarFilter::Queued)),
                         title: "{s.sidebar.filter_queued}",
                         onclick: move |_| {
                             let mut st = state.write();
                             st.ui.active_view = ActiveView::Tasks;
                             st.filter = SidebarFilter::Queued;
                         },
-                        span { class: "adm-nav-icon", IconClock {} }
-                        span { class: "adm-nav-label", "{s.sidebar.filter_queued}" }
-                        span { class: "adm-nav-count num", "{counts.queued}" }
+                        span { class: icon_cls, IconClock {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.filter_queued}" }
+                            span { class: nav_count_cls(is_status_active(SidebarFilter::Queued)), "{counts.queued}" }
+                        }
                     }
                     button {
-                        class: if is_status_active(SidebarFilter::Completed) { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(is_status_active(SidebarFilter::Completed)),
                         title: "{s.sidebar.filter_completed}",
                         onclick: move |_| {
                             let mut st = state.write();
                             st.ui.active_view = ActiveView::Tasks;
                             st.filter = SidebarFilter::Completed;
                         },
-                        span { class: "adm-nav-icon", IconCheckCircle {} }
-                        span { class: "adm-nav-label", "{s.sidebar.filter_completed}" }
-                        span { class: "adm-nav-count num", "{counts.completed}" }
+                        span { class: icon_cls, IconCheckCircle {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.filter_completed}" }
+                            span { class: nav_count_cls(is_status_active(SidebarFilter::Completed)), "{counts.completed}" }
+                        }
                     }
                     button {
-                        class: if is_status_active(SidebarFilter::Paused) { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(is_status_active(SidebarFilter::Paused)),
                         title: "{s.sidebar.filter_paused}",
                         onclick: move |_| {
                             let mut st = state.write();
                             st.ui.active_view = ActiveView::Tasks;
                             st.filter = SidebarFilter::Paused;
                         },
-                        span { class: "adm-nav-icon", IconPauseCircle {} }
-                        span { class: "adm-nav-label", "{s.sidebar.filter_paused}" }
-                        span { class: "adm-nav-count num", "{counts.paused}" }
+                        span { class: icon_cls, IconPauseCircle {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.filter_paused}" }
+                            span { class: nav_count_cls(is_status_active(SidebarFilter::Paused)), "{counts.paused}" }
+                        }
                     }
                 }
 
                 // Dynamic Categories section
                 if !categories.is_empty() {
-                    div { class: "adm-nav-section",
-                        div { class: "adm-nav-heading", "{s.sidebar.section_categories}" }
+                    div { class: "flex flex-col gap-0.5",
+                        if !collapsed {
+                            div { class: heading_cls, "{s.sidebar.section_categories}" }
+                        }
                         for cat in categories.iter() {
                             {
                                 let cat_name = cat.name.clone();
@@ -138,16 +178,18 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                 rsx! {
                                     button {
                                         key: "cat-{cat.id}",
-                                        class: if active { "adm-nav-item is-active" } else { "adm-nav-item" },
+                                        class: nav_item_cls(active),
                                         title: "{cat_name}",
                                         onclick: move |_| {
                                             let mut st = state.write();
                                             st.ui.active_view = ActiveView::Tasks;
                                             st.filter = SidebarFilter::Category(cat_name.clone());
                                         },
-                                        span { class: "adm-nav-icon", IconFolder {} }
-                                        span { class: "adm-nav-label", "{cat.name}" }
-                                        span { class: "adm-nav-count num", "{cat_count}" }
+                                        span { class: icon_cls, IconFolder {} }
+                                        if !collapsed {
+                                            span { class: label_cls, "{cat.name}" }
+                                            span { class: nav_count_cls(active), "{cat_count}" }
+                                        }
                                     }
                                 }
                             }
@@ -156,8 +198,10 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 }
 
                 // Queues section: Download Queue vs Sync Queue + scheduled clock + Start/Stop
-                div { class: "adm-nav-section",
-                    div { class: "adm-nav-heading", "{s.sidebar.section_queues}" }
+                div { class: "flex flex-col gap-0.5",
+                    if !collapsed {
+                        div { class: heading_cls, "{s.sidebar.section_queues}" }
+                    }
                     for queue in queues.iter() {
                         {
                             let qid_filter = queue.queue_id.clone();
@@ -179,11 +223,11 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                     .rejected_completed_names
                                     .is_empty();
                             let row_cls = if drop_invalid {
-                                "adm-queue-row is-drop-invalid"
+                                "adm-queue-row is-drop-invalid flex items-center gap-1 rounded-(--radius) bg-danger-soft outline-2 outline-status-danger -outline-offset-1"
                             } else if is_drop_hover {
-                                "adm-queue-row is-drop-valid"
+                                "adm-queue-row is-drop-valid flex items-center gap-1 rounded-(--radius) bg-accent-soft outline-2 outline-primary -outline-offset-1"
                             } else {
-                                "adm-queue-row"
+                                "adm-queue-row flex items-center gap-1"
                             };
                             let kind_label = if is_sync {
                                 s.sidebar.queue_sync_badge
@@ -191,9 +235,14 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                 s.sidebar.queue_download_badge
                             };
                             let kind_cls = if is_sync {
-                                "adm-queue-kind is-sync"
+                                "text-[10px] px-[5px] py-px rounded-sm font-semibold bg-info-soft text-status-info"
                             } else {
-                                "adm-queue-kind is-download"
+                                "text-[10px] px-[5px] py-px rounded-sm font-semibold bg-accent-soft text-primary"
+                            };
+                            let toggle_cls = if q_running {
+                                "w-[26px] h-[26px] shrink-0 inline-flex items-center justify-center rounded-sm border border-status-success/45 bg-card text-status-success hover:bg-accent transition-colors"
+                            } else {
+                                "w-[26px] h-[26px] shrink-0 inline-flex items-center justify-center rounded-sm border border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
                             };
                             let toggle_title = if q_running {
                                 s.sidebar.queue_stop
@@ -256,51 +305,55 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                         }
                                     },
                                     button {
-                                        class: if active { "adm-nav-item is-active" } else { "adm-nav-item" },
+                                        class: queue_item_cls(active),
                                         title: "{queue.name} ({kind_label})",
                                         onclick: move |_| {
                                             let mut st = state.write();
                                             st.ui.active_view = ActiveView::Tasks;
                                             st.filter = SidebarFilter::Queue(qid_filter.clone());
                                         },
-                                        span { class: "adm-nav-icon",
+                                        span { class: icon_cls,
                                             if is_sync {
                                                 IconQueueSync {}
                                             } else {
                                                 IconQueueDownload {}
                                             }
                                         }
-                                        span { class: "adm-nav-label", "{queue.name}" }
-                                        span { class: "adm-queue-meta",
-                                            if is_scheduled {
-                                                span {
-                                                    class: "adm-queue-clock",
-                                                    title: "{s.common.scheduled_tag}",
-                                                    IconClock { size: 12 }
+                                        if !collapsed {
+                                            span { class: label_cls, "{queue.name}" }
+                                            span { class: "inline-flex items-center gap-1 shrink-0",
+                                                if is_scheduled {
+                                                    span {
+                                                        class: "text-muted-foreground inline-flex",
+                                                        title: "{s.common.scheduled_tag}",
+                                                        IconClock { size: 12 }
+                                                    }
                                                 }
+                                                span { class: "{kind_cls}", "{kind_label}" }
+                                                span { class: nav_count_cls(active), "{q_count}" }
                                             }
-                                            span { class: "{kind_cls}", "{kind_label}" }
-                                            span { class: "adm-nav-count num", "{q_count}" }
                                         }
                                     }
-                                    button {
-                                        class: if q_running { "adm-queue-toggle is-running" } else { "adm-queue-toggle" },
-                                        title: "{toggle_title}",
-                                        onclick: move |_| {
+                                    if !collapsed {
+                                        button {
+                                            class: "{toggle_cls}",
+                                            title: "{toggle_title}",
+                                            onclick: move |_| {
+                                                if q_running {
+                                                    ipc_btn.send(MessageBody::StopQueue {
+                                                        queue_id: qid_toggle.clone(),
+                                                    });
+                                                } else {
+                                                    ipc_btn.send(MessageBody::StartQueue {
+                                                        queue_id: qid_toggle.clone(),
+                                                    });
+                                                }
+                                            },
                                             if q_running {
-                                                ipc_btn.send(MessageBody::StopQueue {
-                                                    queue_id: qid_toggle.clone(),
-                                                });
+                                                IconStop { size: 11 }
                                             } else {
-                                                ipc_btn.send(MessageBody::StartQueue {
-                                                    queue_id: qid_toggle.clone(),
-                                                });
+                                                IconPlay { size: 11 }
                                             }
-                                        },
-                                        if q_running {
-                                            IconStop { size: 11 }
-                                        } else {
-                                            IconPlay { size: 11 }
                                         }
                                     }
                                 }
@@ -310,61 +363,67 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 }
 
                 // Workspace tools section: Scheduler & Site Grabber
-                div { class: "adm-nav-section",
-                    div { class: "adm-nav-heading", "{s.sidebar.section_tools}" }
+                div { class: "flex flex-col gap-0.5",
+                    if !collapsed {
+                        div { class: heading_cls, "{s.sidebar.section_tools}" }
+                    }
                     button {
-                        class: if active_view == ActiveView::Scheduler { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(active_view == ActiveView::Scheduler),
                         title: "{s.sidebar.nav_scheduler}",
                         onclick: move |_| {
                             state.write().ui.active_view = ActiveView::Scheduler;
                         },
-                        span { class: "adm-nav-icon", IconCalendar {} }
-                        span { class: "adm-nav-label", "{s.sidebar.nav_scheduler}" }
+                        span { class: icon_cls, IconCalendar {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.nav_scheduler}" }
+                        }
                     }
                     button {
-                        class: if active_view == ActiveView::Grabber { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(active_view == ActiveView::Grabber),
                         title: "{s.sidebar.nav_grabber}",
                         onclick: move |_| {
                             state.write().ui.active_view = ActiveView::Grabber;
                         },
-                        span { class: "adm-nav-icon", IconGlobe {} }
-                        span { class: "adm-nav-label", "{s.sidebar.nav_grabber}" }
-                        if grabber_count > 0 {
-                            span { class: "adm-nav-count num", "{grabber_count}" }
+                        span { class: icon_cls, IconGlobe {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.nav_grabber}" }
+                            if grabber_count > 0 {
+                                span { class: nav_count_cls(active_view == ActiveView::Grabber), "{grabber_count}" }
+                            }
                         }
                     }
                     button {
-                        class: if active_view == ActiveView::Publish { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(active_view == ActiveView::Publish),
                         title: "{s.sidebar.nav_publish}",
                         "data-testid": "nav-publish",
                         onclick: move |_| {
                             state.write().ui.active_view = ActiveView::Publish;
                         },
-                        span { class: "adm-nav-icon", IconFilm {} }
-                        span { class: "adm-nav-label", "{s.sidebar.nav_publish}" }
-                        if publish_count > 0 {
-                            span { class: "adm-nav-count num", "{publish_count}" }
+                        span { class: icon_cls, IconFilm {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.nav_publish}" }
+                            if publish_count > 0 {
+                                span { class: nav_count_cls(active_view == ActiveView::Publish), "{publish_count}" }
+                            }
                         }
                     }
                     button {
-                        class: if active_view == ActiveView::Accounts { "adm-nav-item is-active" } else { "adm-nav-item" },
+                        class: nav_item_cls(active_view == ActiveView::Accounts),
                         title: "{s.sidebar.nav_accounts}",
                         "data-testid": "nav-accounts",
                         onclick: move |_| {
                             state.write().ui.active_view = ActiveView::Accounts;
                         },
-                        span { class: "adm-nav-icon", IconKey {} }
-                        span { class: "adm-nav-label", "{s.sidebar.nav_accounts}" }
-                        if account_count > 0 {
-                            span { class: "adm-nav-count num", "{account_count}" }
+                        span { class: icon_cls, IconKey {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.sidebar.nav_accounts}" }
+                            if account_count > 0 {
+                                span { class: nav_count_cls(active_view == ActiveView::Accounts), "{account_count}" }
+                            }
                         }
                     }
                     button {
-                        class: if active_view == ActiveView::Settings && active_settings_tab == SettingsTab::Plugins {
-                            "adm-nav-item is-active"
-                        } else {
-                            "adm-nav-item"
-                        },
+                        class: nav_item_cls(active_view == ActiveView::Settings && active_settings_tab == SettingsTab::Plugins),
                         title: "{s.settings.nav_plugins}",
                         "data-testid": "nav-plugins",
                         onclick: move |_| {
@@ -374,10 +433,12 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             drop(st);
                             ipc_plugins.send(MessageBody::ListPlugins);
                         },
-                        span { class: "adm-nav-icon", IconPuzzle {} }
-                        span { class: "adm-nav-label", "{s.settings.nav_plugins}" }
-                        if plugin_count > 0 {
-                            span { class: "adm-nav-count num", "{plugin_count}" }
+                        span { class: icon_cls, IconPuzzle {} }
+                        if !collapsed {
+                            span { class: label_cls, "{s.settings.nav_plugins}" }
+                            if plugin_count > 0 {
+                                span { class: nav_count_cls(active_view == ActiveView::Settings && active_settings_tab == SettingsTab::Plugins), "{plugin_count}" }
+                            }
                         }
                     }
                 }
@@ -387,14 +448,10 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             // Bottom pinned Quota Mini-Gauge, Settings entry, and connection indicator
-            div { class: "adm-sidebar-footer",
+            div { class: "shrink-0 px-2 py-2.5 border-t border-sidebar-border flex flex-col gap-2",
                 QuotaMiniGauge { state, collapsed, lang }
                 button {
-                    class: if active_view == ActiveView::Settings && active_settings_tab != SettingsTab::Plugins {
-                        "adm-nav-item is-active"
-                    } else {
-                        "adm-nav-item"
-                    },
+                    class: nav_item_cls(active_view == ActiveView::Settings && active_settings_tab != SettingsTab::Plugins),
                     title: "{s.sidebar.nav_settings}",
                     onclick: move |_| {
                         let mut st = state.write();
@@ -403,15 +460,17 @@ pub fn Sidebar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         }
                         st.ui.active_view = ActiveView::Settings;
                     },
-                    span { class: "adm-nav-icon", IconSliders {} }
-                    span { class: "adm-nav-label", "{s.sidebar.nav_settings}" }
+                    span { class: icon_cls, IconSliders {} }
+                    if !collapsed {
+                        span { class: label_cls, "{s.sidebar.nav_settings}" }
+                    }
                 }
                 if !collapsed {
-                    div { class: "adm-conn-bar",
+                    div { class: "flex items-center gap-[7px] px-2 py-0.5 text-[11px] text-muted-foreground",
                         span { class: "{conn_dot_cls}" }
                         span { "{conn_label}" }
                         if portable {
-                            span { class: "adm-portable-tag", "{s.common.portable_badge}" }
+                            span { class: "ml-auto text-[10px] font-semibold px-[5px] py-px rounded-sm bg-accent-soft text-primary", "{s.common.portable_badge}" }
                         }
                     }
                 }

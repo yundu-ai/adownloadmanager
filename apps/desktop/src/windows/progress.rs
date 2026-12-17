@@ -78,10 +78,10 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
         let desktop_close = desktop_opt.clone();
         return rsx! {
             WindowShell { state, testid: "window-progress",
-                div { class: "adm-win-empty",
+                div { class: "flex flex-1 flex-col items-center justify-center gap-2.5 p-5 text-center text-muted-foreground",
                     p { "{w.progress_missing}" }
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent",
                         onclick: move |_| {
                             if let Some(ref desktop) = desktop_close {
                                 desktop.close();
@@ -156,17 +156,17 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
 
     rsx! {
         WindowShell { state, testid: "window-progress",
-            header { class: "adm-win-header",
-                div { class: "adm-win-header-main",
-                    h2 { class: "adm-win-title",
-                        span { class: "adm-win-filename", title: "{task.filename}", "{task.filename}" }
+            header { class: "flex shrink-0 items-center justify-between gap-2.5 border-b border-border bg-sidebar px-3.5 py-3",
+                div { class: "flex min-w-0 flex-1 flex-col gap-1",
+                    h2 { class: "m-0 flex min-w-0 items-center gap-[7px] text-[14px] font-semibold",
+                        span { class: "truncate", title: "{task.filename}", "{task.filename}" }
                         if is_live {
-                            span { class: "adm-badge-live", "{s.table.live_badge}" }
+                            span { class: "inline-flex shrink-0 items-center gap-[3px] rounded bg-danger-soft px-[5px] py-px text-[10px] font-bold tracking-[0.02em] text-status-danger", "{s.table.live_badge}" }
                         }
                     }
-                    div { class: "adm-win-subrow",
-                        span { class: "adm-status-badge is-active", "{status_label}" }
-                        span { class: "adm-badge-muted", "{resumable_label}" }
+                    div { class: "flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground",
+                        span { class: "inline-flex h-[22px] items-center gap-[5px] rounded-full bg-accent-soft px-2 text-[11.5px] font-semibold text-status-success", "{status_label}" }
+                        span { class: "inline-flex items-center gap-1 rounded bg-muted px-[7px] py-px text-[11px] font-medium text-muted-foreground", "{resumable_label}" }
                         if !host.is_empty() {
                             span { "{host}" }
                         }
@@ -174,9 +174,9 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                 }
                 button {
                     class: if *pinned.read() {
-                        "adm-btn adm-btn-subtle adm-btn-sm adm-pin-btn is-pinned"
+                        "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary bg-accent-soft px-2.5 text-[12px] font-medium text-primary transition-colors hover:bg-accent"
                     } else {
-                        "adm-btn adm-btn-subtle adm-btn-sm adm-pin-btn"
+                        "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent"
                     },
                     "data-testid": "btn-progress-pin",
                     onclick: move |_| {
@@ -191,22 +191,22 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                 }
             }
 
-            div { class: "adm-win-body",
+            div { class: "flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-3",
                 // Live Recording Control Banner
                 if is_live {
-                    section { class: "adm-insp-banner is-live", "data-testid": "progress-live-recording",
-                        div { class: "adm-insp-banner-head",
-                            span { class: "adm-live-dot" }
+                    section { class: "flex flex-col gap-2 rounded-md border border-status-danger/40 bg-danger-soft px-[11px] py-2.5", "data-testid": "progress-live-recording",
+                        div { class: "flex items-center gap-1.5 text-[12.5px]",
+                            span { class: "h-2 w-2 shrink-0 rounded-full bg-status-danger" }
                             IconRadio { size: 14 }
                             strong { "{insp.live_recording_title}" }
                         }
-                        div { class: "adm-insp-live-stats num",
+                        div { class: "flex flex-wrap gap-2.5 text-[11.5px] text-foreground num",
                             span { "{insp.live_elapsed}: {format_duration(task.recorded_duration_secs)}" }
                             span { "{insp.live_recorded}: {format_bytes(task.downloaded_bytes)}" }
                             span { "{format_speed(task.speed_bps)}" }
                         }
                         button {
-                            class: "adm-btn adm-btn-danger adm-btn-sm",
+                            class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-status-danger/80 bg-status-danger px-2.5 text-[12px] font-semibold text-white transition-colors hover:bg-status-danger/90",
                             "data-testid": "btn-progress-stop-live",
                             onclick: move |_| {
                                 ipc_stop_live.send_and_refresh_tasks(
@@ -222,30 +222,30 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                 }
 
                 // Total Progress Hero & Core Telemetry
-                section { class: "adm-prog-hero", "data-testid": "progress-hero",
-                    div { class: "adm-form-row-between",
-                        span { class: "adm-insp-section-title", "{w.progress_title}" }
+                section { class: "flex flex-col gap-2 rounded-md border border-border bg-card px-3 py-2.5", "data-testid": "progress-hero",
+                    div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                        span { class: "inline-flex items-center gap-[5px] text-[12px] font-semibold text-foreground", "{w.progress_title}" }
                         span { class: "num", "data-testid": "progress-pct", "{pct_text}" }
                     }
-                    div { class: "adm-prog-bar-track",
-                        div { class: "adm-prog-bar-fill", style: "width: {bar_width};",
+                    div { class: "relative h-2.5 overflow-hidden rounded-full bg-muted",
+                        div { class: "relative h-full overflow-hidden rounded-full bg-primary transition-[width] duration-150", style: "width: {bar_width};",
                             if is_active {
-                                div { class: "adm-seg-shimmer adm-segment-shimmer" }
+                                div { class: "pointer-events-none absolute inset-0 w-1/2 bg-linear-to-r from-transparent via-white/38 to-transparent adm-segment-shimmer" }
                             }
                         }
                     }
-                    div { class: "adm-prog-metrics",
-                        div { class: "adm-prog-metric",
-                            span { class: "adm-prog-metric-k", "{w.progress_speed_label}" }
-                            span { class: "adm-prog-metric-v num", "{format_speed(task.speed_bps)}" }
+                    div { class: "grid grid-cols-3 gap-2",
+                        div { class: "flex flex-col gap-0.5 rounded border border-border bg-sidebar px-2 py-1.5",
+                            span { class: "text-[10.5px] text-muted-foreground", "{w.progress_speed_label}" }
+                            span { class: "text-[12.5px] font-semibold num", "{format_speed(task.speed_bps)}" }
                         }
-                        div { class: "adm-prog-metric",
-                            span { class: "adm-prog-metric-k", "{w.progress_eta_label}" }
-                            span { class: "adm-prog-metric-v num", "{eta_text}" }
+                        div { class: "flex flex-col gap-0.5 rounded border border-border bg-sidebar px-2 py-1.5",
+                            span { class: "text-[10.5px] text-muted-foreground", "{w.progress_eta_label}" }
+                            span { class: "text-[12.5px] font-semibold num", "{eta_text}" }
                         }
-                        div { class: "adm-prog-metric",
-                            span { class: "adm-prog-metric-k", "{w.progress_size_label}" }
-                            span { class: "adm-prog-metric-v num", "{format_bytes(task.downloaded_bytes)} / {total_str}" }
+                        div { class: "flex flex-col gap-0.5 rounded border border-border bg-sidebar px-2 py-1.5",
+                            span { class: "text-[10.5px] text-muted-foreground", "{w.progress_size_label}" }
+                            span { class: "text-[12.5px] font-semibold num", "{format_bytes(task.downloaded_bytes)} / {total_str}" }
                         }
                     }
                 }
@@ -254,9 +254,9 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                 {render_segment_bar(&task, lang)}
 
                 // Collapsible Per-Connection Details Table
-                div { class: "adm-collapsible", "data-testid": "progress-connections-collapsible",
+                div { class: "overflow-hidden rounded-md border border-border bg-sidebar", "data-testid": "progress-connections-collapsible",
                     button {
-                        class: "adm-collapsible-trigger",
+                        class: "flex w-full items-center justify-between border-0 bg-transparent px-[11px] py-2 text-[12px] font-semibold text-foreground transition-colors hover:bg-accent",
                         "data-testid": "btn-toggle-connections",
                         onclick: move |_| {
                             let next = !*show_connections.read();
@@ -276,16 +276,16 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                         }
                     }
                     if *show_connections.read() {
-                        div { class: "adm-collapsible-body",
+                        div { class: "flex flex-col gap-2.5 border-t border-border px-[11px] pb-[11px] pt-2.5",
                             {render_connection_table(&task.segments, lang)}
                         }
                     }
                 }
 
                 // Per-Task Speed Limiter + Completion Action + Start Minimized Preference
-                section { class: "adm-win-card", "data-testid": "progress-controls",
-                    div { class: "adm-insp-control-row",
-                        label { class: "adm-check-label",
+                section { class: "flex flex-col gap-2 rounded-md border border-border bg-card px-3 py-2.5", "data-testid": "progress-controls",
+                    div { class: "flex items-center justify-between gap-2",
+                        label { class: "inline-flex cursor-pointer items-center gap-[7px] text-[12.5px]",
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-progress-speed-limit",
@@ -305,18 +305,18 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                             }
                             span { "{insp.speed_limit_label}" }
                         }
-                        div { class: "adm-insp-inline-input",
+                        div { class: "flex items-center gap-1.5",
                             input {
-                                class: "adm-input adm-input-xs num",
+                                class: "h-6 w-[72px] rounded-md border border-input bg-background px-1.5 text-[11.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft disabled:cursor-not-allowed disabled:opacity-50 num",
                                 r#type: "number",
                                 min: "1",
                                 disabled: !*limit_enabled.read(),
                                 value: "{limit_kbps_input}",
                                 oninput: move |evt| limit_kbps_input.set(evt.value()),
                             }
-                            span { class: "adm-unit", "{insp.speed_limit_unit}" }
+                            span { class: "shrink-0 text-[11px] text-muted-foreground", "{insp.speed_limit_unit}" }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                 disabled: !*limit_enabled.read(),
                                 onclick: move |_| {
                                     let kbps = limit_kbps_input.read().trim().parse::<u64>().unwrap_or(0);
@@ -333,10 +333,10 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                         }
                     }
 
-                    div { class: "adm-insp-control-row",
-                        span { class: "adm-insp-k", "{insp.completion_action_label}" }
+                    div { class: "flex items-center justify-between gap-2",
+                        span { class: "text-[11px] text-muted-foreground", "{insp.completion_action_label}" }
                         select {
-                            class: "adm-select adm-select-sm",
+                            class: "h-7 rounded-md border border-input bg-background px-[7px] text-[12px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "select-progress-completion-action",
                             value: "{completion_val}",
                             onchange: move |evt| {
@@ -356,7 +356,7 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                         }
                     }
 
-                    label { class: "adm-check-label",
+                    label { class: "inline-flex cursor-pointer items-center gap-[7px] text-[12.5px]",
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-progress-start-minimized",
@@ -372,11 +372,11 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                 }
             }
 
-            footer { class: "adm-win-footer",
-                div { class: "adm-win-actions",
+            footer { class: "flex shrink-0 items-center justify-between gap-2 border-t border-border bg-sidebar px-3.5 py-2.5",
+                div { class: "flex flex-wrap items-center gap-1.5",
                     if is_completed {
                         button {
-                            class: "adm-btn adm-btn-primary adm-btn-sm",
+                            class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2.5 text-[12px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
                             onclick: move |_| {
                                 ipc_open.send(MessageBody::OpenTaskFile {
                                     task_id: tid_open.clone(),
@@ -386,7 +386,7 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                             span { "{w.complete_open_file}" }
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-sm",
+                            class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent",
                             onclick: move |_| {
                                 ipc_reveal.send(MessageBody::RevealTaskInFolder {
                                     task_id: tid_reveal.clone(),
@@ -397,7 +397,7 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                         }
                     } else if is_active {
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-sm",
+                            class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent",
                             "data-testid": "btn-progress-pause",
                             onclick: move |_| {
                                 ipc_pause.send_and_refresh_tasks(MessageBody::CancelTask {
@@ -409,7 +409,7 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                         }
                     } else {
                         button {
-                            class: "adm-btn adm-btn-primary adm-btn-sm",
+                            class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2.5 text-[12px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
                             "data-testid": "btn-progress-resume",
                             onclick: move |_| {
                                 ipc_resume.send_and_refresh_tasks(MessageBody::ResumeTask {
@@ -422,7 +422,7 @@ pub fn ProgressWindow(bridge: WindowBridge, task_id: String) -> Element {
                     }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                    class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent",
                     "data-testid": "btn-progress-cancel",
                     onclick: move |_| {
                         if !is_completed {

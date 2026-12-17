@@ -199,7 +199,7 @@ export function WorkbenchSection() {
       ref={sectionRef}
       id="workbench"
       aria-labelledby="workbench-h"
-      className="relative flex min-h-[100svh] flex-col justify-center gap-8 border-bs border-border py-[clamp(4.5rem,5.5vh,5.5rem)]"
+      className="relative flex min-h-svh flex-col justify-center gap-8 border-bs border-border py-[clamp(4.5rem,5.5vh,5.5rem)]"
     >
       {/* Opening display word for the pinned desktop stage */}
       <div
@@ -208,7 +208,7 @@ export function WorkbenchSection() {
         className="pointer-events-none absolute inset-0 z-30 hidden items-center justify-center will-change-transform"
       >
         <div className="flex flex-col items-center gap-2 text-center">
-          <span className="font-display text-[clamp(4.5rem,13vw,12rem)] leading-none font-semibold tracking-[-0.05em] text-primary">
+          <span className="font-display text-[clamp(4.5rem,13vw,12rem)] leading-none font-semibold tracking-tighter text-primary">
             4 KiB
           </span>
           <span className="font-mono text-sm tracking-widest text-muted-foreground uppercase">
@@ -220,7 +220,7 @@ export function WorkbenchSection() {
       <div data-pl-header="" className="flex flex-wrap items-end justify-between gap-6 will-change-transform">
         <h2
           id="workbench-h"
-          className="max-w-xl font-display text-[length:var(--text-section)] leading-tight font-semibold tracking-tight"
+          className="max-w-xl font-display text-(length:--text-section) leading-tight font-semibold tracking-tight"
         >
           {t("workbenchTitle")}
         </h2>
@@ -290,7 +290,7 @@ export function WorkbenchSection() {
                       type="button"
                       aria-current={isActive ? "step" : undefined}
                       onClick={() => handleSelectTask(task.id, idx)}
-                      className={`relative flex w-full cursor-pointer items-center gap-3 overflow-clip rounded-lg px-2.5 py-2.5 text-start active:scale-[0.99] motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-[var(--ease-out)] ${
+                      className={`relative flex w-full cursor-pointer items-center gap-3 overflow-clip rounded-lg px-2.5 py-2.5 text-start active:scale-[0.99] motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-out ${
                         isActive ? "bg-primary/14 ring-1 ring-primary/40" : "hover:bg-foreground/5"
                       }`}
                     >
@@ -338,7 +338,7 @@ export function WorkbenchSection() {
           {/* Panel 3 & 4 (right): Live inspector that swaps smoothly on scroll or click */}
           <div
             ref={inspectorBodyRef}
-            className="flex grow-[999] basis-0 flex-col gap-5 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)] [min-inline-size:min(100%,52%)]"
+            className="flex grow-999 basis-0 flex-col gap-5 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)] min-inline-[min(100%,52%)]"
           >
             <div data-pl-main="" className="flex flex-col gap-5 will-change-transform">
               <div data-wb-swap="" className="flex flex-wrap items-start justify-between gap-3">
@@ -377,11 +377,11 @@ export function WorkbenchSection() {
                     <div
                       key={seg.id}
                       data-wb-seg=""
-                      className="relative flex items-center justify-center border-e border-terminal last:border-e-0 motion-safe:transition-[inline-size] motion-safe:duration-300 motion-safe:ease-[var(--ease-out)]"
+                      className="relative flex items-center justify-center border-e border-terminal last:border-e-0 motion-safe:transition-[inline-size] motion-safe:duration-300 motion-safe:ease-out"
                       style={{ inlineSize: `${widthPct}%` }}
                     >
                       <div
-                        className={`absolute inset-y-0 inset-s-0 ${SEGMENT_TONE_CLASS[seg.tone]} motion-safe:transition-[inline-size] motion-safe:duration-300 motion-safe:ease-[var(--ease-out)]`}
+                        className={`absolute inset-y-0 inset-s-0 ${SEGMENT_TONE_CLASS[seg.tone]} motion-safe:transition-[inline-size] motion-safe:duration-300 motion-safe:ease-out`}
                         style={{ inlineSize: `${filledRatio}%` }}
                       />
                       <span

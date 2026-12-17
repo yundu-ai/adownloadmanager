@@ -45,7 +45,7 @@ export function DocDetailPage({ slug }: { slug: string }) {
           </Card>
         </aside>
 
-        <Card className="grow-[999] basis-0 [min-inline-size:min(100%,62%)]">
+        <Card className="grow-999 basis-0 min-inline-[min(100%,62%)]">
           <CardHeader className="flex flex-col gap-2">
             <div>
               <Badge variant="secondary" className="font-mono text-xs">
@@ -53,7 +53,7 @@ export function DocDetailPage({ slug }: { slug: string }) {
               </Badge>
             </div>
             <ViewTransition name={`doc-title-${page.slug}`} share="text-morph" default="none">
-              <CardTitle className="font-display text-[length:var(--text-page)] leading-tight">
+              <CardTitle className="font-display text-(length:--text-page) leading-tight">
                 {page.title[locale]}
               </CardTitle>
             </ViewTransition>

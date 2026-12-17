@@ -74,6 +74,7 @@ pub fn run_gates(opts: &Options) -> Result<(), String> {
         step("Web gate");
         sh("pnpm", &["install", "--frozen-lockfile"])?;
         sh("pnpm", &["run", "schemas:check"])?;
+        sh("pnpm", &["run", "styles:check"])?;
         sh("pnpm", &["run", "lint"])?;
         sh("pnpm", &["run", "fmt:check"])?;
         sh("pnpm", &["run", "build"])?;

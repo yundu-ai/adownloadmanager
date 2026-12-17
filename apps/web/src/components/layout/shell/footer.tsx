@@ -15,13 +15,13 @@ export function Footer({ isHome }: { isHome: boolean }) {
   const { t } = useTranslation("common")
 
   const footerLinkClass =
-    "text-sm text-muted-foreground hover:text-foreground motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
+    "text-sm text-muted-foreground hover:text-foreground motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out"
 
   return (
     <footer
       id="contact"
       aria-labelledby={isHome ? "close-h" : undefined}
-      className="content-grid border-bs border-border bg-background pbs-[var(--space-section)] pbe-10"
+      className="content-grid border-bs border-border bg-background pbs-(--space-section) pbe-10"
     >
       <div className="flex flex-col gap-12">
         {isHome ? (
@@ -29,7 +29,7 @@ export function Footer({ isHome }: { isHome: boolean }) {
             <div className="flex max-w-xl flex-col gap-2">
               <h2
                 id="close-h"
-                className="text-[length:var(--text-section)] font-semibold tracking-tight text-foreground"
+                className="text-(length:--text-section) font-semibold tracking-tight text-foreground"
               >
                 {t("footer.closeTitle")}
               </h2>

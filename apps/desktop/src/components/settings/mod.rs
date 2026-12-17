@@ -114,24 +114,29 @@ pub fn SettingsCenter(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elemen
 
     let ipc_save = ipc.clone();
 
+    let nav_btn_idle = "flex items-center gap-[9px] w-full min-h-[34px] px-2.5 py-1.5 border border-transparent rounded-(--radius) bg-transparent text-sidebar-foreground text-[12.5px] font-medium text-left transition-colors hover:bg-sidebar-accent";
+    let nav_btn_active = "flex items-center gap-[9px] w-full min-h-[34px] px-2.5 py-1.5 border border-primary/40 rounded-(--radius) bg-accent-soft text-primary text-[12.5px] font-semibold text-left transition-colors";
+    let btn_subtle = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_primary = "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        section { class: "adm-settings-page", "data-testid": "view-settings",
-            header { class: "adm-settings-header",
+        section { class: "flex-1 min-h-0 flex flex-col overflow-hidden px-5 pt-4 pb-0 gap-3", "data-testid": "view-settings",
+            header { class: "shrink-0 flex items-start justify-between gap-3.5",
                 div {
-                    h2 { class: "adm-overview-title", "{t.title}" }
-                    p { class: "adm-overview-desc", "{t.subtitle}" }
+                    h2 { class: "m-0 mb-1 text-[18px] font-semibold", "{t.title}" }
+                    p { class: "m-0 text-muted-foreground text-[12.5px]", "{t.subtitle}" }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle",
+                    class: btn_subtle,
                     "data-testid": "btn-settings-back",
                     onclick: move |_| state.write().ui.active_view = ActiveView::Tasks,
                     "{s.views.back_to_tasks}"
                 }
             }
 
-            div { class: "adm-settings-body",
+            div { class: "flex-1 min-h-0 grid grid-cols-[184px_minmax(0,1fr)] gap-2.5 lg:grid-cols-[222px_minmax(0,1fr)] lg:gap-3.5 overflow-hidden",
                 // Left Vertical Section Navigation (9 tabs)
-                nav { class: "adm-settings-nav", "data-testid": "settings-nav",
+                nav { class: "min-h-0 overflow-y-auto p-2 rounded-lg border border-border bg-sidebar flex flex-col gap-[3px]", "data-testid": "settings-nav",
                     for &tab in SettingsTab::ALL {
                         {
                             let is_active = active_tab == tab;
@@ -139,11 +144,7 @@ pub fn SettingsCenter(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elemen
                             rsx! {
                                 button {
                                     key: "snav-{tab.as_str()}",
-                                    class: if is_active {
-                                        "adm-settings-nav-btn is-active"
-                                    } else {
-                                        "adm-settings-nav-btn"
-                                    },
+                                    class: if is_active { nav_btn_active } else { nav_btn_idle },
                                     "data-testid": "settings-nav-{tab.as_str()}",
                                     onclick: move |_| state.write().ui.active_settings_tab = tab,
                                     {nav_icon(tab)}
@@ -155,7 +156,7 @@ pub fn SettingsCenter(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elemen
                 }
 
                 // Right Scrollable Form Pane
-                div { class: "adm-settings-scroll", "data-testid": "settings-content",
+                div { class: "min-h-0 min-w-0 overflow-y-auto pt-0.5 pr-1 pb-[18px] pl-0", "data-testid": "settings-content",
                     match active_tab {
                         SettingsTab::General => rsx! {
                             GeneralTab { state, draft, draft_local }
@@ -200,18 +201,29 @@ pub fn SettingsCenter(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elemen
             // Bottom Sticky Save / Reset Dirty Bar
             div {
                 class: if is_dirty {
-                    "adm-settings-dirty-bar is-dirty"
+                    "shrink-0 -mx-5 px-5 py-2.5 border-t border-primary/45 bg-accent-soft flex items-center justify-between gap-3 flex-wrap"
                 } else {
-                    "adm-settings-dirty-bar"
+                    "shrink-0 -mx-5 px-5 py-2.5 border-t border-border bg-sidebar flex items-center justify-between gap-3 flex-wrap"
                 },
                 "data-testid": "settings-dirty-bar",
-                div { class: "adm-settings-dirty-status",
-                    span { class: "adm-dirty-dot" }
+                div {
+                    class: if is_dirty {
+                        "inline-flex items-center gap-2 text-xs text-foreground font-semibold"
+                    } else {
+                        "inline-flex items-center gap-2 text-xs text-muted-foreground"
+                    },
+                    span {
+                        class: if is_dirty {
+                            "w-2 h-2 rounded-full bg-status-warn"
+                        } else {
+                            "w-2 h-2 rounded-full bg-status-ok"
+                        },
+                    }
                     span { {if is_dirty { t.unsaved_changes } else { t.all_saved }} }
                 }
-                div { class: "adm-settings-dirty-actions",
+                div { class: "flex items-center gap-2",
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: btn_subtle,
                         disabled: !is_dirty,
                         "data-testid": "btn-settings-reset",
                         onclick: move |_| {
@@ -226,7 +238,7 @@ pub fn SettingsCenter(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elemen
                         span { "{t.btn_reset}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: btn_primary,
                         disabled: !is_dirty,
                         "data-testid": "btn-settings-save",
                         onclick: move |_| {

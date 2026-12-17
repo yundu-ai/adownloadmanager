@@ -25,7 +25,7 @@ pub fn BatchSaveDirDialog(
 
     rsx! {
         div {
-            class: "adm-modal-backdrop",
+            class: "adm-modal-backdrop fixed inset-0 z-80 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             "data-testid": "dialog-batch-save-dir",
             onclick: move |_| state.write().close_dialog(),
             onkeydown: move |evt| {
@@ -35,39 +35,39 @@ pub fn BatchSaveDirDialog(
                 }
             },
             div {
-                class: "adm-modal",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[500px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title",
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold",
                         IconFolderOpen { size: 16 }
                         span { "{d.batch_save_dir_title}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-icon adm-btn-subtle",
+                        class: "inline-flex h-8 w-8 items-center justify-center whitespace-nowrap rounded-md border border-border bg-card p-0 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         title: "{d.close}",
                         onclick: move |_| state.write().close_dialog(),
                         IconX { size: 15 }
                     }
                 }
 
-                div { class: "adm-modal-body",
-                    p { class: "adm-modal-desc",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
+                    p { class: "m-0 text-[12.5px] text-muted-foreground",
                         "{d.batch_save_dir_desc} "
                         strong { class: "num", "({count} {s.common.tasks_unit})" }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{d.save_dir_label}" }
-                        div { class: "adm-input-row",
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.save_dir_label}" }
+                        div { class: "flex w-full items-center gap-1.5",
                             input {
-                                class: "adm-input",
+                                class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 r#type: "text",
                                 "data-testid": "input-batch-save-dir",
                                 value: "{target_dir}",
                                 oninput: move |evt| target_dir.set(evt.value()),
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                 onclick: move |_| {
                                     let cur = target_dir.read().clone();
                                     let init = (!cur.trim().is_empty()).then(|| Path::new(cur.as_str()));
@@ -82,16 +82,16 @@ pub fn BatchSaveDirDialog(
                     }
                 }
 
-                div { class: "adm-modal-footer",
+                div { class: "flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     div {}
-                    div { class: "adm-modal-footer-right",
+                    div { class: "flex items-center gap-2",
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             onclick: move |_| state.write().close_dialog(),
                             "{d.cancel}"
                         }
                         button {
-                            class: "adm-btn adm-btn-primary",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "btn-confirm-batch-save-dir",
                             disabled: !can_submit,
                             onclick: move |_| {
@@ -129,7 +129,7 @@ pub fn DeleteTasksDialog(
 
     rsx! {
         div {
-            class: "adm-modal-backdrop",
+            class: "adm-modal-backdrop fixed inset-0 z-80 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             "data-testid": "dialog-delete-tasks",
             onclick: move |_| state.write().close_dialog(),
             onkeydown: move |evt| {
@@ -139,29 +139,29 @@ pub fn DeleteTasksDialog(
                 }
             },
             div {
-                class: "adm-modal",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[500px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title is-danger",
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold text-status-danger",
                         IconTrash { size: 16 }
                         span { "{d.delete_title}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-icon adm-btn-subtle",
+                        class: "inline-flex h-8 w-8 items-center justify-center whitespace-nowrap rounded-md border border-border bg-card p-0 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         title: "{d.close}",
                         onclick: move |_| state.write().close_dialog(),
                         IconX { size: 15 }
                     }
                 }
 
-                div { class: "adm-modal-body",
-                    p { class: "adm-modal-desc",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
+                    p { class: "m-0 text-[12.5px] text-muted-foreground",
                         "{d.delete_desc_prefix} "
                         strong { class: "num", "{count}" }
                         " {s.common.tasks_unit}."
                     }
-                    label { class: "adm-check-label adm-delete-file-check",
+                    label { class: "inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-status-danger/35 bg-danger-soft px-3 py-2 text-[12.5px]",
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-delete-local-files",
@@ -172,16 +172,16 @@ pub fn DeleteTasksDialog(
                     }
                 }
 
-                div { class: "adm-modal-footer",
+                div { class: "flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     div {}
-                    div { class: "adm-modal-footer-right",
+                    div { class: "flex items-center gap-2",
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             onclick: move |_| state.write().close_dialog(),
                             "{d.cancel}"
                         }
                         button {
-                            class: "adm-btn adm-btn-danger",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-destructive/80 bg-destructive px-3 text-[12.5px] font-semibold text-white transition-colors hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "btn-confirm-delete-tasks",
                             disabled: count == 0,
                             onclick: move |_| {
@@ -239,7 +239,7 @@ pub fn DuplicateUrlModal(
 
     rsx! {
         div {
-            class: "adm-modal-backdrop is-topmost",
+            class: "adm-modal-backdrop fixed inset-0 z-95 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             "data-testid": "dialog-duplicate-url",
             onkeydown: move |evt| {
                 if evt.key() == Key::Escape {
@@ -248,16 +248,16 @@ pub fn DuplicateUrlModal(
                 }
             },
             div {
-                class: "adm-modal",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[500px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title is-warn",
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold text-status-warning",
                         IconAlertTriangle { size: 16 }
                         span { "{d.duplicate_title}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-icon adm-btn-subtle",
+                        class: "inline-flex h-8 w-8 items-center justify-center whitespace-nowrap rounded-md border border-border bg-card p-0 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         title: "{d.cancel}",
                         onclick: move |_| {
                             resolve_duplicate(&mut state, &ipc_cancel, &pid_cancel, DuplicateUrlAction::Cancel, None);
@@ -266,36 +266,36 @@ pub fn DuplicateUrlModal(
                     }
                 }
 
-                div { class: "adm-modal-body",
-                    p { class: "adm-modal-desc", "{d.duplicate_desc}" }
-                    div { class: "adm-dup-card",
-                        div { class: "adm-insp-kv",
-                            span { class: "adm-insp-k", "{d.url_label}" }
-                            span { class: "adm-insp-v adm-break-all", "{pending.url}" }
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
+                    p { class: "m-0 text-[12.5px] text-muted-foreground", "{d.duplicate_desc}" }
+                    div { class: "flex flex-col gap-2 rounded-md border border-border bg-sidebar px-3 py-2.5",
+                        div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                            span { class: "text-[11px] text-muted-foreground", "{d.url_label}" }
+                            span { class: "break-all text-foreground", "{pending.url}" }
                         }
-                        div { class: "adm-insp-kv",
-                            span { class: "adm-insp-k", "{d.duplicate_existing_label}" }
-                            span { class: "adm-insp-v",
+                        div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                            span { class: "text-[11px] text-muted-foreground", "{d.duplicate_existing_label}" }
+                            span { class: "text-foreground",
                                 "{pending.existing_filename} · "
-                                span { class: "adm-status-badge", "{existing_status_label}" }
+                                span { class: "inline-flex h-[22px] items-center gap-1 rounded-full bg-muted px-2 text-[11.5px] font-semibold text-muted-foreground", "{existing_status_label}" }
                             }
                         }
                         if !pending.existing_output_path.is_empty() {
-                            div { class: "adm-insp-kv",
-                                span { class: "adm-insp-k", "{s.inspector.meta_save_path}" }
-                                span { class: "adm-insp-v adm-break-all", "{pending.existing_output_path}" }
+                            div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                                span { class: "text-[11px] text-muted-foreground", "{s.inspector.meta_save_path}" }
+                                span { class: "break-all text-foreground", "{pending.existing_output_path}" }
                             }
                         }
-                        div { class: "adm-insp-kv",
-                            span { class: "adm-insp-k", "{d.duplicate_suggested_label}" }
-                            span { class: "adm-insp-v num", "{pending.suggested_filename}" }
+                        div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                            span { class: "text-[11px] text-muted-foreground", "{d.duplicate_suggested_label}" }
+                            span { class: "num text-foreground", "{pending.suggested_filename}" }
                         }
                     }
                 }
 
-                div { class: "adm-modal-footer adm-dup-actions",
+                div { class: "flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                         "data-testid": "btn-dup-open-existing",
                         onclick: move |_| {
                             resolve_duplicate(
@@ -309,7 +309,7 @@ pub fn DuplicateUrlModal(
                         "{d.duplicate_open_existing}"
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         "data-testid": "btn-dup-overwrite",
                         onclick: move |_| {
                             resolve_duplicate(&mut state, &ipc_ovw, &pid_ovw, DuplicateUrlAction::OverwriteExisting, None);
@@ -317,7 +317,7 @@ pub fn DuplicateUrlModal(
                         "{d.duplicate_overwrite}"
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         "data-testid": "btn-dup-as-new",
                         onclick: move |_| {
                             resolve_duplicate(&mut state, &ipc_new, &pid_new, DuplicateUrlAction::DownloadAsNew, None);
@@ -325,7 +325,7 @@ pub fn DuplicateUrlModal(
                         "{d.duplicate_as_new}"
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         "data-testid": "btn-dup-cancel",
                         onclick: move |_| {
                             resolve_duplicate(&mut state, &ipc_cancel_btn, &pid_cancel_btn, DuplicateUrlAction::Cancel, None);

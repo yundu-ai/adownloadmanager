@@ -12,11 +12,10 @@ use dioxus::prelude::*;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
 
-use crate::app::{IpcHandle, DIALOGS_CSS, INSPECTOR_CSS, LAYOUT_CSS, THEME_CSS};
+use crate::app::IpcHandle;
 use crate::prefs::ThemeMode;
 use crate::state::DesktopState;
-
-pub const WINDOWS_CSS: &str = include_str!("../../assets/windows.css");
+use crate::styles::TAILWIND_CSS;
 
 /// Unique identity for each independent native OS window managed by `WindowManager`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -143,9 +142,9 @@ pub fn WindowShell(
     drop(snap);
 
     let base_cls = if compact {
-        "adm-drop-shell"
+        "relative flex h-screen w-screen flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground"
     } else {
-        "adm-win-shell"
+        "flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground"
     };
     let shell_class = if theme == ThemeMode::Dark {
         format!("{base_cls} dark")
@@ -155,15 +154,11 @@ pub fn WindowShell(
     let shell_style = if accent.is_empty() {
         String::new()
     } else {
-        format!("--accent-brand: {accent};")
+        format!("--primary: {accent}; --accent-brand: {accent};")
     };
 
     rsx! {
-        style { dangerous_inner_html: "{THEME_CSS}" }
-        style { dangerous_inner_html: "{LAYOUT_CSS}" }
-        style { dangerous_inner_html: "{INSPECTOR_CSS}" }
-        style { dangerous_inner_html: "{DIALOGS_CSS}" }
-        style { dangerous_inner_html: "{WINDOWS_CSS}" }
+        style { dangerous_inner_html: "{TAILWIND_CSS}" }
         div {
             class: "{shell_class}",
             style: "{shell_style}",

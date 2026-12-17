@@ -1,4 +1,8 @@
-/* b38CxuajQ Design Tokens: mist neutrals + emerald green primary + indigo chart accents + small radius */
+@import "tailwindcss" source(none);
+@source "../src";
+@source "../../../crates/ui/adm-ui/src";
+
+@custom-variant dark (&:is(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 :root,
 [data-theme="light"],
@@ -41,7 +45,6 @@
   --sidebar-border: oklch(0.925 0.005 214.3);
   --sidebar-ring: oklch(0.723 0.014 214.4);
 
-  /* Desktop app semantic extensions & Workbench terminal tokens */
   --terminal: oklch(0.935 0.01 144);
   --terminal-foreground: oklch(0.2 0.034 144);
   --terminal-muted: oklch(0.46 0.024 144);
@@ -71,7 +74,6 @@
   --transition-smooth: 210ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* Official Website Forest & Pale-Lime OKLCH Palette for Dark Mode */
 .dark,
 [data-theme="dark"] {
   --background: oklch(0.215 0.036 144);
@@ -109,7 +111,6 @@
   --terminal-foreground: oklch(0.96 0.012 144);
   --terminal-muted: oklch(0.67 0.022 144);
   --terminal-border: color-mix(in oklch, var(--foreground) 11%, transparent);
-
   --status-ok: oklch(0.74 0.145 156);
   --status-warn: oklch(0.8 0.125 82);
   --status-steal: oklch(0.91 0.135 128);
@@ -164,13 +165,11 @@
   }
 }
 
-/* Visual Preset: Compact Classic */
 [data-preset="classic"] {
   --radius: 0.25rem;
   --row-height: 34px;
 }
 
-/* Visual Preset: High Contrast (AAA legibility) */
 [data-preset="high_contrast"] {
   --background: oklch(1 0 0);
   --foreground: oklch(0 0 0);
@@ -234,7 +233,6 @@
   }
 }
 
-/* Density overrides */
 [data-density="compact"] {
   --row-height: 34px;
 }
@@ -247,70 +245,51 @@
   --row-height: 52px;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@theme inline {
+  --font-sans: var(--font-ui-sans);
+  --font-mono: var(--font-mono-stack);
 
-html,
-body,
-#main {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  font-family: var(--font-ui-sans);
-  font-size: var(--font-ui-size);
-  line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
-  user-select: none;
-  background: var(--background);
-  color: var(--foreground);
-}
-
-input,
-textarea {
-  font: inherit;
-  color: inherit;
-  user-select: text;
-}
-
-button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-
-.num {
-  font-family: var(--font-mono-stack);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.015em;
-}
-
-/* Subtle native-style scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-terminal: var(--terminal);
+  --color-terminal-foreground: var(--terminal-foreground);
+  --color-terminal-muted: var(--terminal-muted);
+  --color-terminal-border: var(--terminal-border);
+  --color-status-ok: var(--status-ok);
+  --color-status-warn: var(--status-warn);
+  --color-status-steal: var(--status-steal);
+  --color-status-success: var(--status-success);
+  --color-status-warning: var(--status-warning);
+  --color-status-danger: var(--status-danger);
+  --color-status-info: var(--status-info);
+  --color-brand-rust: var(--brand-rust);
+  --color-accent-soft: var(--accent-soft);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-info-soft: var(--info-soft);
 }
 
 @keyframes adm-segment-shimmer {
@@ -320,6 +299,84 @@ input:focus-visible {
   100% {
     transform: translateX(200%);
   }
+}
+
+@keyframes adm-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+
+  html,
+  body,
+  #main {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-ui-sans);
+    font-size: var(--font-ui-size);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+    user-select: text;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
+  }
+}
+
+.num {
+  font-family: var(--font-mono-stack);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
 }
 
 .adm-segment-shimmer {
@@ -343,7 +400,6 @@ input:focus-visible {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
   }
-
   .adm-segment-shimmer {
     animation: none;
   }

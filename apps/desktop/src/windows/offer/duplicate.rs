@@ -33,28 +33,28 @@ pub fn render_inline_duplicate(
     let buttons = [
         (
             "btn-offer-dup-open",
-            "adm-btn adm-btn-primary adm-btn-xs",
+            "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2 text-[11.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
             d.duplicate_open_existing,
             DuplicateUrlAction::OpenExisting,
             Some(dup.existing_task_id.clone()),
         ),
         (
             "btn-offer-dup-overwrite",
-            "adm-btn adm-btn-subtle adm-btn-xs",
+            "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent",
             d.duplicate_overwrite,
             DuplicateUrlAction::OverwriteExisting,
             None,
         ),
         (
             "btn-offer-dup-as-new",
-            "adm-btn adm-btn-subtle adm-btn-xs",
+            "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent",
             d.duplicate_as_new,
             DuplicateUrlAction::DownloadAsNew,
             None,
         ),
         (
             "btn-offer-dup-cancel",
-            "adm-btn adm-btn-subtle adm-btn-xs",
+            "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent",
             d.cancel,
             DuplicateUrlAction::Cancel,
             None,
@@ -62,20 +62,20 @@ pub fn render_inline_duplicate(
     ];
 
     rsx! {
-        section { class: "adm-offer-dup-banner", "data-testid": "offer-inline-duplicate",
-            div { class: "adm-insp-banner-head",
+        section { class: "flex flex-col gap-2 rounded-md border border-status-warning/50 bg-warning-soft px-3 py-2.5", "data-testid": "offer-inline-duplicate",
+            div { class: "flex items-center gap-1.5 text-[12.5px]",
                 IconAlertTriangle { size: 15 }
                 strong { "{s.windows.offer_duplicate_banner}" }
             }
-            div { class: "adm-insp-kv",
-                span { class: "adm-insp-k", "{d.duplicate_existing_label}" }
-                span { class: "adm-insp-v", "{dup.existing_filename} · {status_lbl}" }
+            div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                span { class: "text-[11px] text-muted-foreground", "{d.duplicate_existing_label}" }
+                span { class: "text-foreground", "{dup.existing_filename} · {status_lbl}" }
             }
-            div { class: "adm-insp-kv",
-                span { class: "adm-insp-k", "{d.duplicate_suggested_label}" }
-                span { class: "adm-insp-v num", "{dup.suggested_filename}" }
+            div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                span { class: "text-[11px] text-muted-foreground", "{d.duplicate_suggested_label}" }
+                span { class: "text-foreground num", "{dup.suggested_filename}" }
             }
-            div { class: "adm-win-actions",
+            div { class: "flex flex-wrap items-center gap-1.5",
                 for (testid, cls, label, action, select_tid) in buttons {
                     {
                         let b = bridge.clone();

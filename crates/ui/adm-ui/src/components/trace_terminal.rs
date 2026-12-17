@@ -14,11 +14,16 @@ pub fn ProbeCommandBar(task: TaskStatusDto) -> Element {
         .unwrap_or_else(|| format!("{} ({})", task.status, task.filename));
 
     rsx! {
-        div { class: "adm-wb-probe-bar", "data-testid": "wb-probe-bar",
-            span { class: "adm-wb-probe-prompt", "$" }
+        div {
+            class: "flex items-center gap-[7px] px-3 py-2 rounded-md border border-terminal-border bg-foreground/5 font-mono text-[12px] text-terminal-foreground overflow-hidden",
+            "data-testid": "wb-probe-bar",
+            span { class: "text-primary font-semibold select-none", "$" }
             span { "adm probe -> {summary}" }
             if active {
-                span { class: "adm-wb-caret", "aria-hidden": "true" }
+                span {
+                    class: "inline-block w-[6px] h-[14px] bg-primary animate-[adm-wb-caret_1.1s_steps(1)_infinite] motion-reduce:animate-none in-data-[reduced-motion=true]:animate-none",
+                    "aria-hidden": "true",
+                }
             }
         }
     }
@@ -30,13 +35,13 @@ pub fn TraceTerminalCard(task: TaskStatusDto) -> Element {
 
     rsx! {
         div {
-            class: "adm-wb-terminal",
+            class: "flex flex-col gap-[6px] px-[14px] py-[13px] rounded-lg border border-terminal-border bg-[color-mix(in_oklch,var(--background)_82%,var(--terminal))] font-mono text-[12px] leading-[1.55] text-terminal-foreground min-h-[112px]",
             "data-testid": "wb-trace-terminal",
             "aria-label": "adm-daemon live trace",
             for (idx, line) in lines.into_iter().enumerate() {
-                span { key: "trace-{idx}", class: "adm-wb-log-line",
-                    b { class: "adm-wb-log-prefix", "$" }
-                    span { class: "adm-wb-log-text", "{line}" }
+                span { key: "trace-{idx}", class: "flex gap-2 items-baseline",
+                    b { class: "text-primary font-[650] select-none shrink-0", "$" }
+                    span { class: "wrap-break-word", "{line}" }
                 }
             }
         }

@@ -36,16 +36,23 @@ pub fn StepStart(
 
     let ipc_save_tpl = ipc.clone();
 
+    let card_cls = "px-3.5 py-[13px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-2.5";
+    let input_cls = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed";
+    let input_num_cls = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num";
+    let btn_sm = "inline-flex items-center justify-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-border bg-card text-foreground text-xs font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_xs = "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_xs_danger = "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-status-danger text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-danger-soft hover:border-status-danger/35 disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        div { class: "adm-sched-form", "data-testid": "grabber-step-1",
+        div { class: "flex flex-col gap-3", "data-testid": "grabber-step-1",
             // Preset & Custom Templates Card
-            div { class: "adm-sched-card", "data-testid": "grabber-templates-section",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title", "{g.templates_heading}" }
-                    span { class: "adm-field-hint", "{g.templates_hint}" }
+            div { class: card_cls, "data-testid": "grabber-templates-section",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold", "{g.templates_heading}" }
+                    span { class: "text-[11px] text-muted-foreground", "{g.templates_hint}" }
                 }
 
-                div { class: "adm-grab-templates-grid",
+                div { class: "grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2",
                     for tpl in templates.into_iter() {
                         {
                             let tid = tpl.template_id.clone();
@@ -59,12 +66,16 @@ pub fn StepStart(
                             rsx! {
                                 div {
                                     key: "tpl-{tid}",
-                                    class: "adm-grab-tpl-card",
+                                    class: "px-[11px] py-2.5 rounded-(--radius) border border-border bg-card flex flex-col gap-[7px] transition-colors hover:border-primary",
                                     "data-testid": "grabber-tpl-{tid}",
-                                    div { class: "adm-grab-tpl-head",
-                                        span { class: "adm-grab-tpl-name", title: "{display_name}", "{display_name}" }
+                                    div { class: "flex items-center justify-between gap-2.5",
+                                        span { class: "truncate text-[12.5px] font-semibold", title: "{display_name}", "{display_name}" }
                                         span {
-                                            class: if is_builtin { "adm-grab-tpl-badge" } else { "adm-grab-tpl-badge is-custom" },
+                                            class: if is_builtin {
+                                                "inline-flex items-center gap-1 shrink-0 text-[10px] font-semibold px-1.5 py-px rounded-full bg-muted text-muted-foreground"
+                                            } else {
+                                                "inline-flex items-center gap-1 shrink-0 text-[10px] font-semibold px-1.5 py-px rounded-full bg-accent-soft text-primary"
+                                            },
                                             if is_builtin {
                                                 IconLock { size: 10 }
                                                 span { "{g.tpl_builtin_badge}" }
@@ -74,12 +85,12 @@ pub fn StepStart(
                                         }
                                     }
                                     if !summary.is_empty() {
-                                        span { class: "adm-grab-tpl-meta num", "{summary}" }
+                                        span { class: "truncate text-[11px] text-muted-foreground num", "{summary}" }
                                     }
-                                    div { class: "adm-grab-tpl-actions",
+                                    div { class: "flex items-center gap-1.5 mt-auto",
                                         button {
                                             r#type: "button",
-                                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                            class: btn_xs,
                                             "data-testid": "btn-apply-tpl-{tid}",
                                             onclick: move |_| {
                                                 let current = draft.read().clone();
@@ -102,7 +113,7 @@ pub fn StepStart(
                                         }
                                         button {
                                             r#type: "button",
-                                            class: "adm-btn adm-btn-subtle adm-btn-xs adm-btn-danger-ghost",
+                                            class: btn_xs_danger,
                                             disabled: is_builtin,
                                             title: if is_builtin { g.tpl_locked_hint } else { g.tpl_delete_btn },
                                             "data-testid": "btn-delete-tpl-{tid}",
@@ -128,9 +139,9 @@ pub fn StepStart(
                 }
 
                 // Save Current Configuration as Custom Template
-                div { class: "adm-grab-tpl-save-row",
+                div { class: "flex items-center gap-2 pt-1",
                     input {
-                        class: "adm-input adm-input-sm",
+                        class: "w-full min-w-0 h-7 px-[7px] rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed",
                         r#type: "text",
                         "data-testid": "input-new-tpl-name",
                         placeholder: "{g.tpl_save_placeholder}",
@@ -139,7 +150,7 @@ pub fn StepStart(
                     }
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-subtle adm-btn-sm",
+                        class: btn_sm,
                         disabled: new_tpl_name.read().trim().is_empty(),
                         "data-testid": "btn-save-template",
                         onclick: move |_| {
@@ -175,18 +186,18 @@ pub fn StepStart(
             }
 
             // Start Page & Authentication Card
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: card_cls,
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconShield { size: 15 }
                         span { "{g.project_basics_heading}" }
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.project_name_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.project_name_label}" }
                         input {
-                            class: "adm-input",
+                            class: input_cls,
                             r#type: "text",
                             "data-testid": "input-grabber-name",
                             placeholder: "{g.project_name_placeholder}",
@@ -194,10 +205,10 @@ pub fn StepStart(
                             oninput: move |evt| draft.write().name = evt.value(),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.start_url_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.start_url_label}" }
                         input {
-                            class: "adm-input num",
+                            class: input_num_cls,
                             r#type: "url",
                             "data-testid": "input-grabber-start-url",
                             placeholder: "{g.start_url_placeholder}",
@@ -207,7 +218,7 @@ pub fn StepStart(
                     }
                 }
 
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-grabber-site-logins",
@@ -217,18 +228,18 @@ pub fn StepStart(
                     span { "{g.use_site_logins_label}" }
                 }
 
-                div { class: "adm-field", "data-testid": "grabber-cookie-section",
-                    label { class: "adm-label", "{g.cookie_header_label}" }
+                div { class: "flex flex-col gap-[5px] min-w-0", "data-testid": "grabber-cookie-section",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.cookie_header_label}" }
                     if is_redacted_cookie {
-                        div { class: "adm-grab-cookie-status", "data-testid": "grabber-cookie-synced-badge",
-                            span { class: "adm-grab-cookie-badge",
+                        div { class: "flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-(--radius) flex-wrap border border-status-ok/40 bg-accent-soft", "data-testid": "grabber-cookie-synced-badge",
+                            span { class: "inline-flex items-center gap-1.5 text-xs font-semibold text-primary",
                                 IconCheckCircle { size: 14 }
                                 span { "{g.cookie_synced_badge}" }
                             }
-                            div { class: "adm-grab-footer-group",
+                            div { class: "inline-flex items-center gap-[7px] flex-wrap",
                                 button {
                                     r#type: "button",
-                                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                    class: btn_xs,
                                     "data-testid": "btn-cookie-replace",
                                     onclick: move |_| {
                                         editing_cookie.set(true);
@@ -238,7 +249,7 @@ pub fn StepStart(
                                 }
                                 button {
                                     r#type: "button",
-                                    class: "adm-btn adm-btn-subtle adm-btn-xs adm-btn-danger-ghost",
+                                    class: btn_xs_danger,
                                     "data-testid": "btn-cookie-clear",
                                     onclick: move |_| {
                                         editing_cookie.set(false);
@@ -250,9 +261,9 @@ pub fn StepStart(
                             }
                         }
                     } else {
-                        div { class: "adm-input-row",
+                        div { class: "flex items-center gap-1.5 w-full",
                             input {
-                                class: "adm-input num",
+                                class: "flex-1 min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                                 r#type: "text",
                                 "data-testid": "input-grabber-cookie",
                                 placeholder: "{g.cookie_placeholder}",
@@ -266,7 +277,7 @@ pub fn StepStart(
                             if cfg.cookie_header.is_some() {
                                 button {
                                     r#type: "button",
-                                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                    class: btn_sm,
                                     "data-testid": "btn-cookie-clear",
                                     onclick: move |_| {
                                         editing_cookie.set(false);

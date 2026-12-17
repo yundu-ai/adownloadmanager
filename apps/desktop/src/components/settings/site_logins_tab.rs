@@ -27,23 +27,32 @@ pub fn SiteLoginsTab(
     let is_editing = editing_idx.read().is_some();
     let has_prev_pw = is_editing && has_saved_password(&existing_pw.read());
 
+    let card = "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]";
+    let card_title = "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]";
+    let field = "flex flex-col gap-[5px] min-w-0";
+    let lbl = "text-[11.5px] font-semibold text-muted-foreground";
+    let inp = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let btn_subtle = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_icon = "inline-flex items-center justify-center w-8 h-8 p-0 rounded-(--radius) border border-border bg-card text-foreground transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_primary = "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-site-logins",
-            section { class: "adm-settings-card",
-                div { class: "adm-settings-card-head",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-site-logins",
+            section { class: card,
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title",
+                        h3 { class: card_title,
                             IconKey { size: 15 }
                             span { "{t.sec_site_logins}" }
                         }
-                        p { class: "adm-settings-card-desc", "{t.sec_site_logins_desc}" }
+                        p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{t.sec_site_logins_desc}" }
                     }
                 }
 
                 if logins.is_empty() {
-                    span { class: "adm-field-hint", "{t.site_logins_empty}" }
+                    span { class: "text-[11px] text-muted-foreground", "{t.site_logins_empty}" }
                 } else {
-                    div { class: "adm-rule-list", "data-testid": "site-logins-list",
+                    div { class: "flex flex-col gap-[7px]", "data-testid": "site-logins-list",
                         for (idx, login) in logins.into_iter().enumerate() {
                             {
                                 let edit_login = login.clone();
@@ -57,27 +66,27 @@ pub fn SiteLoginsTab(
                                 rsx! {
                                     div {
                                         key: "login-{idx}-{login.pattern}-{login.path_prefix}",
-                                        class: "adm-rule-row",
+                                        class: "flex items-center justify-between gap-2.5 px-[11px] py-[9px] rounded-(--radius) border border-border bg-sidebar",
                                         "data-testid": "site-login-row-{idx}",
-                                        div { class: "adm-rule-main",
-                                            div { class: "adm-rule-title-line num",
+                                        div { class: "flex-1 min-w-0 flex flex-col gap-[3px]",
+                                            div { class: "flex items-center gap-[7px] flex-wrap text-[12.5px] font-semibold num",
                                                 span { "{login.pattern}" }
-                                                span { class: "adm-pill-info", "{prefix_str}" }
-                                                span { class: "adm-nav-count", "{login.protocol}" }
+                                                span { class: "inline-flex items-center gap-1 h-6 px-2 rounded-full bg-info-soft text-status-info text-[11px] font-semibold", "{prefix_str}" }
+                                                span { class: "text-[11px] text-muted-foreground px-1.5 py-px rounded-full bg-muted shrink-0", "{login.protocol}" }
                                                 if pw_saved {
-                                                    span { class: "adm-status-badge is-completed", "{t.password_saved_badge}" }
+                                                    span { class: "inline-flex items-center gap-[5px] h-[22px] px-2 rounded-full text-[11.5px] font-semibold bg-accent-soft text-status-ok", "{t.password_saved_badge}" }
                                                 }
                                             }
-                                            div { class: "adm-rule-meta num",
+                                            div { class: "text-[11.5px] text-muted-foreground truncate num",
                                                 "{t.lbl_username}: {login.username}"
                                                 if !domain_str.is_empty() {
                                                     " · NTLM: {domain_str}"
                                                 }
                                             }
                                         }
-                                        div { class: "adm-rule-actions",
+                                        div { class: "inline-flex items-center gap-[5px] shrink-0",
                                             button {
-                                                class: "adm-btn adm-btn-subtle adm-btn-icon",
+                                                class: btn_icon,
                                                 title: "{t.btn_edit}",
                                                 onclick: move |_| {
                                                     editing_idx.set(Some(idx));
@@ -92,7 +101,7 @@ pub fn SiteLoginsTab(
                                                 IconEdit { size: 13 }
                                             }
                                             button {
-                                                class: "adm-btn adm-btn-subtle adm-btn-icon",
+                                                class: btn_icon,
                                                 title: "{t.btn_delete}",
                                                 onclick: move |_| {
                                                     let mut d = draft.write();
@@ -116,16 +125,16 @@ pub fn SiteLoginsTab(
             }
 
             // Add / Edit Site Login Form
-            section { class: "adm-settings-card", "data-testid": "site-login-form",
-                h3 { class: "adm-settings-card-title",
+            section { class: card, "data-testid": "site-login-form",
+                h3 { class: card_title,
                     IconPlus { size: 14 }
                     span { {if is_editing { t.btn_update } else { t.btn_add }} }
                 }
-                div { class: "adm-form-grid-3",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_login_pattern}" }
+                div { class: "grid grid-cols-3 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_login_pattern}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "text",
                             placeholder: "files.example.com",
                             "data-testid": "inp-login-pattern",
@@ -133,10 +142,10 @@ pub fn SiteLoginsTab(
                             oninput: move |evt| pattern.set(evt.value()),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_login_path_prefix}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_login_path_prefix}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "text",
                             placeholder: "{t.ph_login_path_prefix}",
                             "data-testid": "inp-login-path-prefix",
@@ -144,10 +153,10 @@ pub fn SiteLoginsTab(
                             oninput: move |evt| path_prefix.set(evt.value()),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_login_protocol}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_login_protocol}" }
                         select {
-                            class: "adm-select",
+                            class: inp,
                             "data-testid": "sel-login-protocol",
                             value: "{protocol}",
                             onchange: move |evt| protocol.set(evt.value()),
@@ -158,21 +167,21 @@ pub fn SiteLoginsTab(
                     }
                 }
 
-                div { class: "adm-form-grid-3",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_username}" }
+                div { class: "grid grid-cols-3 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_username}" }
                         input {
-                            class: "adm-input",
+                            class: inp,
                             r#type: "text",
                             "data-testid": "inp-login-username",
                             value: "{username}",
                             oninput: move |evt| username.set(evt.value()),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_password}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_password}" }
                         input {
-                            class: "adm-input",
+                            class: inp,
                             r#type: "password",
                             placeholder: if has_prev_pw { t.ph_password_redacted } else { "" },
                             "data-testid": "inp-login-password",
@@ -180,10 +189,10 @@ pub fn SiteLoginsTab(
                             oninput: move |evt| password.set(evt.value()),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_login_domain}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_login_domain}" }
                         input {
-                            class: "adm-input",
+                            class: inp,
                             r#type: "text",
                             placeholder: "CORP",
                             "data-testid": "inp-login-domain",
@@ -193,12 +202,12 @@ pub fn SiteLoginsTab(
                     }
                 }
 
-                div { class: "adm-form-row-between",
+                div { class: "flex items-center justify-between gap-2.5 flex-wrap",
                     div {}
-                    div { class: "adm-settings-dirty-actions",
+                    div { class: "flex items-center gap-2",
                         if is_editing {
                             button {
-                                class: "adm-btn adm-btn-subtle",
+                                class: btn_subtle,
                                 onclick: move |_| {
                                     editing_idx.set(None);
                                     existing_pw.set(String::new());
@@ -213,7 +222,7 @@ pub fn SiteLoginsTab(
                             }
                         }
                         button {
-                            class: "adm-btn adm-btn-primary",
+                            class: btn_primary,
                             disabled: pattern.read().trim().is_empty() || username.read().trim().is_empty(),
                             "data-testid": "btn-save-site-login",
                             onclick: move |_| {

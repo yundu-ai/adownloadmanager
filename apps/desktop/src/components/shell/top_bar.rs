@@ -13,6 +13,13 @@ use crate::icons::{
 use crate::prefs::{save_prefs, TaskViewMode, ThemeMode};
 use crate::state::{ActiveDialog, ActiveView, BatchIoTab, DesktopState};
 
+const BTN_ICON: &str = "inline-flex items-center justify-center w-8 h-8 p-0 rounded-(--radius) border border-transparent bg-transparent text-foreground text-[12.5px] font-medium whitespace-nowrap hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+const BTN_SUBTLE: &str = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+const BTN_SUBTLE_ICON: &str = "inline-flex items-center justify-center w-8 h-8 p-0 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+const BTN_TB_PRIMARY: &str = "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap hover:bg-primary/90 disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+const BTN_TB_SUBTLE: &str = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 max-[1360px]:w-8 max-[1360px]:p-0 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+const BTN_TB_DANGER_GHOST: &str = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 max-[1360px]:w-8 max-[1360px]:p-0 rounded-(--radius) border border-border bg-card text-status-danger text-[12.5px] font-medium whitespace-nowrap hover:bg-danger-soft hover:border-status-danger/35 disabled:opacity-45 disabled:cursor-not-allowed transition-colors";
+
 #[component]
 pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let mut customizer_open = use_signal(|| false);
@@ -63,12 +70,12 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
 
     rsx! {
         header {
-            class: "adm-topbar",
+            class: "relative z-45 h-[52px] shrink-0 flex items-center gap-2 px-3 bg-sidebar border-b border-border overflow-visible",
             "data-testid": "top-bar",
             // Left: Sidebar toggle + customizable action buttons + customizer trigger
-            div { class: "adm-topbar-left",
+            div { class: "flex items-center gap-[5px] flex-initial min-w-0",
                 button {
-                    class: "adm-btn adm-btn-icon",
+                    class: BTN_ICON,
                     title: "{s.top_bar.toggle_sidebar}",
                     "data-testid": "btn-toggle-sidebar",
                     onclick: move |_| {
@@ -86,9 +93,9 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     {render_toolbar_button(&key, lang, state, ipc.clone(), selected_ids.clone(), has_selection)}
                 }
 
-                div { class: "adm-popover-anchor",
+                div { class: "relative inline-flex items-center",
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-icon",
+                        class: BTN_SUBTLE_ICON,
                         title: "{s.top_bar.customize_toolbar}",
                         "data-testid": "btn-customize-toolbar",
                         onclick: move |evt| {
@@ -105,12 +112,12 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             // Center: Global Search Input (Ctrl/Cmd+F focus, Escape clear)
-            div { class: "adm-topbar-center",
-                div { class: "adm-search",
-                    span { class: "adm-search-icon", IconSearch { size: 14 } }
+            div { class: "flex-1 min-w-[110px] max-w-[380px] mx-auto",
+                div { class: "relative flex items-center h-8 w-full rounded-(--radius) border border-input bg-background pl-2.5 pr-2 gap-[7px] focus-within:border-primary focus-within:ring-2 focus-within:ring-accent-soft transition-colors",
+                    span { class: "text-muted-foreground inline-flex shrink-0", IconSearch { size: 14 } }
                     input {
                         id: "adm-global-search",
-                        class: "adm-search-input",
+                        class: "flex-1 min-w-0 border-0 outline-none bg-transparent text-[12.5px] placeholder:text-muted-foreground",
                         r#type: "text",
                         placeholder: "{s.top_bar.search_placeholder}",
                         value: "{search_query}",
@@ -128,7 +135,7 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                     if !search_query.is_empty() {
                         button {
-                            class: "adm-search-clear",
+                            class: "inline-flex items-center justify-center w-5 h-5 border-0 rounded-sm bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
                             title: "{s.top_bar.clear_search}",
                             onclick: move |_| {
                                 state.write().search_query.clear();
@@ -140,10 +147,10 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             // Right: View Switcher + Speed & Limiter/Quota Capsule + Theme Cycle + 中文 / EN Switcher
-            div { class: "adm-topbar-right",
+            div { class: "flex items-center gap-1.5 shrink-0",
                 if active_view == ActiveView::Tasks {
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed transition-colors",
                         "data-testid": "btn-toggle-task-view",
                         title: if lang == crate::i18n::Language::ZhCn {
                             "切换官网工作台视图 / 13 列多列表格视图"
@@ -168,7 +175,7 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                 }
                 if pending_offers_count > 0 {
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs adm-pill-info num",
+                        class: "inline-flex items-center justify-center gap-1 h-6 px-2 rounded-full border border-border bg-info-soft text-status-info text-[11px] font-semibold whitespace-nowrap hover:bg-accent transition-colors num",
                         "data-testid": "btn-pending-offers-pill",
                         onclick: move |_| {
                             if let Some(ref oid) = first_offer_id {
@@ -179,7 +186,11 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                 }
                 button {
-                    class: if limiter_enabled { "adm-capsule is-limited" } else { "adm-capsule" },
+                    class: if limiter_enabled {
+                        "inline-flex items-center gap-[7px] h-8 px-2.5 rounded-(--radius) border border-status-warning/55 bg-warning-soft text-[12px] hover:bg-accent transition-colors"
+                    } else {
+                        "inline-flex items-center gap-[7px] h-8 px-2.5 rounded-(--radius) border border-border bg-card text-[12px] hover:bg-accent transition-colors"
+                    },
                     "data-testid": "speed-limiter-capsule",
                     onclick: move |_| {
                         let (next_enabled, kbps) = {
@@ -193,17 +204,26 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         });
                     },
                     IconGauge { size: 15 }
-                    span { class: "adm-capsule-speed num", "{total_conns} conn · {format_speed(total_speed)}" }
-                    span { class: "adm-capsule-tag", "{limiter_tag}" }
+                    span { class: "font-semibold text-foreground num", "{total_conns} conn · {format_speed(total_speed)}" }
+                    span {
+                        class: if limiter_enabled {
+                            "text-[11px] px-1.5 py-px rounded-full bg-status-warning text-[oklch(0.14_0_0)] font-semibold max-[980px]:hidden"
+                        } else {
+                            "text-[11px] px-1.5 py-px rounded-full bg-muted text-muted-foreground max-[980px]:hidden"
+                        },
+                        "{limiter_tag}"
+                    }
                     if quota_paused_count > 0 {
-                        span { class: "adm-pill-warn", "{s.top_bar.quota_pill_active}" }
+                        span { class: "inline-flex items-center gap-1 min-h-[22px] px-[7px] py-px rounded-full bg-warning-soft text-status-warning border border-status-warning/35 text-[11px] font-semibold whitespace-nowrap shrink-0",
+                            "{s.top_bar.quota_pill_active}"
+                        }
                     }
                 }
                 button {
                     class: if drop_target_enabled {
-                        "adm-btn adm-btn-subtle adm-btn-icon adm-pin-btn is-pinned"
+                        "inline-flex items-center justify-center w-8 h-8 p-0 rounded-(--radius) border border-primary bg-accent-soft text-primary text-[12.5px] font-medium whitespace-nowrap hover:bg-accent transition-colors"
                     } else {
-                        "adm-btn adm-btn-subtle adm-btn-icon"
+                        BTN_SUBTLE_ICON
                     },
                     title: "{s.windows.toggle_drop_target}",
                     "data-testid": "btn-toggle-drop-target",
@@ -220,7 +240,7 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     IconTarget { size: 15 }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-icon",
+                    class: BTN_SUBTLE_ICON,
                     title: "{theme_title}",
                     "data-testid": "btn-theme-cycle",
                     onclick: move |_| {
@@ -244,7 +264,7 @@ pub fn TopBar(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle",
+                    class: BTN_SUBTLE,
                     title: "{s.top_bar.switch_language}",
                     "data-testid": "btn-lang-toggle",
                     onclick: move |_| {
@@ -281,7 +301,7 @@ fn render_toolbar_button(
         "add_url" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-primary",
+                class: BTN_TB_PRIMARY,
                 "data-testid": "btn-new-download",
                 onclick: move |_| {
                     let mut st = state.write();
@@ -295,7 +315,7 @@ fn render_toolbar_button(
         "add_media" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 "data-testid": "btn-new-stream",
                 onclick: move |_| {
                     let mut st = state.write();
@@ -303,13 +323,13 @@ fn render_toolbar_button(
                     st.open_dialog(ActiveDialog::AddMedia { initial_url: None });
                 },
                 IconFilm { size: 15 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "batch_pattern" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 "data-testid": "btn-batch-io",
                 onclick: move |_| {
                     let mut st = state.write();
@@ -319,13 +339,13 @@ fn render_toolbar_button(
                     });
                 },
                 IconStack { size: 14 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "batch_clipboard" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 "data-testid": "btn-batch-clipboard",
                 onclick: move |_| {
                     let mut st = state.write();
@@ -333,25 +353,25 @@ fn render_toolbar_button(
                     st.open_dialog(ActiveDialog::ClipboardImport);
                 },
                 IconClipboard { size: 14 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "grabber" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 "data-testid": "btn-site-grabber",
                 onclick: move |_| {
                     state.write().ui.active_view = ActiveView::Grabber;
                 },
                 IconGlobe { size: 15 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "resume" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 title: "{label}",
                 disabled: !has_selection,
                 "data-testid": "btn-tb-resume",
@@ -362,13 +382,13 @@ fn render_toolbar_button(
                     ipc.send(MessageBody::ListTasks);
                 },
                 IconPlay { size: 13 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "pause" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 title: "{label}",
                 disabled: !has_selection,
                 "data-testid": "btn-tb-pause",
@@ -379,26 +399,26 @@ fn render_toolbar_button(
                     ipc.send(MessageBody::ListTasks);
                 },
                 IconPause { size: 13 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "stop_all" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 title: "{label}",
                 "data-testid": "btn-tb-stop-all",
                 onclick: move |_| {
                     ipc.send_and_refresh_tasks(MessageBody::PauseAllTasks);
                 },
                 IconStop { size: 13 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "clear_completed" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle",
+                class: BTN_TB_SUBTLE,
                 title: "{label}",
                 "data-testid": "btn-tb-clear-completed",
                 onclick: move |_| {
@@ -407,13 +427,13 @@ fn render_toolbar_button(
                     });
                 },
                 IconBroom { size: 14 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         "delete_selected" => rsx! {
             button {
                 key: "tb-{key}",
-                class: "adm-btn adm-btn-subtle adm-btn-danger-ghost",
+                class: BTN_TB_DANGER_GHOST,
                 title: "{label}",
                 disabled: !has_selection,
                 "data-testid": "btn-tb-delete-selected",
@@ -425,7 +445,7 @@ fn render_toolbar_button(
                     }
                 },
                 IconTrash { size: 14 }
-                span { "{label}" }
+                span { class: "max-[1360px]:hidden", "{label}" }
             }
         },
         _ => rsx! {},

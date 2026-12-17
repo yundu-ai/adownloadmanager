@@ -1,0 +1,43 @@
+@import "tailwindcss" source(none);
+@source "../ui";
+@source "../content";
+@source "../subtitles";
+@source not "../ui/tailwind.css";
+@source not "../content/tailwind_css.js";
+
+:root,
+:host {
+  --ext-bg: #0f172a;
+  --ext-surface: #1e293b;
+  --ext-surface-alt: #0b1120;
+  --ext-border: #334155;
+  --ext-fg: #e2e8f0;
+  --ext-muted: #94a3b8;
+  --ext-primary: #2563eb;
+  --ext-primary-hover: #1d4ed8;
+  --ext-ok: #10b981;
+  --ext-warn: #f59e0b;
+  --ext-danger: #ef4444;
+}
+
+@theme inline {
+  --color-ext-bg: var(--ext-bg);
+  --color-ext-surface: var(--ext-surface);
+  --color-ext-surface-alt: var(--ext-surface-alt);
+  --color-ext-border: var(--ext-border);
+  --color-ext-fg: var(--ext-fg);
+  --color-ext-muted: var(--ext-muted);
+  --color-ext-primary: var(--ext-primary);
+  --color-ext-primary-hover: var(--ext-primary-hover);
+  --color-ext-ok: var(--ext-ok);
+  --color-ext-warn: var(--ext-warn);
+  --color-ext-danger: var(--ext-danger);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+}

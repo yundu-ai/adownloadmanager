@@ -96,7 +96,7 @@ export function PluginHubPage({ plugins, search, onUpdateSearch, onResetFilters 
       <div className="flex flex-col gap-8 py-[clamp(2.5rem,1.5rem+2.5vw,4rem)]">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-2">
-            <h1 className="font-display text-[length:var(--text-page)] leading-tight font-semibold tracking-tight">
+            <h1 className="font-display text-(length:--text-page) leading-tight font-semibold tracking-tight">
               {t("title")}
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("subtitle")}</p>

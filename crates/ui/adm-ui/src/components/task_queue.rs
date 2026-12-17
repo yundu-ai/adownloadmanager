@@ -18,12 +18,15 @@ pub fn TaskQueueColumn(
     let col_rate = if zh_cn { "速率" } else { "RATE" };
 
     rsx! {
-        div { class: "adm-wb-queue", "data-testid": "wb-queue-column",
-            div { class: "adm-wb-queue-head",
+        div {
+            class: "w-[clamp(270px,31%,360px)] shrink-0 flex flex-col border-r border-terminal-border bg-terminal min-h-0 max-[960px]:w-full max-[960px]:border-r-0 max-[960px]:flex-1 max-[960px]:group-data-[mobile-detail=true]:hidden",
+            "data-testid": "wb-queue-column",
+            div {
+                class: "shrink-0 flex items-center justify-between px-[14px] py-2 border-b border-terminal-border font-mono text-[11px] tracking-[0.04em] uppercase text-terminal-muted",
                 span { "{col_task}" }
                 span { "{col_rate}" }
             }
-            ul { class: "adm-wb-queue-list",
+            ul { class: "flex-1 min-h-0 overflow-y-auto list-none m-0 p-2 flex flex-col gap-[2px]",
                 for task in tasks.into_iter() {
                     {
                         let tid = task.task_id.clone();
@@ -34,18 +37,30 @@ pub fn TaskQueueColumn(
                         let proto = derive_protocol_summary(&task);
                         let (rate_txt, rate_muted) = derive_rate_badge(&task, zh_cn);
 
-                        let mut btn_cls = String::from("adm-wb-task-btn");
-                        if is_active {
-                            btn_cls.push_str(" is-active");
-                        }
-                        if is_tail {
-                            btn_cls.push_str(" is-tail");
-                        }
-                        let tag_cls = format!("adm-wb-tag tone-{tone}");
-                        let rate_cls = if rate_muted {
-                            "adm-wb-task-rate is-muted"
+                        let state_cls = if is_active {
+                            "bg-primary/13 border-primary/36 opacity-100"
+                        } else if is_tail {
+                            "border-transparent bg-transparent hover:bg-foreground/5 opacity-[0.62] hover:opacity-100"
                         } else {
-                            "adm-wb-task-rate"
+                            "border-transparent bg-transparent hover:bg-foreground/5"
+                        };
+                        let btn_cls = format!(
+                            "w-full flex items-center gap-[11px] px-[10px] py-[9px] rounded-lg border text-left text-foreground transition-[background,border-color,transform] duration-140 ease-out active:scale-[0.99] cursor-pointer {state_cls}"
+                        );
+                        let tone_cls = match tone {
+                            1 => "bg-primary/18 text-primary",
+                            2 => "bg-status-ok/18 text-status-ok",
+                            3 => "bg-status-warn/18 text-status-warn",
+                            4 => "bg-secondary text-secondary-foreground",
+                            _ => "bg-muted text-muted-foreground",
+                        };
+                        let tag_cls = format!(
+                            "w-8 h-8 shrink-0 rounded-md inline-flex items-center justify-center font-mono text-[11px] font-semibold {tone_cls}"
+                        );
+                        let rate_cls = if rate_muted {
+                            "shrink-0 font-mono text-[12px] tabular-nums text-terminal-muted"
+                        } else {
+                            "shrink-0 font-mono text-[12px] tabular-nums text-primary"
                         };
 
                         rsx! {
@@ -56,9 +71,13 @@ pub fn TaskQueueColumn(
                                     "data-testid": "wb-task-item-{tid}",
                                     onclick: move |_| on_select.call(tid.clone()),
                                     span { class: "{tag_cls}", "aria-hidden": "true", "{tag}" }
-                                    span { class: "adm-wb-task-meta",
-                                        span { class: "adm-wb-task-name", title: "{task.filename}", "{task.filename}" }
-                                        span { class: "adm-wb-task-sub", "{host} · {proto}" }
+                                    span { class: "flex-1 min-w-0 flex flex-col gap-[2px]",
+                                        span {
+                                            class: "text-[12.5px] font-[550] text-foreground truncate",
+                                            title: "{task.filename}",
+                                            "{task.filename}"
+                                        }
+                                        span { class: "font-mono text-[11px] text-terminal-muted truncate", "{host} · {proto}" }
                                     }
                                     span { class: "{rate_cls}", "{rate_txt}" }
                                 }

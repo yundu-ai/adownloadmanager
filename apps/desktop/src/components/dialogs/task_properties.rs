@@ -90,9 +90,18 @@ pub fn TaskPropertiesDialog(
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .map(|st| match st {
-            "verified" | "match" => ("adm-status-badge is-completed", insp.checksum_verified),
-            "mismatch" => ("adm-status-badge is-failed", insp.checksum_mismatch),
-            _ => ("adm-status-badge is-queued", insp.checksum_computed),
+            "verified" | "match" => (
+                "inline-flex h-[22px] items-center gap-1 rounded-full bg-accent-soft px-2 text-[11.5px] font-semibold text-status-ok",
+                insp.checksum_verified,
+            ),
+            "mismatch" => (
+                "inline-flex h-[22px] items-center gap-1 rounded-full bg-danger-soft px-2 text-[11.5px] font-semibold text-status-danger",
+                insp.checksum_mismatch,
+            ),
+            _ => (
+                "inline-flex h-[22px] items-center gap-1 rounded-full bg-info-soft px-2 text-[11.5px] font-semibold text-status-info",
+                insp.checksum_computed,
+            ),
         });
     let post_process_res = task
         .post_process_result
@@ -111,7 +120,7 @@ pub fn TaskPropertiesDialog(
 
     rsx! {
         div {
-            class: "adm-modal-backdrop",
+            class: "adm-modal-backdrop fixed inset-0 z-80 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             "data-testid": "dialog-task-properties",
             onclick: move |_| state.write().close_dialog(),
             onkeydown: move |evt| {
@@ -121,25 +130,25 @@ pub fn TaskPropertiesDialog(
                 }
             },
             div {
-                class: "adm-modal adm-modal-lg",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title", "{d.properties_title}" }
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold", "{d.properties_title}" }
                     button {
-                        class: "adm-btn adm-btn-icon adm-btn-subtle",
+                        class: "inline-flex h-8 w-8 items-center justify-center whitespace-nowrap rounded-md border border-border bg-card p-0 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         title: "{d.close}",
                         onclick: move |_| state.write().close_dialog(),
                         IconX { size: 15 }
                     }
                 }
 
-                div { class: "adm-modal-body",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
                     // URL
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{d.url_label}" }
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.url_label}" }
                         input {
-                            class: "adm-input",
+                            class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                             r#type: "url",
                             "data-testid": "input-prop-url",
                             value: "{url_input}",
@@ -148,29 +157,29 @@ pub fn TaskPropertiesDialog(
                     }
 
                     // Filename + Save Directory
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.filename_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.filename_label}" }
                             input {
-                                class: "adm-input",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 r#type: "text",
                                 "data-testid": "input-prop-filename",
                                 value: "{filename_input}",
                                 oninput: move |evt| filename_input.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.save_dir_label}" }
-                            div { class: "adm-input-row",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.save_dir_label}" }
+                            div { class: "flex w-full items-center gap-1.5",
                                 input {
-                                    class: "adm-input",
+                                    class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                     r#type: "text",
                                     "data-testid": "input-prop-save-dir",
                                     value: "{save_dir_input}",
                                     oninput: move |evt| save_dir_input.set(evt.value()),
                                 }
                                 button {
-                                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                    class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                     onclick: move |_| {
                                         let cur = save_dir_input.read().clone();
                                         let init = (!cur.trim().is_empty()).then(|| Path::new(cur.as_str()));
@@ -186,20 +195,20 @@ pub fn TaskPropertiesDialog(
                     }
 
                     // Referer + Description
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.referer_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.referer_label}" }
                             input {
-                                class: "adm-input",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 r#type: "url",
                                 value: "{referer_input}",
                                 oninput: move |evt| referer_input.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.description_label}" }
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.description_label}" }
                             input {
-                                class: "adm-input",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 r#type: "text",
                                 value: "{description_input}",
                                 oninput: move |evt| description_input.set(evt.value()),
@@ -208,21 +217,21 @@ pub fn TaskPropertiesDialog(
                     }
 
                     // Speed Limit + Expected Checksum
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.speed_limit_kbps_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.speed_limit_kbps_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                                 r#type: "number",
                                 min: "0",
                                 value: "{speed_limit_input}",
                                 oninput: move |evt| speed_limit_input.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.expected_checksum_label}" }
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.expected_checksum_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                                 r#type: "text",
                                 value: "{checksum_input}",
                                 oninput: move |evt| checksum_input.set(evt.value()),
@@ -233,10 +242,10 @@ pub fn TaskPropertiesDialog(
                     // Read-only Checksum & Post-Process Verification Results (US36)
                     if has_verification_results {
                         div {
-                            class: "adm-headers-editor",
+                            class: "flex flex-col gap-2 rounded-md border border-border bg-sidebar px-3 py-2.5",
                             "data-testid": "prop-checksum-postprocess",
-                            div { class: "adm-insp-section-head",
-                                span { class: "adm-label", "{insp.checksum_title}" }
+                            div { class: "flex items-center justify-between gap-2",
+                                span { class: "text-[11.5px] font-semibold text-muted-foreground", "{insp.checksum_title}" }
                                 if let Some((cls, txt)) = checksum_badge {
                                     span {
                                         class: "{cls}",
@@ -246,20 +255,20 @@ pub fn TaskPropertiesDialog(
                                 }
                             }
                             if let Some(ref actual) = actual_checksum {
-                                div { class: "adm-insp-kv",
-                                    span { class: "adm-insp-k", "{insp.checksum_actual}" }
+                                div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                                    span { class: "text-[11px] text-muted-foreground", "{insp.checksum_actual}" }
                                     code {
-                                        class: "adm-insp-code num",
+                                        class: "block break-all rounded bg-muted px-2 py-1 text-[11px] num",
                                         "data-testid": "prop-actual-checksum",
                                         "{actual}"
                                     }
                                 }
                             }
                             if let Some(ref pp) = post_process_res {
-                                div { class: "adm-insp-kv",
-                                    span { class: "adm-insp-k", "{insp.post_process_label}" }
+                                div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                                    span { class: "text-[11px] text-muted-foreground", "{insp.post_process_label}" }
                                     span {
-                                        class: "adm-insp-v",
+                                        class: "text-foreground",
                                         "data-testid": "prop-post-process-result",
                                         "{pp}"
                                     }
@@ -269,8 +278,8 @@ pub fn TaskPropertiesDialog(
                     }
 
                     // Flags: Ignore Quota & Force Sync Without Validator
-                    div { class: "adm-form-row-checks",
-                        label { class: "adm-check-label",
+                    div { class: "flex flex-wrap gap-4",
+                        label { class: "inline-flex cursor-pointer items-center gap-1.5 text-[12.5px]",
                             input {
                                 r#type: "checkbox",
                                 checked: *ignore_quota.read(),
@@ -278,7 +287,7 @@ pub fn TaskPropertiesDialog(
                             }
                             span { "{s.inspector.ignore_quota_label}" }
                         }
-                        label { class: "adm-check-label",
+                        label { class: "inline-flex cursor-pointer items-center gap-1.5 text-[12.5px]",
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-force-sync",
@@ -290,11 +299,11 @@ pub fn TaskPropertiesDialog(
                     }
 
                     // Echoed Non-Sensitive Custom HTTP Headers Incremental Editor
-                    div { class: "adm-headers-editor", "data-testid": "prop-headers-editor",
-                        div { class: "adm-insp-section-head",
-                            span { class: "adm-label", "{d.custom_headers_label}" }
+                    div { class: "flex flex-col gap-2 rounded-md border border-border bg-sidebar px-3 py-2.5", "data-testid": "prop-headers-editor",
+                        div { class: "flex items-center justify-between gap-2",
+                            span { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.custom_headers_label}" }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                 "data-testid": "btn-add-header-row",
                                 onclick: move |_| {
                                     let id = *next_row_id.read();
@@ -306,9 +315,9 @@ pub fn TaskPropertiesDialog(
                             }
                         }
                         for (row_id, k, v) in rows_snap.into_iter() {
-                            div { key: "hdr-row-{row_id}", class: "adm-header-row",
+                            div { key: "hdr-row-{row_id}", class: "grid grid-cols-[minmax(120px,1fr)_minmax(160px,1.6fr)_auto] items-center gap-1.5",
                                 input {
-                                    class: "adm-input adm-input-sm num",
+                                    class: "h-7 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                                     r#type: "text",
                                     placeholder: "{d.headers_key_placeholder}",
                                     value: "{k}",
@@ -320,7 +329,7 @@ pub fn TaskPropertiesDialog(
                                     },
                                 }
                                 input {
-                                    class: "adm-input adm-input-sm num",
+                                    class: "h-7 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                                     r#type: "text",
                                     placeholder: "{d.headers_val_placeholder}",
                                     value: "{v}",
@@ -332,7 +341,7 @@ pub fn TaskPropertiesDialog(
                                     },
                                 }
                                 button {
-                                    class: "adm-mini-btn",
+                                    class: "inline-flex h-[26px] w-[26px] items-center justify-center rounded-md border border-border bg-card p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45",
                                     title: "{d.close}",
                                     onclick: move |_| {
                                         header_rows.write().retain(|r| r.0 != row_id);
@@ -343,34 +352,34 @@ pub fn TaskPropertiesDialog(
                         }
 
                         // Optional Credential Replacement
-                        div { class: "adm-form-grid-2",
-                            div { class: "adm-field",
-                                label { class: "adm-label", "{d.username_label}" }
+                        div { class: "grid grid-cols-2 gap-2.5",
+                            div { class: "flex min-w-0 flex-col gap-1.5",
+                                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.username_label}" }
                                 input {
-                                    class: "adm-input adm-input-sm",
+                                    class: "h-7 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                     r#type: "text",
                                     value: "{username_input}",
                                     oninput: move |evt| username_input.set(evt.value()),
                                 }
                             }
-                            div { class: "adm-field",
-                                label { class: "adm-label", "{d.password_label}" }
+                            div { class: "flex min-w-0 flex-col gap-1.5",
+                                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.password_label}" }
                                 input {
-                                    class: "adm-input adm-input-sm",
+                                    class: "h-7 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                     r#type: "password",
                                     value: "{password_input}",
                                     oninput: move |evt| password_input.set(evt.value()),
                                 }
                             }
                         }
-                        div { class: "adm-field-hint", "{d.headers_secret_hint}" }
+                        div { class: "text-[11px] text-muted-foreground", "{d.headers_secret_hint}" }
                     }
                 }
 
-                div { class: "adm-modal-footer",
+                div { class: "flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     if is_unfinished {
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "btn-prop-address-refresh",
                             onclick: move |_| {
                                 if is_refreshing {
@@ -391,14 +400,14 @@ pub fn TaskPropertiesDialog(
                     } else {
                         div {}
                     }
-                    div { class: "adm-modal-footer-right",
+                    div { class: "flex items-center gap-2",
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             onclick: move |_| state.write().close_dialog(),
                             "{d.cancel}"
                         }
                         button {
-                            class: "adm-btn adm-btn-primary",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "btn-save-properties",
                             onclick: move |_| {
                                 let mut headers_map = HashMap::new();

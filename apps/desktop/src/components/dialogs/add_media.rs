@@ -68,7 +68,7 @@ pub fn AddMediaDialog(
 
     rsx! {
         div {
-            class: "adm-modal-backdrop",
+            class: "adm-modal-backdrop fixed inset-0 z-80 flex items-center justify-center bg-black/45 p-5 backdrop-blur-[2px]",
             "data-testid": "dialog-add-media",
             onclick: move |_| state.write().close_dialog(),
             onkeydown: move |evt| {
@@ -78,29 +78,29 @@ pub fn AddMediaDialog(
                 }
             },
             div {
-                class: "adm-modal adm-modal-lg",
+                class: "flex max-h-[calc(100vh-44px)] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl",
                 onclick: move |evt| evt.stop_propagation(),
 
-                div { class: "adm-modal-header",
-                    h3 { class: "adm-modal-title",
+                div { class: "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3.5",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[14.5px] font-semibold",
                         IconFilm { size: 16 }
                         span { "{d.add_media_title}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-icon adm-btn-subtle",
+                        class: "inline-flex h-8 w-8 items-center justify-center whitespace-nowrap rounded-md border border-border bg-card p-0 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         title: "{d.close}",
                         onclick: move |_| state.write().close_dialog(),
                         IconX { size: 15 }
                     }
                 }
 
-                div { class: "adm-modal-body",
+                div { class: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4",
                     // Manifest URL + Probe button
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{d.manifest_url_label}" }
-                        div { class: "adm-input-row",
+                    div { class: "flex min-w-0 flex-col gap-1.5",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.manifest_url_label}" }
+                        div { class: "flex w-full items-center gap-1.5",
                             input {
-                                class: "adm-input",
+                                class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
                                 r#type: "url",
                                 "data-testid": "input-media-url",
                                 placeholder: "https://example.com/live/index.m3u8",
@@ -108,7 +108,7 @@ pub fn AddMediaDialog(
                                 oninput: move |evt| manifest_url.set(evt.value()),
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                 "data-testid": "btn-probe-media",
                                 disabled: !has_url || *probing.read(),
                                 onclick: move |_| {
@@ -157,7 +157,7 @@ pub fn AddMediaDialog(
                     }
 
                     if let Some(err) = probe_error.read().as_ref() {
-                        div { class: "adm-inline-error", "{err}" }
+                        div { class: "rounded bg-danger-soft px-2 py-1.5 text-[11.5px] text-status-danger", "{err}" }
                     }
 
                     if let Some(ref info) = probe_snap {
@@ -172,21 +172,21 @@ pub fn AddMediaDialog(
                     }
 
                     // Filename + Remux Backend
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.filename_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.filename_label}" }
                             input {
-                                class: "adm-input",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 r#type: "text",
                                 placeholder: "{d.filename_placeholder}",
                                 value: "{filename_input}",
                                 oninput: move |evt| filename_input.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.remux_backend_label}" }
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.remux_backend_label}" }
                             select {
-                                class: "adm-select",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 "data-testid": "select-remux-backend",
                                 value: "{remux_str}",
                                 onchange: move |evt| remux_backend.set(str_to_remux(&evt.value())),
@@ -198,18 +198,18 @@ pub fn AddMediaDialog(
                     }
 
                     // Save Dir + Queue
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.save_dir_label}" }
-                            div { class: "adm-input-row",
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.save_dir_label}" }
+                            div { class: "flex w-full items-center gap-1.5",
                                 input {
-                                    class: "adm-input",
+                                    class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                     r#type: "text",
                                     value: "{save_dir_input}",
                                     oninput: move |evt| save_dir_input.set(evt.value()),
                                 }
                                 button {
-                                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                    class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                                     onclick: move |_| {
                                         let cur = save_dir_input.read().clone();
                                         let init = (!cur.trim().is_empty()).then(|| Path::new(cur.as_str()));
@@ -222,10 +222,10 @@ pub fn AddMediaDialog(
                                 }
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{d.queue_label}" }
+                        div { class: "flex min-w-0 flex-col gap-1.5",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.queue_label}" }
                             select {
-                                class: "adm-select",
+                                class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                 value: "{queue_id}",
                                 onchange: move |evt| queue_id.set(evt.value()),
                                 for q in queues.iter() {
@@ -236,21 +236,29 @@ pub fn AddMediaDialog(
                     }
 
                     // Start Now vs Later + Audio-Only toggle when not yet probed
-                    div { class: "adm-form-row-between",
-                        div { class: "adm-radio-group",
+                    div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                        div { class: "inline-flex items-center gap-1.5",
                             button {
-                                class: if *start_now.read() { "adm-chip is-active" } else { "adm-chip" },
+                                class: if *start_now.read() {
+                                    "h-7 rounded-md border border-primary bg-accent-soft px-2.5 text-xs font-semibold text-primary transition-colors"
+                                } else {
+                                    "h-7 rounded-md border border-border bg-background px-2.5 text-xs text-foreground transition-colors hover:bg-accent"
+                                },
                                 onclick: move |_| start_now.set(true),
                                 "{d.start_now}"
                             }
                             button {
-                                class: if !*start_now.read() { "adm-chip is-active" } else { "adm-chip" },
+                                class: if !*start_now.read() {
+                                    "h-7 rounded-md border border-primary bg-accent-soft px-2.5 text-xs font-semibold text-primary transition-colors"
+                                } else {
+                                    "h-7 rounded-md border border-border bg-background px-2.5 text-xs text-foreground transition-colors hover:bg-accent"
+                                },
                                 onclick: move |_| start_now.set(false),
                                 "{d.download_later}"
                             }
                         }
                         if probe_snap.is_none() {
-                            label { class: "adm-check-label",
+                            label { class: "inline-flex cursor-pointer items-center gap-1.5 text-[12.5px]",
                                 input {
                                     r#type: "checkbox",
                                     checked: *audio_only.read(),
@@ -262,9 +270,9 @@ pub fn AddMediaDialog(
                     }
 
                     // Collapsible Headers / Referer
-                    div { class: "adm-collapsible",
+                    div { class: "overflow-hidden rounded-md border border-border bg-sidebar",
                         button {
-                            class: "adm-collapsible-trigger",
+                            class: "flex w-full items-center justify-between border-0 bg-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent",
                             onclick: move |_| {
                                 let next = !*headers_open.read();
                                 headers_open.set(next);
@@ -277,20 +285,20 @@ pub fn AddMediaDialog(
                             }
                         }
                         if *headers_open.read() {
-                            div { class: "adm-collapsible-body",
-                                div { class: "adm-field",
-                                    label { class: "adm-label", "{d.referer_label}" }
+                            div { class: "flex flex-col gap-2.5 border-t border-border px-3 py-2.5",
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.referer_label}" }
                                     input {
-                                        class: "adm-input",
+                                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                         r#type: "url",
                                         value: "{referer_input}",
                                         oninput: move |evt| referer_input.set(evt.value()),
                                     }
                                 }
-                                div { class: "adm-field",
-                                    label { class: "adm-label", "{d.custom_headers_label}" }
+                                div { class: "flex min-w-0 flex-col gap-1.5",
+                                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.custom_headers_label}" }
                                     textarea {
-                                        class: "adm-textarea num",
+                                        class: "num w-full min-w-0 resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-[12.5px] leading-snug text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                                         rows: "2",
                                         placeholder: "{d.custom_headers_placeholder}",
                                         value: "{custom_headers_input}",
@@ -300,7 +308,7 @@ pub fn AddMediaDialog(
                             }
                         }
                     }
-                    label { class: "adm-check-row",
+                    label { class: "inline-flex cursor-pointer items-center gap-1.5 text-[12.5px]",
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-open-publish-draft",
@@ -311,16 +319,16 @@ pub fn AddMediaDialog(
                     }
                 }
 
-                div { class: "adm-modal-footer",
+                div { class: "flex shrink-0 items-center justify-between gap-2.5 border-t border-border bg-sidebar px-4 py-3",
                     div {}
-                    div { class: "adm-modal-footer-right",
+                    div { class: "flex items-center gap-2",
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                             onclick: move |_| state.write().close_dialog(),
                             "{d.cancel}"
                         }
                         button {
-                            class: "adm-btn adm-btn-primary",
+                            class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                             "data-testid": "btn-submit-add-media",
                             disabled: !can_submit,
                             onclick: move |_| {

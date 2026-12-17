@@ -103,7 +103,7 @@ impl OhosEngineHandle {
 
     /// Return the combined official Forest & Pale-Lime OKLCH CSS bundle for ArkWeb injection.
     pub fn stylesheet_bundle() -> String {
-        format!("{}\n{}", adm_ui::TOKENS_CSS, adm_ui::workbench_bundle_css())
+        adm_ui::workbench_bundle_css()
     }
 
     pub fn shutdown(&self) {
@@ -246,7 +246,7 @@ mod tests {
             .to_string();
         unsafe { adm_ohos_free_string(css_ptr) };
         assert!(css_str.contains("oklch(0.91 0.135 128)"));
-        assert!(css_str.contains(".adm-wb-strip"));
+        assert!(css_str.contains("tailwindcss"));
 
         unsafe { adm_ohos_shutdown(handle) };
         let _ = std::fs::remove_dir_all(&tmp);

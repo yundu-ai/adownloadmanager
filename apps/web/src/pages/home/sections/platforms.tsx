@@ -110,13 +110,13 @@ export function PlatformsSection() {
   )
 
   return (
-    <section ref={sectionRef} id="platforms" aria-labelledby="platforms-h" className="py-[var(--space-section)]">
+    <section ref={sectionRef} id="platforms" aria-labelledby="platforms-h" className="py-(--space-section)">
       <div className="flex flex-wrap items-center gap-10">
         <div className="flex grow basis-80 flex-col gap-5">
           <div data-plat-reveal="" className="flex flex-col gap-3">
             <h2
               id="platforms-h"
-              className="font-display text-[length:var(--text-section)] leading-tight font-semibold tracking-tight"
+              className="font-display text-(length:--text-section) leading-tight font-semibold tracking-tight"
             >
               {t("platformsTitle")}
             </h2>
@@ -136,7 +136,7 @@ export function PlatformsSection() {
                   }}
                   onMouseLeave={() => setHoveredOs(null)}
                   className={`relative -mx-3 flex cursor-default items-center justify-between gap-4 rounded-lg px-3 py-3.5 motion-safe:transition-[background-color,transform] motion-safe:duration-200 ${
-                    isActive ? "bg-primary/[0.07]" : "hover:bg-foreground/[0.03]"
+                    isActive ? "bg-primary/[0.07]" : "hover:bg-foreground/3"
                   }`}
                 >
                   <span
@@ -185,7 +185,7 @@ export function PlatformsSection() {
           data-plat-reveal=""
           role="img"
           aria-label="Supported desktop platforms macOS, Windows, Linux and browsers Chrome, Edge, Brave, Firefox built in Rust"
-          className="flex grow-[999] basis-0 flex-col gap-4 rounded-2xl border border-border bg-card/60 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)] [min-inline-size:min(100%,46%)]"
+          className="flex grow-999 basis-0 flex-col gap-4 rounded-2xl border border-border bg-card/60 p-[clamp(1rem,0.75rem+1.2vw,1.75rem)] min-inline-[min(100%,46%)]"
         >
           {/* Live target triple bar synced with active OS */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-be border-border pbe-3 font-mono text-xs">

@@ -37,26 +37,30 @@ pub fn GrabberWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
         }
     };
 
+    let view_btn_active = "inline-flex items-center gap-[5px] h-7 px-2.5 border-0 bg-primary text-primary-foreground text-xs font-semibold transition-colors";
+    let view_btn_idle = "inline-flex items-center gap-[5px] h-7 px-2.5 border-0 bg-transparent text-muted-foreground text-xs transition-colors hover:text-foreground";
+    let btn_subtle = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        section { class: "adm-grab-page", "data-testid": "view-grabber",
-            div { class: "adm-grab-header",
+        section { class: "flex-1 min-h-0 flex flex-col overflow-hidden px-[22px] pt-4 pb-3.5 gap-3", "data-testid": "view-grabber",
+            div { class: "shrink-0 flex items-start justify-between gap-2.5 flex-wrap",
                 div {
-                    h2 { class: "adm-overview-title", "{s.views.grabber_title}" }
-                    p { class: "adm-overview-desc", "{s.views.grabber_desc}" }
+                    h2 { class: "m-0 mb-1 text-lg font-semibold", "{s.views.grabber_title}" }
+                    p { class: "m-0 text-muted-foreground text-[12.5px]", "{s.views.grabber_desc}" }
                 }
-                div { class: "adm-grab-header-actions",
+                div { class: "inline-flex items-center gap-[7px] flex-wrap",
                     if selected_project.is_some() {
-                        div { class: "adm-grab-view-switch",
+                        div { class: "inline-flex rounded-(--radius) overflow-hidden border border-border bg-sidebar",
                             button {
                                 r#type: "button",
-                                class: if mode == GrabberMode::Wizard { "adm-grab-view-btn is-active" } else { "adm-grab-view-btn" },
+                                class: if mode == GrabberMode::Wizard { view_btn_active } else { view_btn_idle },
                                 "data-testid": "btn-grabber-mode-wizard",
                                 onclick: move |_| state.write().ui.grabber_mode = GrabberMode::Wizard,
                                 "{g.mode_wizard}"
                             }
                             button {
                                 r#type: "button",
-                                class: if mode == GrabberMode::Results { "adm-grab-view-btn is-active" } else { "adm-grab-view-btn" },
+                                class: if mode == GrabberMode::Results { view_btn_active } else { view_btn_idle },
                                 "data-testid": "btn-grabber-mode-results",
                                 onclick: move |_| state.write().ui.grabber_mode = GrabberMode::Results,
                                 "{g.mode_results}"
@@ -65,7 +69,7 @@ pub fn GrabberWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                     }
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-subtle",
+                        class: btn_subtle,
                         "data-testid": "btn-grabber-new-project",
                         onclick: move |_| state.write().open_grabber_new(),
                         IconPlus { size: 14 }
@@ -73,7 +77,7 @@ pub fn GrabberWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                     }
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-subtle",
+                        class: btn_subtle,
                         "data-testid": "btn-grabber-back-tasks",
                         onclick: move |_| state.write().ui.active_view = ActiveView::Tasks,
                         "{s.views.back_to_tasks}"

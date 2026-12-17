@@ -12,6 +12,10 @@ use crate::format::{
 };
 use crate::transport::TransportHandle;
 
+const WB_BTN: &str = "inline-flex items-center justify-center gap-[6px] h-[30px] px-[11px] rounded-md border border-terminal-border bg-card/70 text-terminal-foreground font-mono text-[12px] font-medium cursor-pointer transition-[background,border-color] duration-140 ease-out hover:bg-accent hover:border-[color-mix(in_oklch,var(--primary)_40%,var(--terminal-border))]";
+const WB_BTN_PRIMARY: &str = "inline-flex items-center justify-center gap-[6px] h-[30px] px-[11px] rounded-md border border-transparent bg-primary text-primary-foreground font-mono text-[12px] font-semibold cursor-pointer transition-[background,border-color] duration-140 ease-out hover:bg-[color-mix(in_oklch,var(--primary)_88%,white)]";
+const WB_MOBILE_BACK: &str = "hidden max-[960px]:group-data-[mobile-detail=true]:inline-flex items-center justify-center gap-[6px] mb-1 h-[30px] px-[11px] rounded-md border border-terminal-border bg-card/70 text-terminal-foreground font-mono text-[12px] font-medium cursor-pointer transition-[background,border-color] duration-140 ease-out hover:bg-accent hover:border-[color-mix(in_oklch,var(--primary)_40%,var(--terminal-border))]";
+
 #[component]
 pub fn WorkbenchPanel(
     app_label: String,
@@ -40,41 +44,47 @@ pub fn WorkbenchPanel(
         .cloned();
     let effective_selected_id = active_task.as_ref().map(|t| t.task_id.clone());
 
-    let stage_cls = if mobile_detail_open {
-        "adm-wb-stage is-mobile-detail"
-    } else {
-        "adm-wb-stage"
-    };
+    let mobile_detail_attr = if mobile_detail_open { "true" } else { "false" };
     let filter_ph = if zh_cn { "筛选任务" } else { "Filter tasks" };
 
     rsx! {
-        section { class: "{stage_cls}", "data-testid": "adm-workbench-stage",
+        section {
+            class: "group flex-1 min-h-0 flex flex-col bg-terminal text-terminal-foreground overflow-hidden",
+            "data-testid": "adm-workbench-stage",
+            "data-mobile-detail": "{mobile_detail_attr}",
             if show_chrome {
-                div { class: "adm-wb-chrome", "data-testid": "wb-chrome-bar",
-                    span { class: "adm-wb-dots", "aria-hidden": "true",
-                        i {}
-                        i {}
-                        i {}
+                div {
+                    class: "shrink-0 flex flex-wrap items-center gap-[10px] px-[14px] py-[9px] border-b border-terminal-border bg-[color-mix(in_oklch,var(--card)_82%,var(--terminal))] text-[12px] text-terminal-muted",
+                    "data-testid": "wb-chrome-bar",
+                    span { class: "inline-flex gap-[6px] items-center", "aria-hidden": "true",
+                        i { class: "block w-[9px] h-[9px] rounded-full bg-foreground/20" }
+                        i { class: "block w-[9px] h-[9px] rounded-full bg-foreground/20" }
+                        i { class: "block w-[9px] h-[9px] rounded-full bg-foreground/20" }
                     }
-                    span { class: "adm-wb-endpoint",
-                        strong { "{app_label}" }
+                    span { class: "font-mono text-[12px] text-terminal-muted truncate",
+                        strong { class: "text-foreground font-semibold", "{app_label}" }
                         " · {endpoint_label}"
                     }
-                    div { class: "adm-wb-chrome-right",
-                        span { class: "adm-wb-telemetry-pill", "data-testid": "wb-telemetry-pill",
-                            i { class: "adm-wb-live-dot", "aria-hidden": "true" }
+                    div { class: "ml-auto inline-flex items-center gap-[10px]",
+                        span {
+                            class: "inline-flex items-center gap-[7px] font-mono text-[12px] tabular-nums text-primary whitespace-nowrap",
+                            "data-testid": "wb-telemetry-pill",
+                            i {
+                                class: "w-[6px] h-[6px] rounded-full bg-primary animate-[adm-wb-pulse_1.8s_ease-in-out_infinite] motion-reduce:animate-none in-data-[reduced-motion=true]:animate-none",
+                                "aria-hidden": "true",
+                            }
                             "{total_connections} conn · {format_speed(total_speed_bps)}"
                         }
-                        label { class: "adm-wb-filter-box",
+                        label { class: "inline-flex items-center gap-[6px] h-[27px] px-[9px] rounded-md border border-border bg-background/68 font-mono text-[11.5px] max-[960px]:w-full",
                             input {
                                 id: "adm-wb-filter-input",
-                                class: "adm-wb-filter-input",
+                                class: "w-[118px] border-0 outline-none bg-transparent text-foreground font-mono text-[11.5px] placeholder:text-terminal-muted max-[960px]:flex-1 max-[960px]:w-auto",
                                 r#type: "text",
                                 placeholder: "{filter_ph}",
                                 value: "{search_query}",
                                 oninput: move |evt| on_search.call(evt.value()),
                             }
-                            kbd { class: "adm-wb-kbd", "/" }
+                            kbd { class: "inline-flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-[4px] border border-border text-terminal-muted text-[10px] leading-none", "/" }
                         }
                         if show_table_switch {
                             if let Some(ref switch_cb) = on_switch_to_table {
@@ -84,7 +94,7 @@ pub fn WorkbenchPanel(
                                     rsx! {
                                         button {
                                             r#type: "button",
-                                            class: "adm-wb-btn",
+                                            class: "{WB_BTN}",
                                             "data-testid": "btn-switch-table-view",
                                             onclick: move |_| cb.call(()),
                                             "{lbl}"
@@ -98,8 +108,10 @@ pub fn WorkbenchPanel(
             }
 
             if tasks.is_empty() {
-                div { class: "adm-wb-empty", "data-testid": "wb-empty-state",
-                    h3 { class: "adm-wb-empty-title",
+                div {
+                    class: "flex-1 flex flex-col items-center justify-center gap-[10px] p-8 text-center text-terminal-muted",
+                    "data-testid": "wb-empty-state",
+                    h3 { class: "m-0 text-[15px] font-semibold text-foreground",
                         if zh_cn { "当前队列没有下载任务" } else { "No downloads in active queue" }
                     }
                     p {
@@ -111,14 +123,14 @@ pub fn WorkbenchPanel(
                     }
                     button {
                         r#type: "button",
-                        class: "adm-wb-btn is-primary",
+                        class: "{WB_BTN_PRIMARY}",
                         "data-testid": "wb-btn-empty-new",
                         onclick: move |_| on_new_download.call(()),
                         if zh_cn { "+ 新建下载" } else { "+ New download" }
                     }
                 }
             } else {
-                div { class: "adm-wb-body",
+                div { class: "flex-1 min-h-0 flex overflow-hidden max-[960px]:flex-col",
                     TaskQueueColumn {
                         tasks: tasks.clone(),
                         selected_id: effective_selected_id,
@@ -146,23 +158,29 @@ pub fn WorkbenchPanel(
                             let ipc_redl = ipc.clone();
 
                             rsx! {
-                                div { class: "adm-wb-inspector", "data-testid": "wb-inspector-pane",
+                                div {
+                                    class: "flex-1 min-w-0 min-h-0 overflow-y-auto p-[clamp(14px,1.5vw,24px)] flex flex-col gap-4 max-[960px]:group-data-[mobile-detail=false]:hidden",
+                                    "data-testid": "wb-inspector-pane",
                                     button {
                                         r#type: "button",
-                                        class: "adm-wb-btn adm-mobile-back",
+                                        class: "{WB_MOBILE_BACK}",
                                         "data-testid": "wb-mobile-back",
                                         onclick: move |_| on_mobile_back.call(()),
                                         if zh_cn { "← 返回队列" } else { "← Queue" }
                                     }
 
-                                    div { class: "adm-wb-head-row",
-                                        div { class: "adm-wb-title-col",
-                                            div { class: "adm-wb-filename", title: "{task.filename}", "{task.filename}" }
-                                            div { class: "adm-wb-subtitle",
+                                    div { class: "flex flex-wrap items-start justify-between gap-3",
+                                        div { class: "min-w-0 flex-1 flex flex-col gap-1",
+                                            div {
+                                                class: "text-[16px] font-[650] tracking-[-0.015em] text-foreground truncate",
+                                                title: "{task.filename}",
+                                                "{task.filename}"
+                                            }
+                                            div { class: "font-mono text-[12px] text-terminal-muted tabular-nums",
                                                 "{size_str} · {proto} · {status_lbl}"
                                             }
                                         }
-                                        div { class: "adm-wb-actions",
+                                        div { class: "inline-flex flex-wrap items-center gap-2",
                                             if let Some(ref open_insp) = on_open_inspector {
                                                 {
                                                     let cb = *open_insp;
@@ -170,7 +188,7 @@ pub fn WorkbenchPanel(
                                                     rsx! {
                                                         button {
                                                             r#type: "button",
-                                                            class: "adm-wb-btn is-primary",
+                                                            class: "{WB_BTN_PRIMARY}",
                                                             "data-testid": "wb-btn-inspect",
                                                             onclick: move |_| cb.call(tid_insp.clone()),
                                                             "{lbl}"
@@ -181,7 +199,7 @@ pub fn WorkbenchPanel(
                                             if is_done {
                                                 button {
                                                     r#type: "button",
-                                                    class: "adm-wb-btn is-primary",
+                                                    class: "{WB_BTN_PRIMARY}",
                                                     "data-testid": "wb-btn-open-file",
                                                     onclick: move |_| {
                                                         ipc_open.send(MessageBody::OpenTaskFile {
@@ -193,7 +211,7 @@ pub fn WorkbenchPanel(
                                             } else {
                                                 button {
                                                     r#type: "button",
-                                                    class: "adm-wb-btn",
+                                                    class: "{WB_BTN}",
                                                     "data-testid": "wb-btn-toggle-run",
                                                     onclick: move |_| {
                                                         let body = if is_active {
@@ -214,7 +232,7 @@ pub fn WorkbenchPanel(
                                             }
                                             button {
                                                 r#type: "button",
-                                                class: "adm-wb-btn",
+                                                class: "{WB_BTN}",
                                                 "data-testid": "wb-btn-redownload",
                                                 onclick: move |_| {
                                                     ipc_redl.send_and_refresh_tasks(

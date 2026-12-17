@@ -1,12 +1,7 @@
 // Plugin capture-enrichment UI helpers and content-script coordinator shared by Shadow DOM panel,
 // popup UI, panel_model, content/index, and Node tests.
 ;(function (root) {
-  const ENRICHMENT_PANEL_STYLES = `
-    .adm-enrich-hdr { padding: 4px 6px 6px; margin-bottom: 5px; border-bottom: 1px solid #1e293b; }
-    .adm-enrich-title { color: #e2e8f0; font-size: 11px; font-weight: 600; word-break: break-word; }
-    .adm-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-    .adm-tag { background: #1e293b; color: #38bdf8; border: 1px solid #334155; border-radius: 999px; padding: 1px 6px; font-size: 10px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  `
+  const ENRICHMENT_PANEL_STYLES = ""
 
   function decorateMenuModel(model, entry) {
     if (!model || typeof model !== "object") return model
@@ -24,19 +19,20 @@
     const tags = Array.isArray(entry.enrichedTags) ? entry.enrichedTags.filter(Boolean).slice(0, 4) : []
     if (!label && tags.length === 0) return
     const box = document.createElement("div")
-    box.className = "adm-enrich-hdr"
+    box.className = "adm-enrich-hdr px-1.5 pt-1 pb-1.5 mb-1.5 border-b border-slate-800"
     if (label) {
       const titleEl = document.createElement("div")
-      titleEl.className = "adm-enrich-title"
+      titleEl.className = "adm-enrich-title text-slate-200 text-[11px] font-semibold wrap-break-word"
       titleEl.textContent = label
       box.appendChild(titleEl)
     }
     if (tags.length > 0) {
       const row = document.createElement("div")
-      row.className = "adm-tags"
+      row.className = "adm-tags flex flex-wrap gap-1 mt-1"
       for (const tag of tags) {
         const pill = document.createElement("span")
-        pill.className = "adm-tag"
+        pill.className =
+          "adm-tag bg-slate-800 text-sky-400 border border-slate-700 rounded-full px-1.5 py-0.5 text-[10px] max-w-[120px] truncate"
         pill.textContent = tag
         row.appendChild(pill)
       }
@@ -48,10 +44,11 @@
   function appendPopupEnrichedTags(containerEl, entry) {
     if (!containerEl || !Array.isArray(entry?.enrichedTags) || entry.enrichedTags.length === 0) return
     const row = document.createElement("div")
-    row.className = "tag-row"
+    row.className = "tag-row flex flex-wrap gap-1 mt-1"
     for (const tag of entry.enrichedTags.slice(0, 4)) {
       const sp = document.createElement("span")
-      sp.className = "tag-pill"
+      sp.className =
+        "tag-pill bg-slate-800 text-sky-400 border border-slate-700 rounded-full px-1.5 py-0.5 text-[10px] max-w-[120px] truncate"
       sp.textContent = tag
       row.appendChild(sp)
     }

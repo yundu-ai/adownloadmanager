@@ -26,6 +26,7 @@ const SHARED_FILES = [
   "content/panel_model.js",
   "content/selection_bubble.js",
   "content/shadow_panel.js",
+  "content/tailwind_css.js",
   "media/active_binding.js",
   "media/capture_engine.js",
   "media/filter.js",
@@ -40,6 +41,7 @@ const SHARED_FILES = [
   "ui/bulk_picker.js",
   "ui/popup.html",
   "ui/popup.js",
+  "ui/tailwind.css",
 ]
 
 const localeBundles = compileLocaleBundles(localesSrcDir)

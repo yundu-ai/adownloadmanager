@@ -52,16 +52,21 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
     let ipc_post_dyn = ipc.clone();
     let ipc_del_dyn = ipc.clone();
 
+    let btn_subtle_xs = "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
+    let btn_primary_xs = "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2 text-[11.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50";
+    let chip_active = "h-7 rounded-md border border-primary bg-accent-soft px-2.5 text-xs font-semibold text-primary transition-colors";
+    let chip_idle = "h-7 rounded-md border border-border bg-background px-2.5 text-xs text-foreground transition-colors hover:bg-accent";
+
     rsx! {
-        section { class: "adm-creator-page", "data-testid": "view-publish",
-            header { class: "adm-settings-header",
+        section { class: "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pt-4 pb-6", "data-testid": "view-publish",
+            header { class: "flex shrink-0 items-start justify-between gap-3.5",
                 div {
-                    h2 { class: "adm-overview-title", "{c.pub_title}" }
-                    p { class: "adm-overview-desc", "{c.pub_desc}" }
+                    h2 { class: "m-0 text-base font-semibold text-foreground", "{c.pub_title}" }
+                    p { class: "m-0 mt-0.5 text-xs text-muted-foreground", "{c.pub_desc}" }
                 }
-                div { class: "adm-creator-row",
+                div { class: "flex flex-wrap items-center gap-2",
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        class: btn_primary_xs,
                         "data-testid": "btn-new-publish-draft",
                         onclick: move |_| {
                             state
@@ -72,7 +77,7 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                         span { "{c.pub_btn_new_draft}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         "data-testid": "btn-toggle-dynamic-box",
                         onclick: move |_| {
                             let next = !*show_dynamic_box.read();
@@ -82,7 +87,7 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                         span { "{c.pub_btn_new_dynamic}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         "data-testid": "btn-refresh-publish-tasks",
                         onclick: move |_| ipc_refresh.send(MessageBody::ListPublishTasks),
                         IconRefresh { size: 12 }
@@ -92,11 +97,11 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
 
             // Optional Bilibili Text Dynamic Quick Composer (bilibili-cli)
             if *show_dynamic_box.read() {
-                section { class: "adm-settings-card", "data-testid": "bilibili-dynamic-composer",
-                    h3 { class: "adm-settings-card-title", "{c.dynamic_title}" }
-                    div { class: "adm-creator-row",
+                section { class: "flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground", "data-testid": "bilibili-dynamic-composer",
+                    h3 { class: "m-0 inline-flex items-center gap-1.5 text-[13.5px] font-semibold", "{c.dynamic_title}" }
+                    div { class: "flex flex-wrap items-center gap-2",
                         select {
-                            class: "adm-select",
+                            class: "h-8 min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                             value: "{dynamic_acc_id}",
                             onchange: move |evt| dynamic_acc_id.set(evt.value()),
                             for acc in bili_accounts.iter() {
@@ -104,14 +109,14 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                             }
                         }
                         input {
-                            class: "adm-input",
+                            class: "h-8 min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                             style: "flex: 1;",
                             placeholder: "{c.dynamic_placeholder}",
                             value: "{dynamic_text}",
                             oninput: move |evt| dynamic_text.set(evt.value()),
                         }
                         button {
-                            class: "adm-btn adm-btn-primary adm-btn-xs",
+                            class: btn_primary_xs,
                             "data-testid": "btn-post-bili-dynamic",
                             disabled: dynamic_acc_id.read().is_empty() || dynamic_text.read().trim().is_empty(),
                             onclick: move |_| {
@@ -142,15 +147,15 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                             "{c.dynamic_btn_post}"
                         }
                     }
-                    div { class: "adm-creator-row",
+                    div { class: "flex flex-wrap items-center gap-2",
                         input {
-                            class: "adm-input",
+                            class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                             placeholder: "{c.dynamic_delete_id_placeholder}",
                             value: "{delete_dynamic_id}",
                             oninput: move |evt| delete_dynamic_id.set(evt.value()),
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             disabled: dynamic_acc_id.read().is_empty() || delete_dynamic_id.read().trim().is_empty(),
                             onclick: move |_| {
                                 ipc_del_dyn.send(MessageBody::DeleteBilibiliDynamic {
@@ -166,14 +171,14 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
             }
 
             // Platform + Status Filter Bar
-            div { class: "adm-creator-row", "data-testid": "publish-filters",
+            div { class: "flex flex-wrap items-center gap-2", "data-testid": "publish-filters",
                 for (opt, label) in [
                     (None, c.pub_filter_all),
                     (Some(PublishPlatform::Bilibili), c.acc_platform_bili),
                     (Some(PublishPlatform::Douyin), c.acc_platform_douyin),
                 ] {
                     button {
-                        class: if platform_filter == opt { "adm-chip is-active" } else { "adm-chip" },
+                        class: if platform_filter == opt { chip_active } else { chip_idle },
                         onclick: move |_| state.write().creator.publish_platform_filter = opt,
                         "{label}"
                     }
@@ -188,7 +193,7 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
                     (Some(PublishTaskStatus::Failed), "failed"),
                 ] {
                     button {
-                        class: if status_filter == st_opt { "adm-chip is-active" } else { "adm-chip" },
+                        class: if status_filter == st_opt { chip_active } else { chip_idle },
                         onclick: move |_| state.write().creator.publish_status_filter = st_opt,
                         "{st_lbl}"
                     }
@@ -197,11 +202,11 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
 
             // Publish Task List
             if tasks.is_empty() {
-                section { class: "adm-settings-card",
-                    p { class: "adm-field-hint", "{c.pub_empty}" }
+                section { class: "flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3.5 text-card-foreground",
+                    p { class: "m-0 text-[11px] text-muted-foreground", "{c.pub_empty}" }
                 }
             } else {
-                div { class: "adm-creator-grid",
+                div { class: "grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3",
                     for task in tasks {
                         {
                             let nickname = all_accounts
@@ -226,12 +231,18 @@ pub fn PublishWorkbench(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Elem
 
 fn status_pill_class(st: PublishTaskStatus) -> &'static str {
     match st {
-        PublishTaskStatus::Published => "adm-creator-pill is-ok",
-        PublishTaskStatus::Failed => "adm-creator-pill is-err",
-        PublishTaskStatus::Uploading | PublishTaskStatus::PendingManual | PublishTaskStatus::Queued => {
-            "adm-creator-pill is-warn"
+        PublishTaskStatus::Published => {
+            "inline-flex items-center gap-1 rounded-full border border-status-ok/45 bg-accent-soft px-2 py-0.5 text-[11px] text-status-ok"
         }
-        PublishTaskStatus::Draft => "adm-creator-pill",
+        PublishTaskStatus::Failed => {
+            "inline-flex items-center gap-1 rounded-full border border-status-danger/45 bg-danger-soft px-2 py-0.5 text-[11px] text-status-danger"
+        }
+        PublishTaskStatus::Uploading | PublishTaskStatus::PendingManual | PublishTaskStatus::Queued => {
+            "inline-flex items-center gap-1 rounded-full border border-status-warn/45 bg-warning-soft px-2 py-0.5 text-[11px] text-status-warn"
+        }
+        PublishTaskStatus::Draft => {
+            "inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-foreground"
+        }
     }
 }
 
@@ -278,17 +289,20 @@ fn render_publish_task_card(
     let id_logs = tid.clone();
     let remote_url_open = task.remote_url.clone();
 
+    let btn_subtle_xs = "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
+    let btn_primary_xs = "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2 text-[11.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50";
+
     rsx! {
         div {
             key: "ptask-{tid}",
-            class: "adm-creator-card",
+            class: "flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 text-card-foreground",
             "data-testid": "publish-task-card-{tid}",
-            div { class: "adm-creator-card-head",
+            div { class: "flex items-center justify-between gap-2",
                 strong { "{task.title}" }
-                div { class: "adm-creator-badges",
-                    span { class: "adm-creator-pill", "{task.platform.as_str()}" }
+                div { class: "flex flex-wrap items-center gap-1.5",
+                    span { class: "inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-foreground", "{task.platform.as_str()}" }
                     if !task.account_alias.is_empty() {
-                        span { class: "adm-creator-pill",
+                        span { class: "inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-foreground",
                             if let Some(ref nick) = account_nickname {
                                 "{task.account_alias} ({nick})"
                             } else {
@@ -300,26 +314,26 @@ fn render_publish_task_card(
                 }
             }
 
-            div { class: "adm-creator-progress-track",
+            div { class: "h-1.5 overflow-hidden rounded-full bg-border",
                 div {
-                    class: "adm-creator-progress-fill",
+                    class: "h-full bg-primary transition-[width] duration-150 ease-out",
                     style: "width: {task.progress_percent}%;",
                 }
             }
-            div { class: "adm-field-hint num",
+            div { class: "text-[11px] text-muted-foreground num",
                 "{task.adapter_kind.as_str()} · {task.progress_percent}% · {task.media_files.len()} file(s)"
             }
 
             if let Some(ref err) = task.error_message {
-                div { class: "adm-creator-notice", "{err}" }
+                div { class: "rounded-md border border-status-warn/40 bg-warning-soft px-2.5 py-2 text-xs text-foreground", "{err}" }
             }
 
             if let Some(ref url) = task.remote_url {
-                div { class: "adm-creator-row",
-                    span { class: "adm-field-hint num", "{url}" }
+                div { class: "flex flex-wrap items-center gap-2",
+                    span { class: "text-[11px] text-muted-foreground num", "{url}" }
                     if let Some(open_url) = remote_url_open {
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             onclick: move |_| {
                                 let _ = RealOsPlatform.open_url(&open_url);
                             },
@@ -330,10 +344,10 @@ fn render_publish_task_card(
                 }
             }
 
-            div { class: "adm-creator-row",
+            div { class: "flex flex-wrap items-center gap-2",
                 if is_manual {
                     input {
-                        class: "adm-input",
+                        class: "h-8 min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         style: "min-width: 160px; flex: 1;",
                         placeholder: "https://www.douyin.com/video/...",
                         value: "{manual_url_val}",
@@ -344,7 +358,7 @@ fn render_publish_task_card(
                         },
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         "data-testid": "btn-pub-rehandoff",
                         onclick: move |_| {
                             ipc_rehandoff.send(MessageBody::TriggerManualPublishHandoff {
@@ -354,7 +368,7 @@ fn render_publish_task_card(
                         "{c.pub_btn_rehandoff}"
                     }
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        class: btn_primary_xs,
                         "data-testid": "btn-pub-mark-done",
                         onclick: move |_| {
                             let url_opt = manual_url_inputs
@@ -374,7 +388,7 @@ fn render_publish_task_card(
                         "{c.pub_btn_mark_done}"
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         "data-testid": "btn-pub-match-cli",
                         onclick: move |_| {
                             ipc_match_cli.send(MessageBody::CompleteManualPublishTask(
@@ -391,7 +405,7 @@ fn render_publish_task_card(
                 }
                 if can_retry {
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-xs",
+                        class: btn_primary_xs,
                         onclick: move |_| {
                             ipc_retry.send(MessageBody::RetryPublishTask {
                                 publish_task_id: id_retry.clone(),
@@ -402,7 +416,7 @@ fn render_publish_task_card(
                 }
                 if can_cancel {
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         onclick: move |_| {
                             ipc_cancel.send(MessageBody::CancelPublishTask {
                                 publish_task_id: id_cancel.clone(),
@@ -414,7 +428,7 @@ fn render_publish_task_card(
                 }
                 if !task.logs_tail.trim().is_empty() {
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         onclick: move |_| {
                             let mut set = expanded_logs.write();
                             if !set.remove(&id_logs) {
@@ -425,7 +439,7 @@ fn render_publish_task_card(
                     }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-xs",
+                    class: btn_subtle_xs,
                     onclick: move |_| {
                         ipc_del.send(MessageBody::DeletePublishTask {
                             publish_task_id: id_del.clone(),
@@ -438,7 +452,7 @@ fn render_publish_task_card(
             }
 
             if logs_open && !task.logs_tail.trim().is_empty() {
-                pre { class: "adm-pub-logs", "{task.logs_tail}" }
+                pre { class: "max-h-[140px] overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-muted/60 p-2 font-mono text-[11px]", "{task.logs_tail}" }
             }
         }
     }

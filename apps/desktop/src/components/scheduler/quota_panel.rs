@@ -58,57 +58,58 @@ pub fn QuotaPanel(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let pct_str = format_quota_usage_percent(used_bytes, limit_bytes, live_enabled);
     let reset_str = format_quota_reset_countdown(live_enabled, reset_in_secs, lang);
     let fill_cls = if !live_enabled {
-        "adm-quota-fill"
+        "h-full rounded-full bg-primary transition-[width] duration-200"
     } else if pct >= 95 || !paused_tasks.is_empty() {
-        "adm-quota-fill is-full"
+        "h-full rounded-full bg-status-danger transition-[width] duration-200"
     } else if pct >= 75 {
-        "adm-quota-fill is-warning"
+        "h-full rounded-full bg-status-warning transition-[width] duration-200"
     } else {
-        "adm-quota-fill"
+        "h-full rounded-full bg-primary transition-[width] duration-200"
     };
 
     let ipc_save = ipc.clone();
+    let card_cls = "px-3.5 py-[13px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-2.5";
 
     rsx! {
-        div { class: "adm-quota-panel", "data-testid": "scheduler-quota-panel",
+        div { class: "flex flex-col gap-3", "data-testid": "scheduler-quota-panel",
             // Live Sliding-Window Quota Gauge & Stats
-            div { class: "adm-sched-card", "data-testid": "quota-live-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: "{card_cls}", "data-testid": "quota-live-card",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconGauge { size: 15 }
                         span { "{s.sidebar.quota_title}" }
                     }
-                    span { class: "adm-quota-pct-badge num",
+                    span { class: "text-xs font-bold text-primary num",
                         if live_enabled { "{pct_str}" } else { "{s.sidebar.quota_disabled}" }
                     }
                 }
-                div { class: "adm-quota-bar adm-quota-bar-lg",
+                div { class: "h-2.5 rounded-full bg-muted overflow-hidden",
                     div {
                         class: "{fill_cls}",
                         style: if live_enabled { format!("width: {pct}%") } else { "width: 0%".to_string() },
                     }
                 }
-                div { class: "adm-quota-metrics",
-                    div { class: "adm-quota-metric",
-                        span { class: "adm-label", "{sc.quota_used_label}" }
-                        span { class: "adm-quota-metric-val num",
+                div { class: "grid grid-cols-3 gap-2.5",
+                    div { class: "px-2.5 py-[9px] rounded-sm border border-border bg-card flex flex-col gap-1",
+                        span { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.quota_used_label}" }
+                        span { class: "text-[13px] font-semibold num",
                             "{format_bytes(used_bytes)} / {format_bytes(limit_bytes)}"
                         }
                     }
-                    div { class: "adm-quota-metric",
-                        span { class: "adm-label", "{sc.quota_remaining_label}" }
-                        span { class: "adm-quota-metric-val num", "{format_bytes(remaining_bytes)}" }
+                    div { class: "px-2.5 py-[9px] rounded-sm border border-border bg-card flex flex-col gap-1",
+                        span { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.quota_remaining_label}" }
+                        span { class: "text-[13px] font-semibold num", "{format_bytes(remaining_bytes)}" }
                     }
-                    div { class: "adm-quota-metric",
-                        span { class: "adm-label", "{sc.quota_reset_label}" }
-                        span { class: "adm-quota-metric-val num", "{reset_str}" }
+                    div { class: "px-2.5 py-[9px] rounded-sm border border-border bg-card flex flex-col gap-1",
+                        span { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.quota_reset_label}" }
+                        span { class: "text-[13px] font-semibold num", "{reset_str}" }
                     }
                 }
             }
 
             // Sliding-Window Quota Configuration Form
             form {
-                class: "adm-sched-card",
+                class: "{card_cls}",
                 "data-testid": "quota-config-form",
                 onsubmit: move |evt| {
                     evt.prevent_default();
@@ -139,10 +140,10 @@ pub fn QuotaPanel(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     });
                     ipc_save.send(MessageBody::GetQuotaStatus);
                 },
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title", "{sc.quota_section_config}" }
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold", "{sc.quota_section_config}" }
                 }
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-quota-enabled",
@@ -151,11 +152,11 @@ pub fn QuotaPanel(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                     span { "{sc.quota_enabled_label}" }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.quota_limit_mb_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.quota_limit_mb_label}" }
                         input {
-                            class: "adm-input num",
+                            class: "w-full min-w-0 h-8 px-2.5 rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft num",
                             r#type: "number",
                             min: "1",
                             "data-testid": "input-quota-limit-mb",
@@ -163,10 +164,10 @@ pub fn QuotaPanel(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                             oninput: move |evt| limit_mb.set(evt.value()),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.quota_window_hours_label}" }
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.quota_window_hours_label}" }
                         input {
-                            class: "adm-input num",
+                            class: "w-full min-w-0 h-8 px-2.5 rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft num",
                             r#type: "number",
                             min: "1",
                             max: "168",
@@ -176,10 +177,10 @@ pub fn QuotaPanel(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                         }
                     }
                 }
-                div { class: "adm-sched-save-bar",
+                div { class: "flex justify-end",
                     button {
                         r#type: "submit",
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90",
                         "data-testid": "btn-save-quota",
                         IconCheckCircle { size: 14 }
                         span { "{sc.quota_save_btn}" }
@@ -188,15 +189,15 @@ pub fn QuotaPanel(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             // Live QuotaPaused Tasks List with One-Click Ignore & Resume
-            div { class: "adm-sched-card", "data-testid": "quota-paused-list",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title", "{sc.quota_paused_section}" }
-                    span { class: "adm-nav-count num", "{paused_tasks.len()}" }
+            div { class: "{card_cls}", "data-testid": "quota-paused-list",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold", "{sc.quota_paused_section}" }
+                    span { class: "text-[11px] text-muted-foreground px-1.5 py-0.5 rounded-full bg-muted shrink-0 num", "{paused_tasks.len()}" }
                 }
                 if paused_tasks.is_empty() {
-                    div { class: "adm-field-hint", "{sc.quota_paused_empty}" }
+                    div { class: "text-[11px] text-muted-foreground", "{sc.quota_paused_empty}" }
                 } else {
-                    div { class: "adm-quota-paused-rows",
+                    div { class: "flex flex-col gap-[7px]",
                         for task in paused_tasks.into_iter() {
                             {
                                 let tid = task.task_id.clone();
@@ -219,14 +220,14 @@ pub fn QuotaPanel(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                 rsx! {
                                     div {
                                         key: "qp-{tid}",
-                                        class: "adm-quota-paused-row",
+                                        class: "flex items-center justify-between gap-2 px-2.5 py-[9px] rounded-sm border border-border bg-card",
                                         "data-testid": "quota-paused-row-{tid}",
-                                        div { class: "adm-quota-paused-info",
-                                            span { class: "adm-qfile-name", title: "{task.filename}", "{task.filename}" }
-                                            span { class: "adm-field-hint num", "{qname} · {progress_str}" }
+                                        div { class: "min-w-0 flex flex-col gap-0.5",
+                                            span { class: "text-[12.5px] font-semibold truncate max-w-[340px]", title: "{task.filename}", "{task.filename}" }
+                                            span { class: "text-[11px] text-muted-foreground num", "{qname} · {progress_str}" }
                                         }
                                         button {
-                                            class: "adm-btn adm-btn-primary adm-btn-sm",
+                                            class: "inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap transition-colors hover:bg-primary/90",
                                             "data-testid": "btn-ignore-quota-{tid}",
                                             onclick: move |_| {
                                                 if let Some(t) = state.write().tasks.get_mut(&tid_btn) {

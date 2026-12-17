@@ -81,7 +81,7 @@ export function HeroSection() {
         <h1
           id="hero-h"
           data-hero-h1=""
-          className="max-w-3xl font-display text-[length:var(--text-hero)] leading-[1.06] font-semibold tracking-[-0.035em] text-foreground"
+          className="max-w-3xl font-display text-(length:--text-hero) leading-[1.06] font-semibold tracking-[-0.035em] text-foreground"
         >
           {t("home:h1")}
         </h1>
@@ -150,7 +150,7 @@ export function HeroSection() {
               ))}
             </div>
 
-            <div className="flex grow-[999] basis-0 flex-col gap-3 p-4 [min-inline-size:min(100%,56%)]">
+            <div className="flex grow-999 basis-0 flex-col gap-3 p-4 min-inline-[min(100%,56%)]">
               <div className="flex items-center gap-1 rounded-md border border-terminal-border bg-foreground/5 px-3 py-2 font-mono text-xs text-terminal-foreground">
                 <span>$ adm probe -&gt; 206 Partial Content (ETag verified)</span>
                 <span data-hero-caret="" className="inline-block h-3.5 w-1.5 bg-primary" aria-hidden="true" />

@@ -42,15 +42,15 @@ pub fn SoundsTab(
     ];
 
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-sounds",
-            section { class: "adm-settings-card",
-                div { class: "adm-settings-card-head",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-sounds",
+            section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]",
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title",
+                        h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                             IconVolume { size: 15 }
                             span { "{t.sec_sounds}" }
                         }
-                        p { class: "adm-settings-card-desc", "{t.sec_sounds_desc}" }
+                        p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{t.sec_sounds_desc}" }
                     }
                 }
 
@@ -66,14 +66,14 @@ pub fn SoundsTab(
                         rsx! {
                             div {
                                 key: "sound-{slug}",
-                                class: "adm-sound-card",
+                                class: "px-3.5 py-3 rounded-(--radius) border border-border bg-sidebar flex flex-col gap-[9px]",
                                 "data-testid": "sound-card-{slug}",
-                                div { class: "adm-form-row-between",
+                                div { class: "flex items-center justify-between gap-2.5 flex-wrap",
                                     div {
-                                        div { style: "font-size: 13px; font-weight: 600;", "{title}" }
-                                        div { class: "adm-field-hint", "{desc}" }
+                                        div { class: "text-[13px] font-semibold", "{title}" }
+                                        div { class: "text-[11px] text-muted-foreground", "{desc}" }
                                     }
-                                    label { class: "adm-check-label",
+                                    label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                                         input {
                                             r#type: "checkbox",
                                             "data-testid": "chk-sound-{slug}",
@@ -88,10 +88,9 @@ pub fn SoundsTab(
                                     }
                                 }
 
-                                div { class: "adm-input-row",
+                                div { class: "flex items-center gap-1.5 w-full",
                                     select {
-                                        class: "adm-select",
-                                        style: "max-width: 240px;",
+                                        class: "flex-1 min-w-0 max-w-[240px] h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed",
                                         "data-testid": "sel-sound-{slug}",
                                         value: "{select_val}",
                                         onchange: move |evt| {
@@ -111,7 +110,7 @@ pub fn SoundsTab(
                                     }
 
                                     button {
-                                        class: "adm-btn adm-btn-subtle",
+                                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                                         "data-testid": "btn-pick-sound-{slug}",
                                         onclick: move |_| {
                                             if let Some(picked) = pick_open_file(
@@ -128,7 +127,7 @@ pub fn SoundsTab(
                                     }
 
                                     button {
-                                        class: "adm-btn adm-btn-primary",
+                                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed",
                                         "data-testid": "btn-preview-sound-{slug}",
                                         onclick: move |_| {
                                             let _ = play_sound_async(kind, &preview_path);
@@ -140,9 +139,9 @@ pub fn SoundsTab(
                                 }
 
                                 if is_custom {
-                                    div { class: "adm-input-row",
+                                    div { class: "flex items-center gap-1.5 w-full",
                                         input {
-                                            class: "adm-input adm-input-sm num",
+                                            class: "flex-1 min-w-0 h-7 px-[7px] rounded-(--radius) border border-input bg-background text-foreground text-xs transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                                             r#type: "text",
                                             value: "{cfg.sound_path}",
                                             oninput: move |evt| {
@@ -151,7 +150,7 @@ pub fn SoundsTab(
                                             },
                                         }
                                         button {
-                                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                            class: "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                                             onclick: move |_| {
                                                 let mut d = draft.write();
                                                 sound_slot_mut(&mut d, kind).sound_path.clear();
@@ -162,7 +161,7 @@ pub fn SoundsTab(
                                 }
 
                                 if *last_preview.read() == Some(slug) {
-                                    span { class: "adm-field-hint", style: "color: var(--status-success);",
+                                    span { class: "text-[11px] text-status-ok",
                                         "{t.sound_previewed}"
                                     }
                                 }

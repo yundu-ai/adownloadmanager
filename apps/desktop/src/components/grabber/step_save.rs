@@ -26,23 +26,28 @@ pub fn StepSave(
         cfg.target_dir.clone()
     };
 
+    let card_cls = "px-3.5 py-[13px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-2.5";
+    let layout_active = "p-3 rounded-(--radius) text-left border border-primary ring-1 ring-primary bg-primary/[0.07] flex flex-col gap-[5px] transition-colors";
+    let layout_idle = "p-3 rounded-(--radius) text-left border border-border bg-card flex flex-col gap-[5px] transition-colors hover:bg-accent";
+    let select_cls = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed";
+
     rsx! {
-        div { class: "adm-sched-form", "data-testid": "grabber-step-2",
+        div { class: "flex flex-col gap-3", "data-testid": "grabber-step-2",
             // 3 Save Layout Mode Cards
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: card_cls,
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconFolder { size: 15 }
                         span { "{g.layout_heading}" }
                     }
                 }
-                div { class: "adm-grab-layout-grid",
+                div { class: "grid grid-cols-3 gap-2.5",
                     button {
                         r#type: "button",
                         class: if cfg.layout_mode == GrabberLayoutMode::MirrorDirectory {
-                            "adm-grab-layout-card is-active"
+                            layout_active
                         } else {
-                            "adm-grab-layout-card"
+                            layout_idle
                         },
                         "data-testid": "layout-card-mirror",
                         onclick: move |_| {
@@ -50,42 +55,42 @@ pub fn StepSave(
                             d.layout_mode = GrabberLayoutMode::MirrorDirectory;
                             d.hide_duplicate_files = false;
                         },
-                        span { class: "adm-grab-layout-title", "{g.layout_mirror_title}" }
-                        span { class: "adm-grab-layout-desc", "{g.layout_mirror_desc}" }
+                        span { class: "text-[12.5px] font-semibold text-foreground", "{g.layout_mirror_title}" }
+                        span { class: "text-[11.5px] text-muted-foreground leading-[1.45]", "{g.layout_mirror_desc}" }
                     }
                     button {
                         r#type: "button",
                         class: if cfg.layout_mode == GrabberLayoutMode::FlatDirectory {
-                            "adm-grab-layout-card is-active"
+                            layout_active
                         } else {
-                            "adm-grab-layout-card"
+                            layout_idle
                         },
                         "data-testid": "layout-card-flat",
                         onclick: move |_| {
                             draft.write().layout_mode = GrabberLayoutMode::FlatDirectory;
                         },
-                        span { class: "adm-grab-layout-title", "{g.layout_flat_title}" }
-                        span { class: "adm-grab-layout-desc", "{g.layout_flat_desc}" }
+                        span { class: "text-[12.5px] font-semibold text-foreground", "{g.layout_flat_title}" }
+                        span { class: "text-[11.5px] text-muted-foreground leading-[1.45]", "{g.layout_flat_desc}" }
                     }
                     button {
                         r#type: "button",
                         class: if cfg.layout_mode == GrabberLayoutMode::ByCategory {
-                            "adm-grab-layout-card is-active"
+                            layout_active
                         } else {
-                            "adm-grab-layout-card"
+                            layout_idle
                         },
                         "data-testid": "layout-card-category",
                         onclick: move |_| {
                             draft.write().layout_mode = GrabberLayoutMode::ByCategory;
                         },
-                        span { class: "adm-grab-layout-title", "{g.layout_category_title}" }
-                        span { class: "adm-grab-layout-desc", "{g.layout_category_desc}" }
+                        span { class: "text-[12.5px] font-semibold text-foreground", "{g.layout_category_title}" }
+                        span { class: "text-[11.5px] text-muted-foreground leading-[1.45]", "{g.layout_category_desc}" }
                     }
                 }
 
                 if cfg.layout_mode == GrabberLayoutMode::MirrorDirectory {
-                    div { class: "adm-field",
-                        label { class: "adm-check-label",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-rewrite-offline",
@@ -96,19 +101,19 @@ pub fn StepSave(
                             }
                             span { "{g.rewrite_offline_label}" }
                         }
-                        span { class: "adm-field-hint", "{g.rewrite_offline_hint}" }
+                        span { class: "text-[11px] text-muted-foreground", "{g.rewrite_offline_hint}" }
                     }
                 }
             }
 
             // Target Directory & Queue Selection
-            div { class: "adm-sched-card",
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.target_dir_label}" }
-                        div { class: "adm-input-row",
+            div { class: card_cls,
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.target_dir_label}" }
+                        div { class: "flex items-center gap-1.5 w-full",
                             input {
-                                class: "adm-input num",
+                                class: "flex-1 min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                                 r#type: "text",
                                 "data-testid": "input-grabber-target-dir",
                                 value: "{current_dir}",
@@ -116,7 +121,7 @@ pub fn StepSave(
                             }
                             button {
                                 r#type: "button",
-                                class: "adm-btn adm-btn-subtle adm-btn-sm",
+                                class: "inline-flex items-center justify-center gap-1.5 h-7 px-[9px] rounded-(--radius) border border-border bg-card text-foreground text-xs font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed",
                                 "data-testid": "btn-grabber-browse-dir",
                                 onclick: move |_| {
                                     let initial = draft.read().target_dir.clone();
@@ -132,10 +137,10 @@ pub fn StepSave(
                         }
                     }
 
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{g.target_queue_label}" }
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{g.target_queue_label}" }
                         select {
-                            class: "adm-select",
+                            class: select_cls,
                             "data-testid": "select-grabber-queue",
                             value: "{cfg.queue_id}",
                             onchange: move |evt| draft.write().queue_id = evt.value(),

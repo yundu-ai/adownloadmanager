@@ -233,12 +233,12 @@ export function PipelineStatementSection() {
       ref={sectionRef}
       id="statement"
       aria-labelledby="statement-h"
-      className="flex flex-col gap-8 border-bs border-border py-[var(--space-section)]"
+      className="flex flex-col gap-8 border-bs border-border py-(--space-section)"
     >
       <div className="mx-auto flex max-w-2xl flex-col items-center gap-3 text-center">
         <h2
           id="statement-h"
-          className="font-display text-[length:var(--text-section)] leading-tight font-semibold tracking-tight"
+          className="font-display text-(length:--text-section) leading-tight font-semibold tracking-tight"
         >
           {t("statementTitle")}
         </h2>

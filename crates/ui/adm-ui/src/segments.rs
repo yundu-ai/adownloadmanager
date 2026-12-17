@@ -15,17 +15,29 @@ pub enum SegmentTone {
 impl SegmentTone {
     pub const fn fill_class(self) -> &'static str {
         match self {
-            Self::Ok => "adm-wb-seg-fill tone-ok",
-            Self::Warn => "adm-wb-seg-fill tone-warn",
-            Self::Steal => "adm-wb-seg-fill tone-steal",
+            Self::Ok => {
+                "absolute inset-y-0 left-0 transition-[width] duration-240 ease-out bg-status-ok"
+            }
+            Self::Warn => {
+                "absolute inset-y-0 left-0 transition-[width] duration-240 ease-out bg-status-warn"
+            }
+            Self::Steal => {
+                "absolute inset-y-0 left-0 transition-[width] duration-240 ease-out bg-status-steal"
+            }
         }
     }
 
     pub const fn card_class(self) -> &'static str {
         match self {
-            Self::Ok => "adm-wb-card",
-            Self::Warn => "adm-wb-card is-warn",
-            Self::Steal => "adm-wb-card is-steal",
+            Self::Ok => {
+                "flex flex-col gap-[3px] px-3 py-[9px] rounded-lg border border-terminal-border bg-card/52 font-mono text-[12px]"
+            }
+            Self::Warn => {
+                "flex flex-col gap-[3px] px-3 py-[9px] rounded-lg border border-[color-mix(in_oklch,var(--status-warn)_42%,var(--terminal-border))] bg-card/52 font-mono text-[12px]"
+            }
+            Self::Steal => {
+                "flex flex-col gap-[3px] px-3 py-[9px] rounded-lg border border-[color-mix(in_oklch,var(--status-steal)_42%,var(--terminal-border))] bg-card/52 font-mono text-[12px]"
+            }
         }
     }
 }

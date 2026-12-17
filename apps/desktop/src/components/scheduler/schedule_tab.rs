@@ -92,9 +92,13 @@ pub fn ScheduleTab(
     let current_action = *completion_action.read();
     let current_force = *force_shutdown.read();
 
+    let input_cls = "w-full min-w-0 h-8 px-2.5 rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed";
+    let input_num_cls = "w-full min-w-0 h-8 px-2.5 rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num";
+    let card_cls = "px-3.5 py-[13px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-2.5";
+
     rsx! {
         form {
-            class: "adm-sched-form",
+            class: "flex flex-col gap-3",
             "data-testid": "scheduler-schedule-tab",
             onsubmit: move |evt| {
                 evt.prevent_default();
@@ -151,9 +155,9 @@ pub fn ScheduleTab(
             },
 
             // Section 1: Basic Queue Settings
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: "{card_cls}",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         if is_sync {
                             IconQueueSync { size: 15 }
                         } else {
@@ -161,15 +165,19 @@ pub fn ScheduleTab(
                         }
                         span { "{sc.schedule_section_basic}" }
                     }
-                    span { class: if is_sync { "adm-queue-kind is-sync" } else { "adm-queue-kind is-download" },
+                    span { class: if is_sync {
+                            "text-[10px] px-[5px] py-px rounded-sm font-semibold bg-info-soft text-status-info"
+                        } else {
+                            "text-[10px] px-[5px] py-px rounded-sm font-semibold bg-accent-soft text-primary"
+                        },
                         if is_sync { "{sc.queue_type_sync}" } else { "{sc.queue_type_download}" }
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.queue_name_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.queue_name_label}" }
                         input {
-                            class: "adm-input",
+                            class: "{input_cls}",
                             r#type: "text",
                             disabled: is_main,
                             "data-testid": "input-queue-name",
@@ -177,13 +185,13 @@ pub fn ScheduleTab(
                             oninput: move |evt| name.set(evt.value()),
                         }
                         if is_main {
-                            span { class: "adm-field-hint", "{sc.builtin_main_protected}" }
+                            span { class: "text-[11px] text-muted-foreground", "{sc.builtin_main_protected}" }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.max_concurrent_label}" }
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.max_concurrent_label}" }
                         input {
-                            class: "adm-input num",
+                            class: "{input_num_cls}",
                             r#type: "number",
                             min: "1",
                             max: "16",
@@ -196,16 +204,16 @@ pub fn ScheduleTab(
             }
 
             // Section 2: Timing & Recurrence
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: "{card_cls}",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconClock { size: 15 }
                         span { "{sc.schedule_section_timing}" }
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-time-pair",
-                        label { class: "adm-check-label",
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-1.5",
+                        label { class: "inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer",
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-start-time-enabled",
@@ -215,7 +223,7 @@ pub fn ScheduleTab(
                             span { "{sc.start_time_enable}" }
                         }
                         input {
-                            class: "adm-input num",
+                            class: "{input_num_cls}",
                             r#type: "time",
                             disabled: !*start_enabled.read(),
                             "data-testid": "input-start-time",
@@ -223,8 +231,8 @@ pub fn ScheduleTab(
                             oninput: move |evt| start_time.set(evt.value()),
                         }
                     }
-                    div { class: "adm-time-pair",
-                        label { class: "adm-check-label",
+                    div { class: "flex flex-col gap-1.5",
+                        label { class: "inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer",
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-stop-time-enabled",
@@ -234,7 +242,7 @@ pub fn ScheduleTab(
                             span { "{sc.stop_time_enable}" }
                         }
                         input {
-                            class: "adm-input num",
+                            class: "{input_num_cls}",
                             r#type: "time",
                             disabled: !*stop_enabled.read(),
                             "data-testid": "input-stop-time",
@@ -244,19 +252,27 @@ pub fn ScheduleTab(
                     }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{sc.recurrence_mode_label}" }
-                    div { class: "adm-chip-group",
+                div { class: "flex flex-col gap-1.5 min-w-0",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.recurrence_mode_label}" }
+                    div { class: "flex flex-wrap gap-1.5",
                         button {
                             r#type: "button",
-                            class: if current_recurring { "adm-chip is-active" } else { "adm-chip" },
+                            class: if current_recurring {
+                                "h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors"
+                            } else {
+                                "h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent"
+                            },
                             "data-testid": "btn-mode-weekly",
                             onclick: move |_| recurring.set(true),
                             "{sc.recurrence_weekly}"
                         }
                         button {
                             r#type: "button",
-                            class: if !current_recurring { "adm-chip is-active" } else { "adm-chip" },
+                            class: if !current_recurring {
+                                "h-7 px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors"
+                            } else {
+                                "h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent"
+                            },
                             "data-testid": "btn-mode-one-time",
                             onclick: move |_| recurring.set(false),
                             "{sc.recurrence_one_time}"
@@ -265,9 +281,9 @@ pub fn ScheduleTab(
                 }
 
                 if current_recurring {
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.weekdays_label}" }
-                        div { class: "adm-weekday-pills", "data-testid": "weekday-pills",
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.weekdays_label}" }
+                        div { class: "flex flex-wrap gap-1.5", "data-testid": "weekday-pills",
                             for (idx, day_label) in sc.weekday_short.iter().enumerate() {
                                 {
                                     let active = is_weekday_enabled(current_mask, idx);
@@ -275,7 +291,11 @@ pub fn ScheduleTab(
                                         button {
                                             key: "wd-{idx}",
                                             r#type: "button",
-                                            class: if active { "adm-day-pill is-active" } else { "adm-day-pill" },
+                                            class: if active {
+                                                "min-w-[38px] h-[30px] px-2.5 rounded-(--radius) border border-primary bg-accent-soft text-primary text-xs font-semibold transition-colors"
+                                            } else {
+                                                "min-w-[38px] h-[30px] px-2.5 rounded-(--radius) border border-border bg-background text-muted-foreground text-xs font-semibold transition-colors hover:bg-accent hover:text-foreground"
+                                            },
                                             "data-testid": "weekday-pill-{idx}",
                                             "data-active": if active { "true" } else { "false" },
                                             onclick: move |_| {
@@ -290,10 +310,10 @@ pub fn ScheduleTab(
                         }
                     }
                 } else {
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.one_time_date_label}" }
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.one_time_date_label}" }
                         input {
-                            class: "adm-input num",
+                            class: "{input_num_cls}",
                             r#type: "date",
                             "data-testid": "input-one-time-date",
                             value: "{one_time_date}",
@@ -302,7 +322,7 @@ pub fn ScheduleTab(
                     }
                 }
 
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-start-on-startup",
@@ -315,15 +335,15 @@ pub fn ScheduleTab(
 
             // Section 3: Sync Queue Controls OR Download Queue Retry Policy
             if is_sync {
-                div { class: "adm-sched-card is-sync-card", "data-testid": "sync-queue-controls",
-                    div { class: "adm-sched-card-head",
-                        span { class: "adm-sched-card-title",
+                div { class: "px-3.5 py-[13px] rounded-(--radius) border border-status-info/40 bg-info-soft/40 flex flex-col gap-2.5", "data-testid": "sync-queue-controls",
+                    div { class: "flex items-center justify-between gap-2",
+                        span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                             IconQueueSync { size: 15 }
                             span { "{sc.schedule_section_sync}" }
                         }
                         button {
                             r#type: "button",
-                            class: "adm-btn adm-btn-primary adm-btn-sm",
+                            class: "inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap transition-colors hover:bg-primary/90",
                             "data-testid": "btn-sync-now",
                             onclick: move |_| {
                                 ipc_sync.send(MessageBody::TriggerSyncQueue { queue_id: qid_sync.clone() });
@@ -333,12 +353,12 @@ pub fn ScheduleTab(
                             span { "{sc.sync_now_btn}" }
                         }
                     }
-                    p { class: "adm-field-hint", "{sc.sync_desc}" }
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{sc.sync_interval_mins_label}" }
+                    p { class: "text-[11px] text-muted-foreground", "{sc.sync_desc}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex flex-col gap-1.5 min-w-0",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.sync_interval_mins_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "{input_num_cls}",
                                 r#type: "number",
                                 min: "1",
                                 "data-testid": "input-sync-interval",
@@ -349,18 +369,18 @@ pub fn ScheduleTab(
                     }
                 }
             } else {
-                div { class: "adm-sched-card", "data-testid": "retry-policy-section",
-                    div { class: "adm-sched-card-head",
-                        span { class: "adm-sched-card-title",
+                div { class: "{card_cls}", "data-testid": "retry-policy-section",
+                    div { class: "flex items-center justify-between gap-2",
+                        span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                             IconRefresh { size: 15 }
                             span { "{sc.schedule_section_retry}" }
                         }
                     }
-                    div { class: "adm-form-grid-2",
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{sc.retry_interval_label}" }
+                    div { class: "grid grid-cols-2 gap-2.5",
+                        div { class: "flex flex-col gap-1.5 min-w-0",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.retry_interval_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "{input_num_cls}",
                                 r#type: "number",
                                 min: "1",
                                 "data-testid": "input-retry-interval",
@@ -368,10 +388,10 @@ pub fn ScheduleTab(
                                 oninput: move |evt| retry_interval_secs.set(evt.value()),
                             }
                         }
-                        div { class: "adm-field",
-                            label { class: "adm-label", "{sc.max_retries_label}" }
+                        div { class: "flex flex-col gap-1.5 min-w-0",
+                            label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.max_retries_label}" }
                             input {
-                                class: "adm-input num",
+                                class: "{input_num_cls}",
                                 r#type: "number",
                                 min: "0",
                                 max: "99",
@@ -381,23 +401,23 @@ pub fn ScheduleTab(
                             }
                         }
                     }
-                    span { class: "adm-field-hint", "{sc.max_retries_hint}" }
+                    span { class: "text-[11px] text-muted-foreground", "{sc.max_retries_hint}" }
                 }
             }
 
             // Section 4: Post-Queue Completion & Power Actions
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: "{card_cls}",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconPower { size: 15 }
                         span { "{sc.schedule_section_completion}" }
                     }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.completion_command_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.completion_command_label}" }
                         input {
-                            class: "adm-input",
+                            class: "{input_cls}",
                             r#type: "text",
                             "data-testid": "input-completion-command",
                             placeholder: "{sc.completion_command_placeholder}",
@@ -405,10 +425,10 @@ pub fn ScheduleTab(
                             oninput: move |evt| completion_command.set(evt.value()),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{sc.completion_power_label}" }
+                    div { class: "flex flex-col gap-1.5 min-w-0",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{sc.completion_power_label}" }
                         select {
-                            class: "adm-select",
+                            class: "{input_cls}",
                             "data-testid": "select-completion-action",
                             value: "{completion_action_value(current_action)}",
                             onchange: move |evt| {
@@ -421,7 +441,7 @@ pub fn ScheduleTab(
                         }
                     }
                 }
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-force-shutdown",
@@ -431,23 +451,23 @@ pub fn ScheduleTab(
                     span { "{sc.force_shutdown_label}" }
                 }
                 if current_force || current_action == QueueCompletionAction::Shutdown {
-                    div { class: "adm-sched-warn-box", "data-testid": "force-shutdown-warning",
+                    div { class: "flex items-start gap-2 px-[11px] py-[9px] rounded-sm border border-status-danger/40 bg-danger-soft text-status-danger text-xs", "data-testid": "force-shutdown-warning",
                         IconAlertTriangle { size: 14 }
                         span { "{sc.force_shutdown_warning}" }
                     }
                 }
-                span { class: "adm-field-hint", "{sc.power_safety_note}" }
+                span { class: "text-[11px] text-muted-foreground", "{sc.power_safety_note}" }
             }
 
             // Section 5: Wake from Sleep Timer (Platform-Aware Notice)
-            div { class: "adm-sched-card",
-                div { class: "adm-sched-card-head",
-                    span { class: "adm-sched-card-title",
+            div { class: "{card_cls}",
+                div { class: "flex items-center justify-between gap-2",
+                    span { class: "inline-flex items-center gap-[7px] text-[13px] font-semibold",
                         IconClock { size: 15 }
                         span { "{sc.schedule_section_wake}" }
                     }
                 }
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-wake-from-sleep",
@@ -456,16 +476,16 @@ pub fn ScheduleTab(
                     }
                     span { "{sc.wake_from_sleep_label}" }
                 }
-                div { class: "adm-wake-notice", "data-testid": "wake-timer-notice",
+                div { class: "px-[11px] py-[9px] rounded-sm border border-status-info/35 bg-info-soft text-foreground text-xs leading-relaxed", "data-testid": "wake-timer-notice",
                     "{wake_note}"
                 }
             }
 
             // Save Action Footer
-            div { class: "adm-sched-save-bar",
+            div { class: "flex justify-end",
                 button {
                     r#type: "submit",
-                    class: "adm-btn adm-btn-primary",
+                    class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90",
                     "data-testid": "btn-save-queue-config",
                     IconCheckCircle { size: 14 }
                     span { "{sc.save_config_btn}" }

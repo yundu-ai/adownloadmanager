@@ -33,22 +33,32 @@ pub fn CategoriesTab(
     let is_editing = !editing_id.read().is_empty();
     let ipc_save = ipc.clone();
 
+    let card = "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]";
+    let card_title = "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]";
+    let field = "flex flex-col gap-[5px] min-w-0";
+    let lbl = "text-[11.5px] font-semibold text-muted-foreground";
+    let inp = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let inp_flex = "flex-1 min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let btn_subtle = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_icon = "inline-flex items-center justify-center w-8 h-8 p-0 rounded-(--radius) border border-border bg-card text-foreground transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_primary = "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-categories",
-            section { class: "adm-settings-card",
-                div { class: "adm-settings-card-head",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-categories",
+            section { class: card,
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title",
+                        h3 { class: card_title,
                             IconFolder { size: 15 }
                             span { "{t.sec_categories}" }
                         }
-                        p { class: "adm-settings-card-desc", "{t.sec_categories_desc}" }
+                        p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{t.sec_categories_desc}" }
                     }
                 }
 
                 // Global Remember Last Chosen Save Directory toggle (default off)
-                div { class: "adm-field",
-                    label { class: "adm-check-label",
+                div { class: field,
+                    label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-remember-category-dir",
@@ -59,15 +69,15 @@ pub fn CategoriesTab(
                         }
                         span { "{t.lbl_remember_category_dir}" }
                     }
-                    span { class: "adm-field-hint", "{t.hint_remember_category_dir}" }
+                    span { class: "text-[11px] text-muted-foreground", "{t.hint_remember_category_dir}" }
                 }
 
-                div { class: "adm-info-box", "data-testid": "note-domain-priority",
+                div { class: "px-[11px] py-[9px] rounded-(--radius) border border-status-info/35 bg-info-soft text-xs leading-[1.48]", "data-testid": "note-domain-priority",
                     "{t.cat_domain_priority_note}"
                 }
 
                 // Existing Category Rules List
-                div { class: "adm-rule-list", "data-testid": "category-rules-list",
+                div { class: "flex flex-col gap-[7px]", "data-testid": "category-rules-list",
                     for cat in categories.into_iter() {
                         {
                             let is_builtin = cat.id.eq_ignore_ascii_case("general");
@@ -87,26 +97,26 @@ pub fn CategoriesTab(
                             rsx! {
                                 div {
                                     key: "cat-{cat.id}",
-                                    class: "adm-rule-row",
+                                    class: "flex items-center justify-between gap-2.5 px-[11px] py-[9px] rounded-(--radius) border border-border bg-sidebar",
                                     "data-testid": "cat-row-{cat.id}",
-                                    div { class: "adm-rule-main",
-                                        div { class: "adm-rule-title-line",
+                                    div { class: "flex-1 min-w-0 flex flex-col gap-[3px]",
+                                        div { class: "flex items-center gap-[7px] flex-wrap text-[12.5px] font-semibold",
                                             span { "{cat.name}" }
-                                            span { class: "adm-nav-count num", "#{cat.sort_order}" }
+                                            span { class: "text-[11px] text-muted-foreground px-1.5 py-px rounded-full bg-muted shrink-0 num", "#{cat.sort_order}" }
                                             if is_builtin {
-                                                span { class: "adm-pill-info", "{t.cat_builtin_badge}" }
+                                                span { class: "inline-flex items-center gap-1 h-6 px-2 rounded-full bg-info-soft text-status-info text-[11px] font-semibold", "{t.cat_builtin_badge}" }
                                             }
                                         }
-                                        div { class: "adm-rule-meta num",
+                                        div { class: "text-[11.5px] text-muted-foreground truncate num",
                                             "Dir: {cat.save_dir} · Ext: {exts_label}"
                                         }
-                                        div { class: "adm-rule-meta num",
+                                        div { class: "text-[11.5px] text-muted-foreground truncate num",
                                             "Domains: {domains_label}"
                                         }
                                     }
-                                    div { class: "adm-rule-actions",
+                                    div { class: "inline-flex items-center gap-[5px] shrink-0",
                                         button {
-                                            class: "adm-btn adm-btn-subtle adm-btn-icon",
+                                            class: btn_icon,
                                             title: "{t.btn_edit}",
                                             onclick: move |_| {
                                                 editing_id.set(cat_edit.id.clone());
@@ -120,7 +130,7 @@ pub fn CategoriesTab(
                                         }
                                         if !is_builtin {
                                             button {
-                                                class: "adm-btn adm-btn-subtle adm-btn-icon",
+                                                class: btn_icon,
                                                 title: "{t.btn_delete}",
                                                 onclick: move |_| {
                                                     ipc_del.send(MessageBody::DeleteCategory {
@@ -139,36 +149,36 @@ pub fn CategoriesTab(
             }
 
             // Add / Edit Category Rule Form
-            section { class: "adm-settings-card", "data-testid": "category-editor-form",
-                h3 { class: "adm-settings-card-title",
+            section { class: card, "data-testid": "category-editor-form",
+                h3 { class: card_title,
                     IconPlus { size: 14 }
                     span { {if is_editing { t.cat_form_edit } else { t.cat_form_add }} }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_cat_name}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_cat_name}" }
                         input {
-                            class: "adm-input",
+                            class: inp,
                             r#type: "text",
                             "data-testid": "inp-cat-name",
                             value: "{form_name}",
                             oninput: move |evt| form_name.set(evt.value()),
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_cat_sort_order}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_cat_sort_order}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             value: "{form_sort_order}",
                             oninput: move |evt| form_sort_order.set(evt.value()),
                         }
                     }
                 }
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_cat_domains}" }
+                div { class: field,
+                    label { class: lbl, "{t.lbl_cat_domains}" }
                     input {
-                        class: "adm-input num",
+                        class: "{inp} num",
                         r#type: "text",
                         placeholder: "{t.ph_cat_domains}",
                         "data-testid": "inp-cat-domains",
@@ -176,10 +186,10 @@ pub fn CategoriesTab(
                         oninput: move |evt| form_domains.set(evt.value()),
                     }
                 }
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_cat_extensions}" }
+                div { class: field,
+                    label { class: lbl, "{t.lbl_cat_extensions}" }
                     input {
-                        class: "adm-input num",
+                        class: "{inp} num",
                         r#type: "text",
                         placeholder: "mp4, mkv, webm",
                         "data-testid": "inp-cat-extensions",
@@ -187,18 +197,18 @@ pub fn CategoriesTab(
                         oninput: move |evt| form_exts.set(evt.value()),
                     }
                 }
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_cat_save_dir}" }
-                    div { class: "adm-input-row",
+                div { class: field,
+                    label { class: lbl, "{t.lbl_cat_save_dir}" }
+                    div { class: "flex items-center gap-1.5 w-full",
                         input {
-                            class: "adm-input num",
+                            class: "{inp_flex} num",
                             r#type: "text",
                             "data-testid": "inp-cat-save-dir",
                             value: "{form_save_dir}",
                             oninput: move |evt| form_save_dir.set(evt.value()),
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: btn_subtle,
                             onclick: move |_| {
                                 let cur = form_save_dir.read().clone();
                                 let init = (!cur.trim().is_empty()).then(|| Path::new(cur.trim()));
@@ -210,12 +220,12 @@ pub fn CategoriesTab(
                         }
                     }
                 }
-                div { class: "adm-form-row-between",
+                div { class: "flex items-center justify-between gap-2.5 flex-wrap",
                     div {}
-                    div { class: "adm-settings-dirty-actions",
+                    div { class: "flex items-center gap-2",
                         if is_editing {
                             button {
-                                class: "adm-btn adm-btn-subtle",
+                                class: btn_subtle,
                                 onclick: move |_| {
                                     editing_id.set(String::new());
                                     form_name.set(String::new());
@@ -228,7 +238,7 @@ pub fn CategoriesTab(
                             }
                         }
                         button {
-                            class: "adm-btn adm-btn-primary",
+                            class: btn_primary,
                             disabled: form_name.read().trim().is_empty(),
                             "data-testid": "btn-upsert-category",
                             onclick: move |_| {

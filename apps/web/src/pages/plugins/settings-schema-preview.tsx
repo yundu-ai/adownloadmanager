@@ -38,7 +38,7 @@ export function SettingsSchemaPreview({ schema }: { schema: PluginSettingsSchema
         <TableBody>
           {entries.map(([key, prop]) => (
             <TableRow key={key}>
-              <TableCell className="align-top [overflow-wrap:anywhere]">
+              <TableCell className="align-top wrap-anywhere">
                 <div className="flex flex-col gap-0.5">
                   <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                     <SlidersHorizontalIcon className="size-3.5 shrink-0 text-primary" weight="duotone" />
@@ -52,7 +52,7 @@ export function SettingsSchemaPreview({ schema }: { schema: PluginSettingsSchema
                   {Array.isArray(prop.type) ? prop.type.join(" | ") : (prop.type ?? "any")}
                 </Badge>
               </TableCell>
-              <TableCell className="align-top font-mono text-xs [overflow-wrap:anywhere]">
+              <TableCell className="align-top font-mono text-xs wrap-anywhere">
                 {prop.default !== undefined ? JSON.stringify(prop.default) : "—"}
               </TableCell>
               <TableCell className="hidden align-top text-xs whitespace-normal text-muted-foreground sm:table-cell">

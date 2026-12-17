@@ -17,19 +17,30 @@ pub fn ConnectionTab(
     let mut new_pattern = use_signal(String::new);
     let mut new_max_conns = use_signal(|| "4".to_string());
 
+    let card = "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]";
+    let card_title = "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]";
+    let field = "flex flex-col gap-[5px] min-w-0";
+    let lbl = "text-[11.5px] font-semibold text-muted-foreground";
+    let chk_lbl = "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer";
+    let inp = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let inp_flex = "flex-1 min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let btn_icon = "inline-flex items-center justify-center w-8 h-8 p-0 rounded-(--radius) border border-border bg-card text-foreground transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_subtle_xs = "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_primary = "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-connection",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-connection",
             // 1. Default Connections & FTP Data Mode
-            section { class: "adm-settings-card",
-                h3 { class: "adm-settings-card-title",
+            section { class: card,
+                h3 { class: card_title,
                     IconNetwork { size: 15 }
                     span { "{t.sec_connections}" }
                 }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_default_conns}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_default_conns}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "1",
                             max: "32",
@@ -43,10 +54,10 @@ pub fn ConnectionTab(
                         }
                     }
 
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_ftp_mode}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_ftp_mode}" }
                         select {
-                            class: "adm-select",
+                            class: inp,
                             "data-testid": "sel-ftp-mode",
                             value: "{snap.ftp_data_mode}",
                             onchange: move |evt| draft.write().ftp_data_mode = evt.value(),
@@ -59,24 +70,24 @@ pub fn ConnectionTab(
             }
 
             // 2. Per-Host Connection Rules CRUD
-            section { class: "adm-settings-card", "data-testid": "sec-host-rules",
-                h3 { class: "adm-settings-card-title", "{t.sec_host_rules}" }
+            section { class: card, "data-testid": "sec-host-rules",
+                h3 { class: card_title, "{t.sec_host_rules}" }
                 if snap.host_connection_rules.is_empty() {
-                    span { class: "adm-field-hint", "{t.host_rules_empty}" }
+                    span { class: "text-[11px] text-muted-foreground", "{t.host_rules_empty}" }
                 } else {
-                    div { class: "adm-rule-list",
+                    div { class: "flex flex-col gap-[7px]",
                         for (idx, rule) in snap.host_connection_rules.iter().enumerate() {
                             div {
                                 key: "host-rule-{idx}-{rule.pattern}",
-                                class: "adm-rule-row",
-                                div { class: "adm-rule-main",
-                                    div { class: "adm-rule-title-line num",
+                                class: "flex items-center justify-between gap-2.5 px-[11px] py-[9px] rounded-(--radius) border border-border bg-sidebar",
+                                div { class: "flex-1 min-w-0 flex flex-col gap-[3px]",
+                                    div { class: "flex items-center gap-[7px] flex-wrap text-[12.5px] font-semibold num",
                                         span { "{rule.pattern}" }
-                                        span { class: "adm-pill-info", "{rule.max_connections} conns" }
+                                        span { class: "inline-flex items-center gap-1 h-6 px-2 rounded-full bg-info-soft text-status-info text-[11px] font-semibold", "{rule.max_connections} conns" }
                                     }
                                 }
                                 button {
-                                    class: "adm-btn adm-btn-subtle adm-btn-icon",
+                                    class: btn_icon,
                                     title: "{t.btn_delete}",
                                     onclick: move |_| {
                                         let mut d = draft.write();
@@ -91,9 +102,9 @@ pub fn ConnectionTab(
                     }
                 }
 
-                div { class: "adm-input-row",
+                div { class: "flex items-center gap-1.5 w-full",
                     input {
-                        class: "adm-input num",
+                        class: "{inp_flex} num",
                         r#type: "text",
                         placeholder: "{t.ph_host_pattern}",
                         "data-testid": "inp-host-rule-pattern",
@@ -101,7 +112,7 @@ pub fn ConnectionTab(
                         oninput: move |evt| new_pattern.set(evt.value()),
                     }
                     input {
-                        class: "adm-input num",
+                        class: "{inp} num",
                         style: "width: 96px; flex: 0 0 96px;",
                         r#type: "number",
                         min: "1",
@@ -112,7 +123,7 @@ pub fn ConnectionTab(
                         oninput: move |evt| new_max_conns.set(evt.value()),
                     }
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: btn_primary,
                         disabled: new_pattern.read().trim().is_empty(),
                         "data-testid": "btn-add-host-rule",
                         onclick: move |_| {
@@ -143,23 +154,23 @@ pub fn ConnectionTab(
             }
 
             // 3. Global Speed Limiter & Sliding-Window Download Quota Quick Config
-            section { class: "adm-settings-card", "data-testid": "sec-limiter-quota",
-                div { class: "adm-settings-card-head",
-                    h3 { class: "adm-settings-card-title",
+            section { class: card, "data-testid": "sec-limiter-quota",
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
+                    h3 { class: card_title,
                         IconGauge { size: 15 }
                         span { "{t.sec_limiter_quota}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: btn_subtle_xs,
                         "data-testid": "btn-jump-scheduler-quota",
                         onclick: move |_| state.write().open_scheduler_tab(SchedulerTab::Quota),
                         "{t.btn_open_scheduler_quota}"
                     }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field adm-field-check-align",
-                        label { class: "adm-check-label",
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "{field} justify-end pb-[5px]",
+                        label { class: chk_lbl,
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-speed-limiter",
@@ -169,10 +180,10 @@ pub fn ConnectionTab(
                             span { "{t.lbl_limiter_enabled}" }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_limiter_kbps}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_limiter_kbps}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "0",
                             "data-testid": "inp-speed-limit-kbps",
@@ -186,9 +197,9 @@ pub fn ConnectionTab(
                     }
                 }
 
-                div { class: "adm-settings-divider" }
+                div { class: "h-px bg-border my-0.5" }
 
-                label { class: "adm-check-label",
+                label { class: chk_lbl,
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-quota-enabled",
@@ -198,11 +209,11 @@ pub fn ConnectionTab(
                     span { "{t.lbl_quota_enabled}" }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_quota_limit_mb}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_quota_limit_mb}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "1",
                             "data-testid": "inp-quota-limit-mb",
@@ -214,10 +225,10 @@ pub fn ConnectionTab(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_quota_window_hours}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_quota_window_hours}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "1",
                             max: "168",

@@ -132,10 +132,10 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
         let desktop_close = desktop_opt.clone();
         return rsx! {
             WindowShell { state, testid: "window-offer",
-                div { class: "adm-win-empty",
+                div { class: "flex flex-1 flex-col items-center justify-center gap-2.5 p-5 text-center text-muted-foreground",
                     p { "{w.offer_missing}" }
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent",
                         onclick: move |_| {
                             if let Some(ref desktop) = desktop_close {
                                 desktop.close();
@@ -154,9 +154,18 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
         .map(format_bytes)
         .unwrap_or_else(|| w.offer_size_unknown.to_string());
     let (resume_cls, resume_label) = match offer.supports_range {
-        Some(true) => ("adm-badge-ok", w.offer_resumable_yes),
-        Some(false) => ("adm-badge-warn", w.offer_resumable_no),
-        None => ("adm-badge-muted", w.offer_resumable_unknown),
+        Some(true) => (
+            "inline-flex items-center gap-1 rounded bg-accent-soft px-[7px] py-px text-[11px] font-semibold text-status-success",
+            w.offer_resumable_yes,
+        ),
+        Some(false) => (
+            "inline-flex items-center gap-1 rounded bg-warning-soft px-[7px] py-px text-[11px] font-semibold text-status-warning",
+            w.offer_resumable_no,
+        ),
+        None => (
+            "inline-flex items-center gap-1 rounded bg-muted px-[7px] py-px text-[11px] font-medium text-muted-foreground",
+            w.offer_resumable_unknown,
+        ),
     };
     let show_prefetch = offer.prefetch_status.is_some() || offer.prefetched_bytes > 0;
     let prefetch_raw = offer.prefetch_status.as_deref().unwrap_or("prefetching");
@@ -188,36 +197,36 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
 
     rsx! {
         WindowShell { state, testid: "window-offer",
-            header { class: "adm-win-header",
-                div { class: "adm-win-header-main",
-                    h2 { class: "adm-win-title",
+            header { class: "flex shrink-0 items-center justify-between gap-2.5 border-b border-border bg-sidebar px-3.5 py-3",
+                div { class: "flex min-w-0 flex-1 flex-col gap-1",
+                    h2 { class: "m-0 flex min-w-0 items-center gap-[7px] text-[14px] font-semibold",
                         IconArrowDown { size: 15 }
-                        span { class: "adm-win-filename", "{w.offer_title}" }
+                        span { class: "truncate", "{w.offer_title}" }
                     }
-                    div { class: "adm-win-subrow",
-                        span { class: "adm-badge-muted num", "data-testid": "offer-file-size", "{size_label}" }
+                    div { class: "flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground",
+                        span { class: "inline-flex items-center gap-1 rounded bg-muted px-[7px] py-px text-[11px] font-medium text-muted-foreground num", "data-testid": "offer-file-size", "{size_label}" }
                         span { class: "{resume_cls}", "data-testid": "offer-resumable-badge", "{resume_label}" }
                         if offer.is_media_stream {
-                            span { class: "adm-badge-ok", "data-testid": "offer-media-badge",
+                            span { class: "inline-flex items-center gap-1 rounded bg-accent-soft px-[7px] py-px text-[11px] font-semibold text-status-success", "data-testid": "offer-media-badge",
                                 {if offer.media_mode.as_deref() == Some("paired_av") { w.offer_media_paired_av } else { w.offer_media_manifest }}
                             }
                         }
                         if !offer.method.is_empty() {
-                            span { class: "adm-badge-muted num", "{offer.method}" }
+                            span { class: "inline-flex items-center gap-1 rounded bg-muted px-[7px] py-px text-[11px] font-medium text-muted-foreground num", "{offer.method}" }
                         }
                     }
                 }
             }
 
-            div { class: "adm-win-body",
+            div { class: "flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-3",
                 if let Some(dup) = matching_dup {
                     {render_inline_duplicate(&bridge, &desktop_opt, dup, lang)}
                 }
 
-                div { class: "adm-offer-url-box", "data-testid": "offer-url-box",
+                div { class: "flex items-start justify-between gap-2 break-all rounded bg-muted px-[9px] py-[7px] text-[11.5px]", "data-testid": "offer-url-box",
                     span { class: "num", "{offer.url}" }
                     button {
-                        class: "adm-mini-btn",
+                        class: "inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded border border-border bg-card p-0 text-xs leading-none text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
                         title: "{s.context_menu.copy_url}",
                         onclick: move |_| {
                             if write_clipboard_text(&url_copy) {
@@ -228,32 +237,36 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     }
                 }
                 if *copied_url.read() {
-                    span { class: "adm-copy-ok", "{s.inspector.copy_done}" }
+                    span { class: "text-[11px] font-semibold text-status-success", "{s.inspector.copy_done}" }
                 }
 
                 if show_prefetch {
                     div {
-                        class: if prefetch_failed { "adm-prefetch-box is-failed" } else { "adm-prefetch-box" },
+                        class: if prefetch_failed {
+                            "flex flex-col gap-1.5 rounded-md border border-status-danger/40 bg-danger-soft px-2.5 py-2"
+                        } else {
+                            "flex flex-col gap-1.5 rounded-md border border-primary/30 bg-accent-soft px-2.5 py-2"
+                        },
                         "data-testid": "offer-prefetch-box",
-                        div { class: "adm-form-row-between",
-                            span { class: "adm-insp-section-title", "{w.offer_prefetch_label}" }
+                        div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                            span { class: "inline-flex items-center gap-[5px] text-[12px] font-semibold text-foreground", "{w.offer_prefetch_label}" }
                             span { class: "num", "{prefetch_label} · {format_bytes(offer.prefetched_bytes)}" }
                         }
-                        div { class: "adm-prefetch-track",
-                            div { class: "adm-prefetch-fill", style: "width: {prefetch_width};" }
+                        div { class: "h-1.5 overflow-hidden rounded-full bg-background/70",
+                            div { class: "h-full bg-primary transition-[width] duration-150", style: "width: {prefetch_width};" }
                         }
                     }
                 }
 
                 if zip_capable {
-                    div { class: "adm-win-card", "data-testid": "offer-zip-section",
-                        div { class: "adm-form-row-between",
-                            span { class: "adm-insp-section-title",
+                    div { class: "flex flex-col gap-2 rounded-md border border-border bg-card px-3 py-2.5", "data-testid": "offer-zip-section",
+                        div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                            span { class: "inline-flex items-center gap-[5px] text-[12px] font-semibold text-foreground",
                                 IconArchive { size: 13 }
                                 span { "{s.inspector.zip_title}" }
                             }
                             button {
-                                class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                class: "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent",
                                 "data-testid": "btn-offer-preview-zip",
                                 onclick: move |_| {
                                     let next = !*show_zip_preview.read();
@@ -274,10 +287,10 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{d.filename_label}" }
+                div { class: "flex min-w-0 flex-col gap-[5px]",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.filename_label}" }
                     input {
-                        class: "adm-input",
+                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-[9px] text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft",
                         r#type: "text",
                         "data-testid": "offer-input-filename",
                         value: "{form.filename}",
@@ -285,11 +298,11 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{d.category_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex min-w-0 flex-col gap-[5px]",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.category_label}" }
                         select {
-                            class: "adm-select",
+                            class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-[9px] text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft",
                             "data-testid": "offer-select-category",
                             value: "{form.category}",
                             onchange: move |evt| {
@@ -308,10 +321,10 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                             }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{d.queue_label}" }
+                    div { class: "flex min-w-0 flex-col gap-[5px]",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.queue_label}" }
                         select {
-                            class: "adm-select",
+                            class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-[9px] text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft",
                             "data-testid": "offer-select-queue",
                             value: "{form.queue_id}",
                             onchange: move |evt| draft.write().queue_id = evt.value(),
@@ -322,18 +335,18 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{d.save_dir_label}" }
-                    div { class: "adm-input-row",
+                div { class: "flex min-w-0 flex-col gap-[5px]",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.save_dir_label}" }
+                    div { class: "flex w-full items-center gap-1.5",
                         input {
-                            class: "adm-input",
+                            class: "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-[9px] text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft",
                             r#type: "text",
                             "data-testid": "offer-input-save-dir",
                             value: "{form.save_dir}",
                             oninput: move |evt| draft.write().save_dir = evt.value(),
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-sm",
+                            class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent",
                             onclick: move |_| {
                                 let cur = draft.read().save_dir.clone();
                                 let init = (!cur.trim().is_empty()).then(|| Path::new(cur.as_str()));
@@ -347,11 +360,11 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{w.offer_conflict_label}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "flex min-w-0 flex-col gap-[5px]",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{w.offer_conflict_label}" }
                         select {
-                            class: "adm-select",
+                            class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-[9px] text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft",
                             "data-testid": "offer-select-conflict",
                             value: "{conflict_str}",
                             onchange: move |evt| draft.write().conflict_policy = str_to_conflict(&evt.value()),
@@ -361,10 +374,10 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                             option { value: "ask", "{w.offer_conflict_ask}" }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{d.expected_checksum_label}" }
+                    div { class: "flex min-w-0 flex-col gap-[5px]",
+                        label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.expected_checksum_label}" }
                         input {
-                            class: "adm-input num",
+                            class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-[9px] text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft num",
                             r#type: "text",
                             placeholder: "sha256:...",
                             value: "{form.expected_checksum}",
@@ -373,16 +386,16 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{d.description_label}" }
+                div { class: "flex min-w-0 flex-col gap-[5px]",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{d.description_label}" }
                     input {
-                        class: "adm-input",
+                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-[9px] text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-accent-soft",
                         r#type: "text",
                         value: "{form.description}",
                         oninput: move |evt| draft.write().description = evt.value(),
                     }
                 }
-                label { class: "adm-check-row",
+                label { class: "inline-flex cursor-pointer items-center gap-[7px] text-[12.5px]",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-open-publish-draft",
@@ -393,9 +406,9 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                 }
             }
 
-            footer { class: "adm-win-footer",
+            footer { class: "flex shrink-0 items-center justify-between gap-2 border-t border-border bg-sidebar px-3.5 py-2.5",
                 button {
-                    class: "adm-btn adm-btn-subtle",
+                    class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent",
                     "data-testid": "btn-offer-cancel",
                     onclick: move |_| {
                         submit_offer(&ipc_reject, &desk_reject, &oid_reject, OfferAction::Reject, &draft.read());
@@ -403,9 +416,9 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                     IconX { size: 13 }
                     span { "{d.cancel}" }
                 }
-                div { class: "adm-win-actions",
+                div { class: "flex flex-wrap items-center gap-1.5",
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent",
                         "data-testid": "btn-offer-later",
                         onclick: move |_| {
                             submit_offer(&ipc_later, &desk_later, &oid_later, OfferAction::DownloadLater, &draft.read());
@@ -413,7 +426,7 @@ pub fn OfferWindow(bridge: WindowBridge, offer_id: String) -> Element {
                         "{d.download_later}"
                     }
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
                         "data-testid": "btn-offer-start-now",
                         onclick: move |_| {
                             submit_offer(&ipc_start, &desk_start, &oid_start, OfferAction::StartNow, &draft.read());

@@ -26,6 +26,7 @@
         "content/enrichment_view.js",
         "content/panel_model.js",
         "content/bulk_capture.js",
+        "content/tailwind_css.js",
         "content/shadow_panel.js",
         "content/selection_bubble.js",
         "content/index.js"

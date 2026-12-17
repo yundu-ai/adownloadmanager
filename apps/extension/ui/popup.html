@@ -3,271 +3,75 @@
   <head>
     <meta charset="utf-8" />
     <title>ADM</title>
-    <style>
-      body {
-        font-family: "Microsoft YaHei", system-ui, sans-serif;
-        width: 370px;
-        margin: 0;
-        padding: 12px;
-        background: #0f172a;
-        color: #e2e8f0;
-      }
-      h3 {
-        margin: 0 0 8px;
-        font-size: 14px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-      .badge {
-        font-size: 11px;
-        padding: 2px 8px;
-        border-radius: 999px;
-        background: #334155;
-      }
-      .badge.ws {
-        background: #15803d;
-      }
-      .badge.native {
-        background: #0369a1;
-      }
-      .badge.paused {
-        background: #b91c1c;
-      }
-      .capture-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        background: #1e293b;
-        border: 1px solid #334155;
-        border-radius: 8px;
-        padding: 8px 10px;
-        margin-bottom: 10px;
-      }
-      .capture-bar.paused {
-        border-color: #7f1d1d;
-        background: #1f1724;
-      }
-      .capture-meta {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-      .capture-title {
-        font-size: 12px;
-        font-weight: 600;
-      }
-      .capture-state {
-        font-size: 11px;
-        color: #86efac;
-      }
-      .capture-bar.paused .capture-state {
-        color: #fca5a5;
-      }
-      .switch-btn {
-        min-width: 68px;
-        border-radius: 999px;
-        font-weight: 600;
-        padding: 5px 12px;
-      }
-      .switch-btn.on {
-        background: #16a34a;
-      }
-      .switch-btn.on:hover {
-        background: #15803d;
-      }
-      .switch-btn.off {
-        background: #64748b;
-      }
-      .switch-btn.off:hover {
-        background: #475569;
-      }
-      .toolbar {
-        display: flex;
-        gap: 6px;
-        margin-bottom: 6px;
-        flex-wrap: wrap;
-      }
-      .feedback {
-        font-size: 11px;
-        border-radius: 6px;
-        padding: 6px 8px;
-        margin-bottom: 6px;
-        border: 1px solid #22c55e;
-        background: #14532d;
-        color: #dcfce7;
-      }
-      .feedback.error {
-        border-color: #ef4444;
-        background: #450a0a;
-        color: #fecaca;
-      }
-      .section {
-        margin-top: 12px;
-        border-top: 1px solid #1e293b;
-        padding-top: 8px;
-      }
-      .item {
-        background: #1e293b;
-        border-radius: 6px;
-        padding: 8px;
-        margin-bottom: 8px;
-        font-size: 12px;
-      }
-      .url {
-        word-break: break-all;
-        color: #94a3b8;
-        font-size: 11px;
-        margin: 4px 0 6px;
-      }
-      .actions {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-      }
-      .picker {
-        margin-top: 8px;
-        padding-top: 8px;
-        border-top: 1px solid #334155;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .picker label {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        font-size: 11px;
-        color: #cbd5e1;
-      }
-      .picker select {
-        width: 100%;
-        background: #0f172a;
-        color: #f8fafc;
-        border: 1px solid #334155;
-        border-radius: 4px;
-        padding: 4px 6px;
-        font-size: 11px;
-      }
-      .picker .check-row {
-        flex-direction: row;
-        align-items: center;
-        gap: 6px;
-        cursor: pointer;
-      }
-      .drm-banner {
-        background: #450a0a;
-        border: 1px solid #991b1b;
-        color: #fecaca;
-        border-radius: 5px;
-        padding: 6px 8px;
-        font-size: 11px;
-      }
-      .live-badge {
-        display: inline-block;
-        background: #dc2626;
-        color: #fff;
-        font-size: 10px;
-        font-weight: 700;
-        padding: 1px 6px;
-        border-radius: 999px;
-        margin-right: 4px;
-      }
-      .tag-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin: 4px 0;
-      }
-      .tag-pill {
-        background: #0f172a;
-        color: #38bdf8;
-        border: 1px solid #334155;
-        border-radius: 999px;
-        padding: 1px 6px;
-        font-size: 10px;
-      }
-      .live-note {
-        background: #14532d;
-        border: 1px solid #22c55e;
-        color: #dcfce7;
-        border-radius: 5px;
-        padding: 5px 8px;
-        font-size: 11px;
-        margin-top: 6px;
-      }
-      button.live-btn {
-        background: #dc2626;
-      }
-      button.live-btn:hover {
-        background: #b91c1c;
-      }
-      .status-note {
-        color: #94a3b8;
-        font-size: 11px;
-      }
-      button {
-        background: #2563eb;
-        color: #fff;
-        border: 0;
-        border-radius: 4px;
-        padding: 4px 10px;
-        cursor: pointer;
-        font-size: 12px;
-      }
-      button:hover {
-        background: #1d4ed8;
-      }
-      button.secondary {
-        background: #334155;
-      }
-      button.secondary:hover {
-        background: #475569;
-      }
-      button:disabled {
-        background: #475569;
-        color: #94a3b8;
-        cursor: not-allowed;
-      }
-      .empty {
-        color: #64748b;
-        font-size: 12px;
-      }
-    </style>
+    <link rel="stylesheet" href="./tailwind.css" />
   </head>
-  <body>
-    <h3>
+  <body class="bg-ext-bg text-ext-fg m-0 w-[370px] p-3 font-sans">
+    <h3 class="m-0 mb-2 flex items-center justify-between text-sm font-bold">
       <span id="title">ADM 下载器</span>
-      <span id="status" class="badge">未连接</span>
+      <span
+        id="status"
+        class="badge bg-ext-border rounded-full px-2 py-0.5 text-[11px] font-medium [&.native]:bg-sky-700 [&.paused]:bg-red-700 [&.ws]:bg-green-700"
+        >未连接</span
+      >
     </h3>
 
-    <div id="capture-bar" class="capture-bar">
-      <div class="capture-meta">
-        <span id="capture-label" class="capture-title">全局下载接管</span>
-        <span id="capture-state" class="capture-state">已启用</span>
+    <div
+      id="capture-bar"
+      class="capture-bar group bg-ext-surface border-ext-border mb-2.5 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 [&.paused]:border-red-900 [&.paused]:bg-[#1f1724]"
+    >
+      <div class="capture-meta flex flex-col gap-0.5">
+        <span id="capture-label" class="capture-title text-xs font-semibold">全局下载接管</span>
+        <span id="capture-state" class="capture-state text-[11px] text-green-300 group-[.paused]:text-red-300"
+          >已启用</span
+        >
       </div>
-      <button id="capture-toggle" class="switch-btn on" type="button">已开启</button>
+      <button
+        id="capture-toggle"
+        class="switch-btn on min-w-[68px] cursor-pointer rounded-full border-0 bg-green-600 px-3 py-[5px] text-xs font-semibold text-white hover:bg-green-700 [&.off]:bg-slate-500 [&.off]:hover:bg-slate-600"
+        type="button"
+      >
+        已开启
+      </button>
     </div>
 
-    <div class="toolbar">
-      <button id="reconnect" class="secondary" type="button">重新连接</button>
-      <button id="sync-grabber-cookie" class="secondary" type="button">同步站点 Cookie 到抓取器</button>
+    <div class="toolbar mb-1.5 flex flex-wrap gap-1.5">
+      <button
+        id="reconnect"
+        class="secondary bg-ext-border disabled:text-ext-muted cursor-pointer rounded border-0 px-2.5 py-1 text-xs text-white hover:bg-slate-600 disabled:cursor-not-allowed disabled:bg-slate-600"
+        type="button"
+      >
+        重新连接
+      </button>
+      <button
+        id="sync-grabber-cookie"
+        class="secondary bg-ext-border disabled:text-ext-muted cursor-pointer rounded border-0 px-2.5 py-1 text-xs text-white hover:bg-slate-600 disabled:cursor-not-allowed disabled:bg-slate-600"
+        type="button"
+      >
+        同步站点 Cookie 到抓取器
+      </button>
     </div>
-    <div id="sync-feedback" class="feedback" hidden></div>
+    <div
+      id="sync-feedback"
+      class="feedback [&.error]:border-ext-danger mb-1.5 rounded-md border border-green-500 bg-green-950 px-2 py-1.5 text-[11px] text-green-100 [&.error]:bg-red-950 [&.error]:text-red-200"
+      hidden
+    ></div>
 
-    <div class="section">
-      <h3 id="sec-media">嗅探到的流媒体 (HLS / DASH / MP4)</h3>
+    <div class="section border-ext-surface mt-3 border-t pt-2">
+      <h3 id="sec-media" class="m-0 mb-2 flex items-center justify-between text-sm font-bold">
+        嗅探到的流媒体 (HLS / DASH / MP4)
+      </h3>
       <div id="media"></div>
     </div>
 
-    <div class="section">
-      <h3 id="sec-subtitles">字幕轨 (Subtitle Track)</h3>
+    <div class="section border-ext-surface mt-3 border-t pt-2">
+      <h3 id="sec-subtitles" class="m-0 mb-2 flex items-center justify-between text-sm font-bold">
+        字幕轨 (Subtitle Track)
+      </h3>
       <div id="subtitles"></div>
     </div>
 
-    <div class="section">
-      <h3 id="sec-tasks">下载任务</h3>
+    <div class="section border-ext-surface mt-3 border-t pt-2">
+      <h3 id="sec-tasks" class="m-0 mb-2 flex items-center justify-between text-sm font-bold">下载任务</h3>
       <div id="tasks"></div>
     </div>
 

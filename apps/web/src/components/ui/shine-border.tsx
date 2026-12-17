@@ -13,11 +13,11 @@ export function ShineBorder({ className, ...props }: ShineBorderProps) {
       aria-hidden="true"
       className={cn(
         "pointer-events-none absolute inset-0 size-full rounded-[inherit] p-px",
-        "bg-[radial-gradient(transparent,transparent,var(--primary),var(--status-ok),transparent,transparent)] bg-[length:300%_300%]",
-        "[mask-image:linear-gradient(oklch(1_0_none)_0_0),linear-gradient(oklch(1_0_none)_0_0)]",
+        "bg-[radial-gradient(transparent,transparent,var(--primary),var(--status-ok),transparent,transparent)] bg-size-[300%_300%]",
+        "mask-[linear-gradient(oklch(1_0_none)_0_0),linear-gradient(oklch(1_0_none)_0_0)]",
         "[mask-clip:content-box,border-box]",
         "[-webkit-mask-clip:content-box,border-box]",
-        "[mask-composite:exclude] [-webkit-mask-composite:xor]",
+        "mask-exclude [-webkit-mask-composite:xor]",
         "motion-safe:animate-shine motion-safe:will-change-[background-position]",
         className,
       )}

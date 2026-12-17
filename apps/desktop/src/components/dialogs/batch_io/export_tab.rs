@@ -48,22 +48,25 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
     let ipc_gen = ipc.clone();
     let sel_ids_gen = selected_ids.clone();
 
+    let chip_active = "h-7 rounded-md border border-primary bg-accent-soft px-2.5 text-xs font-semibold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+    let chip_idle = "h-7 rounded-md border border-border bg-background px-2.5 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
+
     rsx! {
-        div { class: "adm-sched-form", "data-testid": "batch-tab-export",
+        div { class: "flex flex-col gap-3", "data-testid": "batch-tab-export",
             // Scope Selector
-            div { class: "adm-field",
-                label { class: "adm-label", "{b.export_scope_label}" }
-                div { class: "adm-chip-group",
+            div { class: "flex min-w-0 flex-col gap-1.5",
+                label { class: "text-[11.5px] font-semibold text-muted-foreground", "{b.export_scope_label}" }
+                div { class: "flex flex-wrap gap-1.5",
                     button {
                         r#type: "button",
-                        class: if cur_scope == ExportScope::All { "adm-chip is-active" } else { "adm-chip" },
+                        class: if cur_scope == ExportScope::All { chip_active } else { chip_idle },
                         "data-testid": "btn-export-scope-all",
                         onclick: move |_| scope.set(ExportScope::All),
                         "{b.scope_all}"
                     }
                     button {
                         r#type: "button",
-                        class: if cur_scope == ExportScope::Selected { "adm-chip is-active" } else { "adm-chip" },
+                        class: if cur_scope == ExportScope::Selected { chip_active } else { chip_idle },
                         disabled: selected_len == 0,
                         "data-testid": "btn-export-scope-selected",
                         onclick: move |_| scope.set(ExportScope::Selected),
@@ -71,7 +74,7 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                     button {
                         r#type: "button",
-                        class: if cur_scope == ExportScope::Queue { "adm-chip is-active" } else { "adm-chip" },
+                        class: if cur_scope == ExportScope::Queue { chip_active } else { chip_idle },
                         "data-testid": "btn-export-scope-queue",
                         onclick: move |_| scope.set(ExportScope::Queue),
                         "{b.scope_queue}"
@@ -80,9 +83,9 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             if cur_scope == ExportScope::Queue {
-                div { class: "adm-field",
+                div { class: "flex min-w-0 flex-col gap-1.5",
                     select {
-                        class: "adm-select",
+                        class: "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[12.5px] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
                         "data-testid": "select-export-queue",
                         value: "{target_queue_id}",
                         onchange: move |evt| target_queue_id.set(evt.value()),
@@ -94,20 +97,20 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             // Format Selector (ef2 / txt)
-            div { class: "adm-form-row-between",
-                div { class: "adm-field",
-                    label { class: "adm-label", "{b.export_format_label}" }
-                    div { class: "adm-chip-group",
+            div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                div { class: "flex min-w-0 flex-col gap-1.5",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{b.export_format_label}" }
+                    div { class: "flex flex-wrap gap-1.5",
                         button {
                             r#type: "button",
-                            class: if cur_fmt == "ef2" { "adm-chip is-active" } else { "adm-chip" },
+                            class: if cur_fmt == "ef2" { chip_active } else { chip_idle },
                             "data-testid": "btn-export-fmt-ef2",
                             onclick: move |_| format.set("ef2".into()),
                             "{b.format_ef2}"
                         }
                         button {
                             r#type: "button",
-                            class: if cur_fmt == "txt" { "adm-chip is-active" } else { "adm-chip" },
+                            class: if cur_fmt == "txt" { chip_active } else { chip_idle },
                             "data-testid": "btn-export-fmt-txt",
                             onclick: move |_| format.set("txt".into()),
                             "{b.format_txt}"
@@ -117,7 +120,7 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
 
                 button {
                     r#type: "button",
-                    class: "adm-btn adm-btn-primary adm-btn-sm",
+                    class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                     disabled: is_busy,
                     "data-testid": "btn-generate-export",
                     onclick: move |_| {
@@ -163,22 +166,22 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             if let Some(err) = error_msg.read().clone() {
-                div { class: "adm-batch-error", "data-testid": "batch-export-error",
+                div { class: "flex items-center gap-1.5 rounded border border-status-danger/45 bg-danger-soft px-2.5 py-2 text-xs text-status-danger", "data-testid": "batch-export-error",
                     IconAlertTriangle { size: 14 }
                     span { "{err}" }
                 }
             }
 
             // Generated Output Preview
-            div { class: "adm-field",
-                div { class: "adm-form-row-between",
-                    label { class: "adm-label", "{b.export_preview_label}" }
+            div { class: "flex min-w-0 flex-col gap-1.5",
+                div { class: "flex flex-wrap items-center justify-between gap-2.5",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{b.export_preview_label}" }
                     if *exported_count.read() > 0 {
-                        span { class: "adm-pill-info num", "{exported_count} items" }
+                        span { class: "inline-flex h-6 items-center gap-1 rounded-full bg-info-soft px-2 text-[11px] font-semibold text-status-info num", "{exported_count} items" }
                     }
                 }
                 textarea {
-                    class: "adm-textarea adm-batch-export-preview num",
+                    class: "min-h-[180px] w-full min-w-0 resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-[11.5px] leading-[1.45] text-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 num",
                     readonly: true,
                     "data-testid": "batch-export-preview",
                     placeholder: "{b.export_empty_hint}",
@@ -187,14 +190,14 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             }
 
             if let Some(msg) = feedback.read().clone() {
-                span { class: "adm-field-hint", "{msg}" }
+                span { class: "text-[11px] text-muted-foreground", "{msg}" }
             }
 
-            div { class: "adm-sched-save-bar",
-                div { class: "adm-grab-footer-group",
+            div { class: "flex items-center justify-end gap-2 pt-1",
+                div { class: "flex items-center gap-2",
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50",
                         disabled: preview_str.trim().is_empty(),
                         "data-testid": "btn-copy-export",
                         onclick: move |_| {
@@ -209,7 +212,7 @@ pub fn ExportTab(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-3 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
                         disabled: preview_str.trim().is_empty(),
                         "data-testid": "btn-save-export-file",
                         onclick: move |_| {

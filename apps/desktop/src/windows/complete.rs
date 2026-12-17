@@ -55,10 +55,10 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
         let desktop_close = desktop_opt.clone();
         return rsx! {
             WindowShell { state, testid: "window-complete",
-                div { class: "adm-win-empty",
+                div { class: "flex flex-1 flex-col items-center justify-center gap-2.5 p-5 text-center text-muted-foreground",
                     p { "{w.complete_missing}" }
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-accent",
                         onclick: move |_| {
                             if let Some(ref desktop) = desktop_close {
                                 desktop.close();
@@ -79,11 +79,20 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
     let checksum_badge = task.checksum_status.as_deref().map(|st| {
         let lower = st.to_ascii_lowercase();
         if lower == "verified" || lower == "ok" || lower == "matched" {
-            ("adm-badge-ok", insp.checksum_verified)
+            (
+                "inline-flex items-center gap-1 rounded bg-accent-soft px-[7px] py-px text-[11px] font-semibold text-status-success",
+                insp.checksum_verified,
+            )
         } else if lower == "mismatch" || lower == "failed" {
-            ("adm-badge-warn", insp.checksum_mismatch)
+            (
+                "inline-flex items-center gap-1 rounded bg-warning-soft px-[7px] py-px text-[11px] font-semibold text-status-warning",
+                insp.checksum_mismatch,
+            )
         } else {
-            ("adm-badge-muted", insp.checksum_computed)
+            (
+                "inline-flex items-center gap-1 rounded bg-muted px-[7px] py-px text-[11px] font-medium text-muted-foreground",
+                insp.checksum_computed,
+            )
         }
     });
 
@@ -96,18 +105,18 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
 
     rsx! {
         WindowShell { state, testid: "window-complete",
-            header { class: "adm-win-header",
-                div { class: "adm-complete-banner",
-                    span { class: "adm-complete-icon", IconCheckCircle { size: 18 } }
-                    div { class: "adm-win-header-main",
-                        h2 { class: "adm-win-title",
-                            span { class: "adm-win-filename", title: "{task.filename}", "{task.filename}" }
+            header { class: "flex shrink-0 items-center justify-between gap-2.5 border-b border-border bg-sidebar px-3.5 py-3",
+                div { class: "flex items-center gap-2.5",
+                    span { class: "inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-accent-soft text-status-success", IconCheckCircle { size: 18 } }
+                    div { class: "flex min-w-0 flex-1 flex-col gap-1",
+                        h2 { class: "m-0 flex min-w-0 items-center gap-[7px] text-[14px] font-semibold",
+                            span { class: "truncate", title: "{task.filename}", "{task.filename}" }
                         }
-                        div { class: "adm-win-subrow",
+                        div { class: "flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground",
                             span { "{w.complete_title}" }
-                            span { class: "adm-badge-muted num", "{format_bytes(size_bytes)}" }
+                            span { class: "inline-flex items-center gap-1 rounded bg-muted px-[7px] py-px text-[11px] font-medium text-muted-foreground num", "{format_bytes(size_bytes)}" }
                             if !task.category.is_empty() {
-                                span { class: "adm-cat-pill", "{task.category}" }
+                                span { class: "inline-flex max-w-full items-center truncate rounded bg-muted px-[7px] py-px text-[11px] font-medium text-foreground", "{task.category}" }
                             }
                             if let Some((badge_cls, badge_txt)) = checksum_badge {
                                 span { class: "{badge_cls}", "data-testid": "complete-checksum-badge",
@@ -120,21 +129,21 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
                 }
             }
 
-            div { class: "adm-win-body",
-                p { class: "adm-modal-desc", "{w.complete_subtitle}" }
+            div { class: "flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-3",
+                p { class: "m-0 text-[12.5px] text-muted-foreground", "{w.complete_subtitle}" }
 
                 // File Path & Optional Checksum Value
-                section { class: "adm-win-card",
-                    div { class: "adm-insp-kv",
-                        span { class: "adm-insp-k", "{insp.meta_save_path}" }
-                        span { class: "adm-insp-v adm-break-all num", "data-testid": "complete-save-path",
+                section { class: "flex flex-col gap-2 rounded-md border border-border bg-card px-3 py-2.5",
+                    div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                        span { class: "text-[11px] text-muted-foreground", "{insp.meta_save_path}" }
+                        span { class: "break-all text-foreground num", "data-testid": "complete-save-path",
                             "{task.output_path}"
                         }
                     }
                     if let Some(ref hash) = task.actual_checksum.as_deref().filter(|v| !v.is_empty()) {
-                        div { class: "adm-insp-kv",
-                            span { class: "adm-insp-k", "{insp.checksum_actual}" }
-                            code { class: "adm-insp-code num", "{hash}" }
+                        div { class: "flex flex-col gap-0.5 text-[11.5px]",
+                            span { class: "text-[11px] text-muted-foreground", "{insp.checksum_actual}" }
+                            code { class: "block break-all rounded bg-muted px-[7px] py-[5px] text-[11px] num", "{hash}" }
                         }
                     }
                 }
@@ -142,29 +151,29 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
                 // Draggable File Handle Chip for dragging completed files into external apps/folders
                 div {
                     id: "adm-complete-drag-chip",
-                    class: "adm-drag-file-chip",
+                    class: "flex cursor-grab items-center justify-between gap-2 rounded-md border-[1.5px] border-dashed border-primary/55 bg-accent-soft px-[11px] py-[9px] transition-[transform,border-color] duration-150 hover:-translate-y-px hover:border-primary active:cursor-grabbing",
                     draggable: "true",
                     title: "{w.complete_drag_chip_title}",
                     "data-testid": "complete-drag-chip",
                     "data-download-url": "{drag_payload.download_url}",
                     "data-file-uri": "{drag_payload.file_uri}",
                     "data-plain-path": "{drag_payload.plain_path}",
-                    div { class: "adm-drag-file-left",
+                    div { class: "flex min-w-0 items-center gap-2",
                         IconGrip { size: 14 }
-                        span { class: "adm-drag-file-name", "{drag_payload.filename}" }
+                        span { class: "truncate text-[12.5px] font-semibold", "{drag_payload.filename}" }
                     }
-                    span { class: "adm-badge-ok", "{w.complete_drag_chip_hint}" }
+                    span { class: "inline-flex items-center gap-1 rounded bg-accent-soft px-[7px] py-px text-[11px] font-semibold text-status-success", "{w.complete_drag_chip_hint}" }
                 }
 
                 if let Some(err) = open_with_error.read().as_ref() {
-                    div { class: "adm-inline-error", "{err}" }
+                    div { class: "rounded bg-danger-soft px-2 py-1.5 text-[11.5px] text-status-danger", "{err}" }
                 }
             }
 
-            footer { class: "adm-win-footer",
-                div { class: "adm-win-actions",
+            footer { class: "flex shrink-0 items-center justify-between gap-2 border-t border-border bg-sidebar px-3.5 py-2.5",
+                div { class: "flex flex-wrap items-center gap-1.5",
                     button {
-                        class: "adm-btn adm-btn-primary adm-btn-sm",
+                        class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-primary/80 bg-primary px-2.5 text-[12px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
                         "data-testid": "btn-complete-open-file",
                         onclick: move |_| {
                             ipc_open.send(MessageBody::OpenTaskFile {
@@ -175,7 +184,7 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
                         span { "{w.complete_open_file}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-sm",
+                        class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent",
                         "data-testid": "btn-complete-open-with",
                         onclick: move |_| {
                             match open_file_with_system(Path::new(&path_open_with)) {
@@ -187,7 +196,7 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
                         span { "{w.complete_open_with}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-sm",
+                        class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent",
                         "data-testid": "btn-complete-reveal",
                         onclick: move |_| {
                             ipc_reveal.send(MessageBody::RevealTaskInFolder {
@@ -199,7 +208,7 @@ pub fn CompleteWindow(bridge: WindowBridge, task_id: String) -> Element {
                     }
                 }
                 button {
-                    class: "adm-btn adm-btn-subtle adm-btn-sm",
+                    class: "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-accent",
                     "data-testid": "btn-complete-close",
                     onclick: move |_| {
                         if let Some(ref desktop) = desktop_close {

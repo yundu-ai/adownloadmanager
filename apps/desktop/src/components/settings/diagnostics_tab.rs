@@ -63,16 +63,16 @@ pub fn DiagnosticsTab(
     let ipc_install_all = ipc.clone();
 
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-diagnostics",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-diagnostics",
             // 1. Live Health Lights & FFmpeg / Autostart
-            section { class: "adm-settings-card",
-                div { class: "adm-settings-card-head",
-                    h3 { class: "adm-settings-card-title",
+            section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]",
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
+                    h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                         IconActivity { size: 15 }
                         span { "{t.sec_health}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                         "data-testid": "btn-refresh-diagnostics",
                         onclick: move |_| ipc_refresh.send(MessageBody::GetDiagnostics),
                         IconRefresh { size: 12 }
@@ -80,52 +80,64 @@ pub fn DiagnosticsTab(
                     }
                 }
 
-                div { class: "adm-health-grid",
-                    div { class: "adm-health-card", "data-testid": "health-daemon",
-                        div { class: "adm-health-head",
+                div { class: "grid grid-cols-1 min-[961px]:grid-cols-2 gap-2.5",
+                    div { class: "px-3 py-[11px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-[5px] min-w-0", "data-testid": "health-daemon",
+                        div { class: "flex items-center justify-between gap-2 text-xs font-semibold",
                             span { "{t.diag_daemon}" }
                             span {
-                                class: if daemon_ok { "adm-health-light is-ok" } else { "adm-health-light is-warn" },
+                                class: if daemon_ok {
+                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-accent-soft text-status-ok"
+                                } else {
+                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-warning-soft text-status-warn"
+                                },
                                 {if daemon_ok { t.diag_ok } else { t.diag_missing }}
                             }
                         }
-                        span { class: "adm-health-detail num",
+                        span { class: "text-[11.5px] text-muted-foreground truncate num",
                             if effective_ver.is_empty() { "adm-daemon" } else { "adm-daemon v{effective_ver}" }
                         }
                     }
 
-                    div { class: "adm-health-card", "data-testid": "health-ws",
-                        div { class: "adm-health-head",
+                    div { class: "px-3 py-[11px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-[5px] min-w-0", "data-testid": "health-ws",
+                        div { class: "flex items-center justify-between gap-2 text-xs font-semibold",
                             span { "{t.diag_ws}" }
                             span {
-                                class: if ws_ok { "adm-health-light is-ok" } else { "adm-health-light is-warn" },
+                                class: if ws_ok {
+                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-accent-soft text-status-ok"
+                                } else {
+                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-warning-soft text-status-warn"
+                                },
                                 {if ws_ok { t.diag_ok } else { t.diag_missing }}
                             }
                         }
-                        span { class: "adm-health-detail num",
+                        span { class: "text-[11.5px] text-muted-foreground truncate num",
                             if ws_url.is_empty() { "ws://127.0.0.1:17890" } else { "{ws_url}" }
                         }
                     }
 
-                    div { class: "adm-health-card", "data-testid": "health-data-dir",
-                        div { class: "adm-health-head",
+                    div { class: "px-3 py-[11px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-[5px] min-w-0", "data-testid": "health-data-dir",
+                        div { class: "flex items-center justify-between gap-2 text-xs font-semibold",
                             span { "{t.diag_data_dir}" }
-                            span { class: "adm-health-light is-ok",
+                            span { class: "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-accent-soft text-status-ok",
                                 {if portable_mode { t.diag_portable } else { t.diag_standard }}
                             }
                         }
-                        span { class: "adm-health-detail num", title: "{data_dir_str}", "{data_dir_str}" }
+                        span { class: "text-[11.5px] text-muted-foreground truncate num", title: "{data_dir_str}", "{data_dir_str}" }
                     }
 
-                    div { class: "adm-health-card", "data-testid": "health-ffmpeg",
-                        div { class: "adm-health-head",
+                    div { class: "px-3 py-[11px] rounded-(--radius) border border-border bg-sidebar flex flex-col gap-[5px] min-w-0", "data-testid": "health-ffmpeg",
+                        div { class: "flex items-center justify-between gap-2 text-xs font-semibold",
                             span { "{t.diag_ffmpeg}" }
                             span {
-                                class: if ffmpeg_ok { "adm-health-light is-ok" } else { "adm-health-light is-warn" },
+                                class: if ffmpeg_ok {
+                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-accent-soft text-status-ok"
+                                } else {
+                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-warning-soft text-status-warn"
+                                },
                                 {if ffmpeg_ok { t.diag_ok } else { t.diag_missing }}
                             }
                         }
-                        span { class: "adm-health-detail num", title: "{ffmpeg_path_detected}",
+                        span { class: "text-[11.5px] text-muted-foreground truncate num", title: "{ffmpeg_path_detected}",
                             if !ffmpeg_ver.is_empty() {
                                 "{ffmpeg_ver}"
                             } else if !ffmpeg_path_detected.is_empty() {
@@ -138,14 +150,14 @@ pub fn DiagnosticsTab(
                 }
 
                 if !ffmpeg_note.is_empty() {
-                    div { class: "adm-info-box", "{ffmpeg_note}" }
+                    div { class: "px-[11px] py-[9px] rounded-(--radius) border border-status-info/35 bg-info-soft text-xs leading-[1.48]", "{ffmpeg_note}" }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_ffmpeg_path}" }
-                    div { class: "adm-input-row",
+                div { class: "flex flex-col gap-[5px] min-w-0",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{t.lbl_ffmpeg_path}" }
+                    div { class: "flex items-center gap-1.5 w-full",
                         input {
-                            class: "adm-input num",
+                            class: "flex-1 min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                             r#type: "text",
                             placeholder: "/usr/local/bin/ffmpeg",
                             "data-testid": "inp-ffmpeg-path",
@@ -153,7 +165,7 @@ pub fn DiagnosticsTab(
                             oninput: move |evt| draft.write().ffmpeg_path = evt.value(),
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                             onclick: move |_| {
                                 if let Some(p) = pick_open_file(t.lbl_ffmpeg_path, "FFmpeg", &[]) {
                                     draft.write().ffmpeg_path = p.display().to_string();
@@ -163,7 +175,7 @@ pub fn DiagnosticsTab(
                         }
                         if !snap.ffmpeg_path.trim().is_empty() {
                             button {
-                                class: "adm-btn adm-btn-subtle",
+                                class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                                 onclick: move |_| draft.write().ffmpeg_path.clear(),
                                 "{t.btn_clear}"
                             }
@@ -171,7 +183,7 @@ pub fn DiagnosticsTab(
                     }
                 }
 
-                label { class: "adm-check-label",
+                label { class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-autostart",
@@ -187,17 +199,17 @@ pub fn DiagnosticsTab(
             }
 
             // 2. All 5 Browsers (Chrome / Edge / Brave / Opera / Firefox) Native Messaging Host
-            section { class: "adm-settings-card", "data-testid": "sec-browsers-native-host",
-                div { class: "adm-settings-card-head",
+            section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]", "data-testid": "sec-browsers-native-host",
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title",
+                        h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                             IconGlobe { size: 15 }
                             span { "{t.sec_browsers}" }
                         }
-                        p { class: "adm-settings-card-desc", "{t.sec_browsers_desc}" }
+                        p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{t.sec_browsers_desc}" }
                     }
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed",
                         "data-testid": "btn-install-all-browsers",
                         onclick: move |_| {
                             let ext_id = {
@@ -214,10 +226,10 @@ pub fn DiagnosticsTab(
                     }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_ext_id}" }
+                div { class: "flex flex-col gap-[5px] min-w-0",
+                    label { class: "text-[11.5px] font-semibold text-muted-foreground", "{t.lbl_ext_id}" }
                     input {
-                        class: "adm-input num",
+                        class: "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-accent-soft disabled:opacity-50 disabled:cursor-not-allowed num",
                         r#type: "text",
                         placeholder: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                         "data-testid": "inp-chrome-ext-id",
@@ -226,7 +238,7 @@ pub fn DiagnosticsTab(
                     }
                 }
 
-                div { class: "adm-rule-list", "data-testid": "browsers-status-list",
+                div { class: "flex flex-col gap-[7px]", "data-testid": "browsers-status-list",
                     for row in browsers.into_iter() {
                         {
                             let slug = row.browser.clone();
@@ -238,27 +250,27 @@ pub fn DiagnosticsTab(
                             rsx! {
                                 div {
                                     key: "browser-{slug}",
-                                    class: "adm-browser-row",
+                                    class: "flex items-center justify-between gap-2.5 px-[11px] py-[9px] rounded-(--radius) border border-border bg-sidebar",
                                     "data-testid": "browser-row-{slug}",
-                                    div { class: "adm-browser-info",
-                                        div { class: "adm-rule-title-line",
+                                    div { class: "flex-1 min-w-0 flex flex-col gap-0.5",
+                                        div { class: "flex items-center gap-[7px] flex-wrap text-[12.5px] font-semibold",
                                             span { "{display_name}" }
                                             span {
                                                 class: if row.installed {
-                                                    "adm-health-light is-ok"
+                                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-accent-soft text-status-ok"
                                                 } else {
-                                                    "adm-health-light is-warn"
+                                                    "inline-flex items-center gap-[5px] text-[11px] font-semibold px-[7px] py-px rounded-full bg-warning-soft text-status-warn"
                                                 },
                                                 {if row.installed { t.browser_installed } else { t.browser_not_installed }}
                                             }
                                         }
-                                        span { class: "adm-rule-meta num", title: "{row.manifest_path}",
+                                        span { class: "text-[11.5px] text-muted-foreground truncate num", title: "{row.manifest_path}",
                                             if row.manifest_path.is_empty() { "—" } else { "{row.manifest_path}" }
                                         }
                                     }
-                                    div { class: "adm-rule-actions",
+                                    div { class: "inline-flex items-center gap-[5px] shrink-0",
                                         button {
-                                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                            class: "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                                             "data-testid": "btn-install-{slug}",
                                             onclick: move |_| {
                                                 let ext_id = {
@@ -273,7 +285,7 @@ pub fn DiagnosticsTab(
                                             "{t.btn_install}"
                                         }
                                         button {
-                                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                                            class: "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed",
                                             "data-testid": "btn-uninstall-{slug}",
                                             onclick: move |_| {
                                                 ipc_un.send(MessageBody::UninstallNativeHost {

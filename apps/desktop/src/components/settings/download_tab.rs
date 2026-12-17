@@ -41,16 +41,28 @@ pub fn DownloadTab(
         DuplicateUrlPolicy::Skip => "skip",
     };
 
+    let card = "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]";
+    let card_title = "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]";
+    let field = "flex flex-col gap-[5px] min-w-0";
+    let lbl = "text-[11.5px] font-semibold text-muted-foreground";
+    let hint = "text-[11px] text-muted-foreground";
+    let chk_lbl = "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer";
+    let inp = "w-full min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let inp_flex = "flex-1 min-w-0 h-8 px-[9px] rounded-(--radius) border border-input bg-background text-foreground text-[12.5px] transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed";
+    let btn_subtle = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_subtle_xs = "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let chip = "h-7 px-2.5 rounded-(--radius) border border-border bg-background text-foreground text-xs transition-colors hover:bg-accent";
+
     rsx! {
-        div { class: "adm-settings-pane", "data-testid": "settings-tab-download",
+        div { class: "max-w-[820px] flex flex-col gap-3.5", "data-testid": "settings-tab-download",
             // 1. Download Behavior, Conflict & Duplicate URL Policies
-            section { class: "adm-settings-card",
-                h3 { class: "adm-settings-card-title",
+            section { class: card,
+                h3 { class: card_title,
                     IconDownload { size: 15 }
                     span { "{t.sec_dl_behavior}" }
                 }
-                div { class: "adm-form-row-checks",
-                    label { class: "adm-check-label",
+                div { class: "flex flex-wrap gap-4",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-silent-mode",
@@ -59,7 +71,7 @@ pub fn DownloadTab(
                         }
                         span { "{t.lbl_silent_mode}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-setting-auto-progress",
@@ -68,7 +80,7 @@ pub fn DownloadTab(
                         }
                         span { "{t.lbl_auto_progress}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-os-notifications",
@@ -79,11 +91,11 @@ pub fn DownloadTab(
                     }
                 }
 
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_conflict_policy}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_conflict_policy}" }
                         select {
-                            class: "adm-select",
+                            class: inp,
                             "data-testid": "sel-conflict-policy",
                             value: "{conflict_str}",
                             onchange: move |evt| {
@@ -101,10 +113,10 @@ pub fn DownloadTab(
                         }
                     }
 
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_duplicate_policy}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_duplicate_policy}" }
                         select {
-                            class: "adm-select",
+                            class: inp,
                             "data-testid": "sel-duplicate-policy",
                             value: "{dup_str}",
                             onchange: move |evt| {
@@ -125,18 +137,18 @@ pub fn DownloadTab(
                     }
                 }
 
-                div { class: "adm-field",
-                    div { class: "adm-form-row-between",
-                        label { class: "adm-label", "{t.lbl_user_agent}" }
+                div { class: field,
+                    div { class: "flex items-center justify-between gap-2.5 flex-wrap",
+                        label { class: lbl, "{t.lbl_user_agent}" }
                         button {
-                            class: "adm-btn adm-btn-subtle adm-btn-xs",
+                            class: btn_subtle_xs,
                             onclick: move |_| draft.write().default_user_agent = default_user_agent(),
                             IconRotateCcw { size: 12 }
                             span { "{t.btn_reset_defaults}" }
                         }
                     }
                     input {
-                        class: "adm-input num",
+                        class: "{inp} num",
                         r#type: "text",
                         "data-testid": "inp-user-agent",
                         value: "{snap.default_user_agent}",
@@ -146,11 +158,11 @@ pub fn DownloadTab(
             }
 
             // 2. Offer Background Prefetch & Live Recording Caps
-            section { class: "adm-settings-card",
-                h3 { class: "adm-settings-card-title", "{t.sec_prefetch}" }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field adm-field-check-align",
-                        label { class: "adm-check-label",
+            section { class: card,
+                h3 { class: card_title, "{t.sec_prefetch}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: "{field} justify-end pb-[5px]",
+                        label { class: chk_lbl,
                             input {
                                 r#type: "checkbox",
                                 "data-testid": "chk-offer-prefetch",
@@ -160,10 +172,10 @@ pub fn DownloadTab(
                             span { "{t.lbl_prefetch_enabled}" }
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_prefetch_max_mb}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_prefetch_max_mb}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "1",
                             max: "1024",
@@ -178,13 +190,13 @@ pub fn DownloadTab(
                     }
                 }
 
-                div { class: "adm-settings-divider" }
-                h3 { class: "adm-settings-card-title", "{t.sec_live_caps}" }
-                div { class: "adm-form-grid-2",
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_live_max_hours}" }
+                div { class: "h-px bg-border my-0.5" }
+                h3 { class: card_title, "{t.sec_live_caps}" }
+                div { class: "grid grid-cols-2 gap-2.5",
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_live_max_hours}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "0",
                             "data-testid": "inp-live-max-hours",
@@ -196,10 +208,10 @@ pub fn DownloadTab(
                             },
                         }
                     }
-                    div { class: "adm-field",
-                        label { class: "adm-label", "{t.lbl_live_max_gb}" }
+                    div { class: field,
+                        label { class: lbl, "{t.lbl_live_max_gb}" }
                         input {
-                            class: "adm-input num",
+                            class: "{inp} num",
                             r#type: "number",
                             min: "0",
                             "data-testid": "inp-live-max-gb",
@@ -212,27 +224,27 @@ pub fn DownloadTab(
                         }
                     }
                 }
-                span { class: "adm-field-hint", "{t.hint_zero_unlimited}" }
+                span { class: hint, "{t.hint_zero_unlimited}" }
             }
 
             // 3. Independent Temp Download Directory & Timestamp Controls
-            section { class: "adm-settings-card", "data-testid": "sec-temp-and-timestamps",
-                h3 { class: "adm-settings-card-title",
+            section { class: card, "data-testid": "sec-temp-and-timestamps",
+                h3 { class: card_title,
                     IconFolder { size: 15 }
                     span { "{t.sec_storage_time}" }
                 }
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_temp_dir}" }
-                    div { class: "adm-input-row",
+                div { class: field,
+                    label { class: lbl, "{t.lbl_temp_dir}" }
+                    div { class: "flex items-center gap-1.5 w-full",
                         input {
-                            class: "adm-input num",
+                            class: "{inp_flex} num",
                             r#type: "text",
                             "data-testid": "inp-temp-download-dir",
                             value: "{snap.temp_download_dir}",
                             oninput: move |evt| draft.write().temp_download_dir = evt.value(),
                         }
                         button {
-                            class: "adm-btn adm-btn-subtle",
+                            class: btn_subtle,
                             onclick: move |_| {
                                 let cur = draft.read().temp_download_dir.clone();
                                 let init = (!cur.trim().is_empty()).then(|| Path::new(cur.trim()));
@@ -244,18 +256,18 @@ pub fn DownloadTab(
                         }
                         if !snap.temp_download_dir.trim().is_empty() {
                             button {
-                                class: "adm-btn adm-btn-subtle",
+                                class: btn_subtle,
                                 "data-testid": "btn-clear-temp-dir",
                                 onclick: move |_| draft.write().temp_download_dir.clear(),
                                 "{t.btn_clear}"
                             }
                         }
                     }
-                    span { class: "adm-field-hint", "{t.hint_temp_dir}" }
+                    span { class: hint, "{t.hint_temp_dir}" }
                 }
 
-                div { class: "adm-form-row-checks",
-                    label { class: "adm-check-label",
+                div { class: "flex flex-wrap gap-4",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-ignore-server-mtime",
@@ -266,7 +278,7 @@ pub fn DownloadTab(
                         }
                         span { "{t.lbl_ignore_mtime}" }
                     }
-                    label { class: "adm-check-label",
+                    label { class: chk_lbl,
                         input {
                             r#type: "checkbox",
                             "data-testid": "chk-set-file-mtime",
@@ -281,12 +293,12 @@ pub fn DownloadTab(
             }
 
             // 4. Antivirus & Post-Processing Command
-            section { class: "adm-settings-card", "data-testid": "sec-antivirus",
-                h3 { class: "adm-settings-card-title",
+            section { class: card, "data-testid": "sec-antivirus",
+                h3 { class: card_title,
                     IconShield { size: 15 }
                     span { "{t.sec_antivirus}" }
                 }
-                label { class: "adm-check-label",
+                label { class: chk_lbl,
                     input {
                         r#type: "checkbox",
                         "data-testid": "chk-post-process-enabled",
@@ -296,12 +308,12 @@ pub fn DownloadTab(
                     span { "{t.lbl_post_process_enabled}" }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_av_presets}" }
+                div { class: field,
+                    label { class: lbl, "{t.lbl_av_presets}" }
                     if av_presets.is_empty() {
-                        span { class: "adm-field-hint", "{t.av_presets_empty}" }
+                        span { class: hint, "{t.av_presets_empty}" }
                     } else {
-                        div { class: "adm-av-presets", "data-testid": "av-presets-list",
+                        div { class: "flex flex-wrap gap-[7px]", "data-testid": "av-presets-list",
                             for preset in av_presets.into_iter() {
                                 {
                                     let preset_id = preset.id.clone();
@@ -310,7 +322,7 @@ pub fn DownloadTab(
                                     rsx! {
                                         button {
                                             key: "av-{preset_id}",
-                                            class: "adm-chip",
+                                            class: chip,
                                             "data-testid": "btn-av-preset-{preset_id}",
                                             title: "{cmd_tpl}",
                                             onclick: move |_| {
@@ -327,17 +339,17 @@ pub fn DownloadTab(
                     }
                 }
 
-                div { class: "adm-field",
-                    label { class: "adm-label", "{t.lbl_post_process_cmd}" }
+                div { class: field,
+                    label { class: lbl, "{t.lbl_post_process_cmd}" }
                     input {
-                        class: "adm-input num",
+                        class: "{inp} num",
                         r#type: "text",
                         placeholder: "{cmd_placeholder}",
                         "data-testid": "inp-post-process-cmd",
                         value: "{snap.post_process_command}",
                         oninput: move |evt| draft.write().post_process_command = evt.value(),
                     }
-                    span { class: "adm-field-hint", "{t.hint_post_process_placeholders}" }
+                    span { class: hint, "{t.hint_post_process_placeholders}" }
                 }
             }
         }

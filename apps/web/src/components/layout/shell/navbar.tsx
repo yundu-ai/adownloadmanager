@@ -43,11 +43,11 @@ export function Navbar({ user, isHome }: NavbarProps) {
   }
 
   const navLinkClass =
-    "relative inline-flex min-h-10 items-center gap-1 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2.5 aria-[current=page]:after:inset-be-0 aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-full aria-[current=page]:after:bg-primary motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
+    "relative inline-flex min-h-10 items-center gap-1 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2.5 aria-[current=page]:after:inset-be-0 aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-full aria-[current=page]:after:bg-primary motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out"
 
   return (
-    <header className="content-grid sticky inset-bs-0 z-50 border-be border-border bg-background/92 [padding-block-start:env(safe-area-inset-top,0px)] backdrop-blur-md [view-transition-name:site-header]">
-      <div className="flex h-[var(--nav-height)] items-center gap-6">
+    <header className="content-grid sticky inset-bs-0 z-50 border-be border-border bg-background/92 pbs-[env(safe-area-inset-top,0px)] backdrop-blur-md [view-transition-name:site-header]">
+      <div className="flex h-(--nav-height) items-center gap-6">
         <a
           href="#top"
           className="sr-only focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-primary-foreground"
@@ -66,7 +66,7 @@ export function Navbar({ user, isHome }: NavbarProps) {
               <CaretDownIcon className="size-3.5 group-focus-within/menu:rotate-180 group-hover/menu:rotate-180 motion-safe:transition-transform motion-safe:duration-150" />
             </a>
 
-            <div className="pointer-events-none invisible absolute inset-s-0 inset-bs-full z-50 w-[min(36rem,85vw)] pbs-2 opacity-0 group-focus-within/menu:pointer-events-auto group-focus-within/menu:visible group-focus-within/menu:opacity-100 group-hover/menu:pointer-events-auto group-hover/menu:visible group-hover/menu:opacity-100 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]">
+            <div className="pointer-events-none invisible absolute inset-s-0 inset-bs-full z-50 w-[min(36rem,85vw)] pbs-2 opacity-0 group-focus-within/menu:pointer-events-auto group-focus-within/menu:visible group-focus-within/menu:opacity-100 group-hover/menu:pointer-events-auto group-hover/menu:visible group-hover/menu:opacity-100 motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-safe:ease-out">
               <div className="grid grid-cols-2 gap-6 rounded-xl border border-border bg-popover p-5 shadow-2xl">
                 <div className="flex flex-col gap-1">
                   <p className="px-2 pbe-1.5 font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
@@ -219,7 +219,7 @@ export function Navbar({ user, isHome }: NavbarProps) {
             />
             <SheetContent
               side="right"
-              className="w-[min(20rem,88vw)] [padding-block-end:calc(1rem+env(safe-area-inset-bottom,0px))]"
+              className="w-[min(20rem,88vw)] pbe-[calc(1rem+env(safe-area-inset-bottom,0px))]"
             >
               <SheetHeader>
                 <SheetTitle>

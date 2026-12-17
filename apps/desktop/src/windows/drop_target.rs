@@ -53,9 +53,9 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
         *drag_over.read(),
         matches!(*feedback.read(), DropFeedback::Captured(_)),
     ) {
-        (true, _) => "adm-drop-zone is-drag-over",
-        (false, true) => "adm-drop-zone is-captured",
-        (false, false) => "adm-drop-zone",
+        (true, _) => "mx-2 mb-1 mt-1.5 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-md border-[1.5px] border-dashed border-primary bg-accent-soft px-2 py-1.5 text-center ring-[3px] ring-accent-soft animate-pulse transition-all duration-150",
+        (false, true) => "mx-2 mb-1 mt-1.5 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-md border-[1.5px] border-dashed border-status-success bg-accent-soft px-2 py-1.5 text-center scale-[1.01] transition-all duration-150",
+        (false, false) => "mx-2 mb-1 mt-1.5 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-md border-[1.5px] border-dashed border-muted-foreground/45 bg-sidebar px-2 py-1.5 text-center transition-all duration-150",
     };
 
     let desktop_drag = desktop_opt.clone();
@@ -104,7 +104,7 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
     rsx! {
         WindowShell { state, testid: "window-drop-target", compact: true,
             div {
-                class: "adm-drop-inner",
+                class: "flex min-h-0 flex-1 flex-col outline-none",
                 tabindex: "0",
                 onclick: move |_| {
                     if ctx_menu.read().is_some() {
@@ -135,19 +135,19 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
 
                 // Compact Draggable Top Bar
                 div {
-                    class: "adm-drop-topbar",
+                    class: "flex h-[26px] shrink-0 cursor-grab items-center justify-between gap-1.5 border-b border-border bg-sidebar px-2 active:cursor-grabbing",
                     "data-testid": "drop-target-topbar",
                     onmousedown: move |_| {
                         if let Some(ref desktop) = desktop_drag {
                             desktop.drag();
                         }
                     },
-                    span { class: "adm-drop-brand",
-                        span { class: "adm-drop-dot" }
+                    span { class: "inline-flex items-center gap-[5px] text-[11px] font-semibold",
+                        span { class: "h-[7px] w-[7px] rounded-full bg-primary" }
                         span { "{w.drop_title}" }
                     }
                     button {
-                        class: "adm-mini-btn",
+                        class: "inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded border border-border bg-card p-0 text-xs leading-none text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
                         title: "{w.drop_ctx_hide}",
                         "data-testid": "btn-drop-hide",
                         onmousedown: move |evt| evt.stop_propagation(),
@@ -190,18 +190,18 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                         }
                         emit_urls(collected, &ipc_drop);
                     },
-                    span { class: "adm-drop-icon", IconTarget { size: 20 } }
+                    span { class: "inline-flex text-primary", IconTarget { size: 20 } }
                     match *feedback.read() {
                         DropFeedback::Captured(n) => rsx! {
-                            span { class: "adm-drop-feedback num", "data-testid": "drop-feedback",
+                            span { class: "text-[10.5px] font-semibold text-status-success num", "data-testid": "drop-feedback",
                                 "{w.drop_captured_prefix} +{n}"
                             }
                         },
                         DropFeedback::NoValidUrl => rsx! {
-                            span { class: "adm-drop-feedback is-warn", "{w.drop_no_url_notice}" }
+                            span { class: "text-[10.5px] font-semibold text-status-warning", "{w.drop_no_url_notice}" }
                         },
                         DropFeedback::Idle => rsx! {
-                            span { class: "adm-drop-hint",
+                            span { class: "text-[10.5px] leading-[1.3] text-muted-foreground",
                                 if *drag_over.read() { "{w.drop_active_hint}" } else { "{w.drop_idle_hint}" }
                             }
                         },
@@ -209,9 +209,9 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                 }
 
                 // Inline URL Quick-Submit + Clipboard Paste Row
-                div { class: "adm-drop-quickbar",
+                div { class: "flex shrink-0 items-center gap-1 px-2 pb-[7px] pt-1",
                     input {
-                        class: "adm-drop-input",
+                        class: "h-6 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:border-primary focus:outline-none",
                         r#type: "text",
                         "data-testid": "drop-url-input",
                         placeholder: "{w.drop_url_placeholder}",
@@ -232,7 +232,7 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                         },
                     }
                     button {
-                        class: "adm-drop-mini-btn is-primary",
+                        class: "inline-flex h-6 shrink-0 items-center gap-[3px] rounded border border-primary bg-primary px-1.5 text-[10.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
                         "data-testid": "btn-drop-submit",
                         onclick: move |_| {
                             let raw = url_input.read().clone();
@@ -245,7 +245,7 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                         "{w.drop_submit_btn}"
                     }
                     button {
-                        class: "adm-drop-mini-btn",
+                        class: "inline-flex h-6 shrink-0 items-center gap-[3px] rounded border border-border bg-sidebar px-1.5 text-[10.5px] font-semibold text-foreground transition-colors hover:bg-accent",
                         title: "{w.drop_paste_btn}",
                         "data-testid": "btn-drop-paste",
                         onclick: move |_| {
@@ -259,12 +259,12 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                 // Compact Right-Click Quick Menu
                 if let Some(pos) = *ctx_menu.read() {
                     div {
-                        class: "adm-drop-ctx-menu",
+                        class: "fixed z-60 flex min-w-[148px] flex-col gap-0.5 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg",
                         "data-testid": "drop-context-menu",
                         style: "left: {pos.x}px; top: {pos.y}px;",
                         onclick: move |evt| evt.stop_propagation(),
                         button {
-                            class: "adm-drop-ctx-item",
+                            class: "flex w-full items-center justify-between gap-1.5 rounded border-0 bg-transparent px-2 py-[5px] text-left text-[11.5px] text-inherit transition-colors hover:bg-accent",
                             "data-testid": "drop-ctx-limiter",
                             onclick: move |_| {
                                 bridge_ctx_lim.send_host(WindowHostCommand::ToggleSpeedLimiter);
@@ -272,11 +272,11 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                             },
                             span { "{w.drop_ctx_toggle_limiter}" }
                             if limiter_enabled {
-                                span { class: "adm-badge-ok", "ON" }
+                                span { class: "inline-flex items-center gap-1 rounded bg-accent-soft px-[7px] py-px text-[11px] font-semibold text-status-success", "ON" }
                             }
                         }
                         button {
-                            class: "adm-drop-ctx-item",
+                            class: "flex w-full items-center justify-between gap-1.5 rounded border-0 bg-transparent px-2 py-[5px] text-left text-[11.5px] text-inherit transition-colors hover:bg-accent",
                             "data-testid": "drop-ctx-show-main",
                             onclick: move |_| {
                                 bridge_ctx_main.send_host(WindowHostCommand::FocusMainWindow);
@@ -285,7 +285,7 @@ pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
                             span { "{w.drop_ctx_show_main}" }
                         }
                         button {
-                            class: "adm-drop-ctx-item",
+                            class: "flex w-full items-center justify-between gap-1.5 rounded border-0 bg-transparent px-2 py-[5px] text-left text-[11.5px] text-inherit transition-colors hover:bg-accent",
                             "data-testid": "drop-ctx-hide",
                             onclick: move |_| {
                                 bridge_ctx_hide.send_host(WindowHostCommand::HideDropTarget);

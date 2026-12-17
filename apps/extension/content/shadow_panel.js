@@ -112,19 +112,17 @@
       host.style.cssText =
         "position:fixed;z-index:2147483647;display:none;pointer-events:auto;font-family:system-ui,sans-serif;"
       const shadow = host.attachShadow({ mode: "open" })
-      const css =
-        (globalThis.AdmPanelModel?.SHADOW_PANEL_STYLES || "") +
-        (globalThis.AdmEnrichmentView?.ENRICHMENT_PANEL_STYLES || "")
+      const css = globalThis.AdmExtensionTailwindCss || ""
       shadow.innerHTML = `
         <style>${css}</style>
-        <div class="adm-wrap">
-          <div class="adm-bar">
-            <button class="adm-drag-handle" type="button" title="" aria-label="Drag">⋮⋮</button>
-            <button class="adm-btn" type="button">⬇ ADM</button>
-            <button class="adm-hide-btn" type="button" title="">×</button>
+        <div class="adm-wrap group relative inline-flex flex-col items-end [&.align-left]:items-start [&.open-up]:flex-col-reverse">
+          <div class="adm-bar group/bar inline-flex items-stretch rounded-md overflow-hidden shadow-lg border border-white/20 select-none touch-none [&.dragging]:cursor-grabbing [&.dragging]:opacity-90 [&.dragging]:shadow-2xl">
+            <button class="adm-drag-handle bg-slate-900/90 text-slate-400 border-0 border-r border-white/15 px-1.5 text-xs cursor-grab inline-flex items-center leading-none touch-none select-none hover:bg-slate-900 hover:text-slate-50 group-[.dragging]/bar:cursor-grabbing" type="button" title="" aria-label="Drag">⋮⋮</button>
+            <button class="adm-btn bg-linear-to-br from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white border-0 px-2.5 py-1.5 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap [&.live]:from-red-600 [&.live]:to-red-700 [&.live]:hover:from-red-700 [&.live]:hover:to-red-800 [&.drm]:bg-none [&.drm]:bg-slate-600 [&.drm]:text-slate-300 [&.drm]:cursor-not-allowed group-[.dragging]/bar:cursor-grabbing" type="button">⬇ ADM</button>
+            <button class="adm-hide-btn bg-slate-900/85 text-slate-300 border-0 border-l border-white/20 px-2 text-[13px] font-bold cursor-pointer leading-none hover:bg-slate-900 hover:text-white" type="button" title="">×</button>
           </div>
-          <div class="adm-toast"></div>
-          <div class="adm-menu"></div>
+          <div class="adm-toast hidden [&.show]:block mt-1 group-[.open-up]:mt-0 group-[.open-up]:mb-1 bg-green-900 text-green-100 border border-green-500 rounded-md px-2.5 py-1 text-[11px] font-semibold shadow-md [&.error]:bg-red-900 [&.error]:text-red-200 [&.error]:border-red-500"></div>
+          <div class="adm-menu hidden [&.open]:block mt-1 group-[.open-up]:mt-0 group-[.open-up]:mb-1 min-w-[260px] max-w-[360px] max-h-[340px] overflow-y-auto bg-slate-900 text-slate-50 border border-slate-700 rounded-lg shadow-2xl p-2"></div>
         </div>
       `
       this.hostEl = host
@@ -724,7 +722,7 @@
       let probeResult = this.probeCache.get(selected.mediaUrl) || null
       if (!probeResult && isManifest) {
         const statusDiv = document.createElement("div")
-        statusDiv.className = "adm-status"
+        statusDiv.className = "adm-status text-slate-400 text-[11px] px-2 py-1"
         statusDiv.textContent = t("panel_probing", "Probing media variants...")
         bodyWrap.appendChild(statusDiv)
         this.appendMenuFooter()
@@ -776,7 +774,7 @@
         this.barBtn.classList.add("drm")
         this.lastUi.allDrm = true
         const drmDiv = document.createElement("div")
-        drmDiv.className = "adm-drm"
+        drmDiv.className = "adm-drm text-red-300 text-xs px-2 py-1.5"
         drmDiv.textContent = model.drmMessage
         bodyWrap.appendChild(drmDiv)
         this.appendSubtitleSection(false)
@@ -786,13 +784,15 @@
 
       if (model.isLive) {
         const banner = document.createElement("div")
-        banner.className = "adm-live-banner"
+        banner.className =
+          "adm-live-banner flex items-center justify-between gap-1.5 bg-red-700/25 border border-red-600 rounded-md px-2 py-1.5 mb-1.5 text-[11px] text-red-200 font-semibold"
         banner.textContent = `🔴 ${t("panel_live_badge", "LIVE")} · ${t("panel_record_live", "Record Live")}`
         bodyWrap.appendChild(banner)
         if (model.liveAction && model.items.length > 1) {
           const liveBtn = document.createElement("button")
           liveBtn.type = "button"
-          liveBtn.className = "adm-item live-primary"
+          liveBtn.className =
+            "adm-item live-primary w-full bg-red-600 hover:bg-red-700 text-white font-semibold border-0 rounded px-2 py-1.5 mb-1 text-xs cursor-pointer block text-center wrap-break-word"
           liveBtn.textContent = `🔴 ${t("panel_record_live", "Record Live")}`
           liveBtn.addEventListener("click", () => {
             this.startDownload(selected, null, model.suggestedTitle, true)
@@ -807,7 +807,8 @@
 
       if (model.audioTracks?.length > 1) {
         const audioSel = document.createElement("select")
-        audioSel.className = "adm-select"
+        audioSel.className =
+          "adm-select w-full mb-1.5 bg-slate-800 text-slate-50 border border-slate-700 rounded px-1.5 py-1 text-[11px]"
         for (const a of model.audioTracks) {
           const opt = document.createElement("option")
           opt.value = a.id
@@ -822,7 +823,8 @@
 
       if (model.subtitleTracks?.length > 0) {
         const subSel = document.createElement("select")
-        subSel.className = "adm-select"
+        subSel.className =
+          "adm-select w-full mb-1.5 bg-slate-800 text-slate-50 border border-slate-700 rounded px-1.5 py-1 text-[11px]"
         const noneOpt = document.createElement("option")
         noneOpt.value = ""
         noneOpt.textContent = t("panel_subtitle_none", "Subtitle: None")
@@ -842,7 +844,10 @@
       for (const item of model.items) {
         const btn = document.createElement("button")
         btn.type = "button"
-        btn.className = item.isLive && model.items.length === 1 ? "adm-item live-primary" : "adm-item"
+        btn.className =
+          item.isLive && model.items.length === 1
+            ? "adm-item live-primary w-full bg-red-600 hover:bg-red-700 text-white font-semibold border-0 rounded px-2 py-1.5 mb-1 text-xs cursor-pointer block text-center wrap-break-word"
+            : "adm-item w-full text-left bg-transparent text-slate-200 hover:bg-slate-800 hover:text-sky-400 border-0 rounded px-2 py-1.5 text-xs cursor-pointer block wrap-break-word"
         btn.textContent = item.label
         btn.addEventListener("click", () => {
           const attachments = this.subRenderer?.getCompanionAttachments(this.subtitlePreferences) || null

@@ -22,7 +22,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
       to="/plugins/$pluginId"
       params={{ pluginId: plugin.id }}
       transitionType="nav-forward"
-      className="group block h-full no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
+      className="group block h-full no-underline active:scale-[0.99] motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out"
     >
       <Card className="flex h-full flex-col justify-between group-hover:ring-primary/60 motion-safe:transition-[box-shadow,border-color] motion-safe:duration-150">
         <CardHeader className="flex flex-col gap-2">

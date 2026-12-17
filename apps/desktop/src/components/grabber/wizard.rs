@@ -38,33 +38,45 @@ pub fn GrabberWizard(
     let is_busy = *busy.read();
     let err_opt = error_msg.read().clone();
 
+    let btn_subtle = "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-45 disabled:cursor-not-allowed";
+    let btn_primary = "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:brightness-95 disabled:opacity-45 disabled:cursor-not-allowed";
+
     rsx! {
-        div { class: "adm-grab-wizard", "data-testid": "grabber-wizard",
+        div { class: "flex-1 min-h-0 flex flex-col rounded-lg border border-border bg-card overflow-hidden", "data-testid": "grabber-wizard",
             // 4-Step Progress Stepper
-            div { class: "adm-grab-stepper", "data-testid": "grabber-stepper",
+            div { class: "shrink-0 grid grid-cols-4 gap-1.5 px-3 py-2.5 bg-sidebar border-b border-border", "data-testid": "grabber-stepper",
                 for (num, label) in steps {
                     button {
                         key: "gstep-{num}",
                         r#type: "button",
                         class: if step == num {
-                            "adm-grab-step-btn is-active"
+                            "flex items-center gap-2 px-2.5 py-[7px] rounded-(--radius) border border-primary bg-accent-soft text-primary font-semibold text-left transition-colors"
                         } else if step > num {
-                            "adm-grab-step-btn is-done"
+                            "flex items-center gap-2 px-2.5 py-[7px] rounded-(--radius) border border-status-ok/45 bg-card text-foreground text-left transition-colors hover:bg-accent"
                         } else {
-                            "adm-grab-step-btn"
+                            "flex items-center gap-2 px-2.5 py-[7px] rounded-(--radius) border border-border bg-card text-muted-foreground text-left transition-colors hover:bg-accent hover:text-foreground"
                         },
                         "data-testid": "wizard-step-btn-{num}",
                         onclick: move |_| state.write().ui.grabber_step = num,
-                        span { class: "adm-grab-step-num num", "{num}" }
-                        span { class: "adm-grab-step-label", "{label}" }
+                        span {
+                            class: if step == num {
+                                "w-[22px] h-[22px] rounded-full shrink-0 inline-flex items-center justify-center text-[11px] font-bold bg-primary text-primary-foreground num"
+                            } else if step > num {
+                                "w-[22px] h-[22px] rounded-full shrink-0 inline-flex items-center justify-center text-[11px] font-bold bg-status-ok text-primary-foreground num"
+                            } else {
+                                "w-[22px] h-[22px] rounded-full shrink-0 inline-flex items-center justify-center text-[11px] font-bold bg-muted text-muted-foreground num"
+                            },
+                            "{num}"
+                        }
+                        span { class: "truncate text-xs", "{label}" }
                     }
                 }
             }
 
             // Active Step Content
-            div { class: "adm-grab-step-body",
+            div { class: "flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3.5",
                 if let Some(err) = err_opt {
-                    div { class: "adm-batch-error", "data-testid": "grabber-wizard-error",
+                    div { class: "flex items-center gap-[7px] px-2.5 py-2 rounded-sm text-xs border border-status-danger/45 bg-danger-soft text-status-danger", "data-testid": "grabber-wizard-error",
                         IconAlertTriangle { size: 14 }
                         span { "{err}" }
                     }
@@ -79,11 +91,11 @@ pub fn GrabberWizard(
             }
 
             // Wizard Navigation & Save/Start Footer
-            div { class: "adm-grab-step-footer",
-                div { class: "adm-grab-footer-group",
+            div { class: "shrink-0 flex items-center justify-between gap-2.5 px-3.5 py-2.5 bg-sidebar border-t border-border flex-wrap",
+                div { class: "inline-flex items-center gap-[7px] flex-wrap",
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-subtle",
+                        class: btn_subtle,
                         disabled: step <= 1,
                         "data-testid": "btn-grabber-prev",
                         onclick: move |_| {
@@ -95,7 +107,7 @@ pub fn GrabberWizard(
                     if step < 4 {
                         button {
                             r#type: "button",
-                            class: "adm-btn adm-btn-subtle",
+                            class: btn_subtle,
                             "data-testid": "btn-grabber-next",
                             onclick: move |_| {
                                 let mut st = state.write();
@@ -106,10 +118,10 @@ pub fn GrabberWizard(
                     }
                 }
 
-                div { class: "adm-grab-footer-group",
+                div { class: "inline-flex items-center gap-[7px] flex-wrap",
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-subtle",
+                        class: btn_subtle,
                         disabled: is_busy,
                         "data-testid": "btn-grabber-save",
                         onclick: move |_| {
@@ -129,7 +141,7 @@ pub fn GrabberWizard(
                     }
                     button {
                         r#type: "button",
-                        class: "adm-btn adm-btn-primary",
+                        class: btn_primary,
                         disabled: is_busy,
                         "data-testid": "btn-grabber-save-and-start",
                         onclick: move |_| {

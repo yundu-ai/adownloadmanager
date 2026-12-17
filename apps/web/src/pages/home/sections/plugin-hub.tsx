@@ -93,14 +93,14 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
       ref={sectionRef}
       id="plugins"
       aria-labelledby="plugins-h"
-      className="full-width relative overflow-clip border-y border-inverse-border bg-inverse py-[var(--space-section)] text-inverse-foreground"
+      className="full-width relative overflow-clip border-y border-inverse-border bg-inverse py-(--space-section) text-inverse-foreground"
     >
       <div className="relative z-10 flex flex-wrap items-start gap-10">
         <div className="flex grow basis-80 flex-col gap-5">
           <div data-hub-reveal="" className="flex flex-col gap-3">
             <h2
               id="plugins-h"
-              className="font-display text-[length:var(--text-section)] leading-tight font-semibold tracking-tight text-inverse-foreground"
+              className="font-display text-(length:--text-section) leading-tight font-semibold tracking-tight text-inverse-foreground"
             >
               {t("hubTitle")}
             </h2>
@@ -122,7 +122,7 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
                 to="/plugins/$pluginId"
                 params={{ pluginId: plugin.id }}
                 transitionType="nav-forward"
-                className="group -mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3.5 hover:bg-inverse-foreground/[0.04] active:scale-[0.99] motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-[var(--ease-out)]"
+                className="group -mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3.5 hover:bg-inverse-foreground/4 active:scale-[0.99] motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-out"
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <span
@@ -154,7 +154,7 @@ export function PluginHubSection({ plugins }: { plugins: RegistryPluginSummary[]
         <div
           data-hub-panel=""
           data-hub-reveal=""
-          className="flex grow-[999] basis-0 flex-col gap-6 rounded-2xl border border-inverse-border bg-inverse-card p-[clamp(1.25rem,1rem+1.5vw,2.25rem)] [min-inline-size:min(100%,46%)]"
+          className="flex grow-999 basis-0 flex-col gap-6 rounded-2xl border border-inverse-border bg-inverse-card p-[clamp(1.25rem,1rem+1.5vw,2.25rem)] min-inline-[min(100%,46%)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-be border-inverse-border pbe-4">
             <div className="flex items-center gap-3">

@@ -22,8 +22,8 @@ pub fn PluginDetail(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element 
 
     let Some(plugin) = selected else {
         return rsx! {
-            section { class: "adm-settings-card adm-plugins-detail-col", "data-testid": "plugin-detail-empty",
-                p { class: "adm-settings-card-desc", "{p.select_prompt}" }
+            section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-3 min-w-0", "data-testid": "plugin-detail-empty",
+                p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{p.select_prompt}" }
             }
         };
     };
@@ -47,21 +47,21 @@ pub fn PluginDetail(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element 
     let ipc_toggle = ipc.clone();
 
     rsx! {
-        div { class: "adm-plugins-detail-col", "data-testid": "plugin-detail-{pid}",
+        div { class: "flex flex-col gap-3 min-w-0", "data-testid": "plugin-detail-{pid}",
             // 1. Metadata & Capabilities Card
-            section { class: "adm-settings-card",
-                div { class: "adm-settings-card-head",
+            section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]",
+                div { class: "flex items-start justify-between gap-2.5 flex-wrap",
                     div {
-                        h3 { class: "adm-settings-card-title",
+                        h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                             span { "{plugin.name}" }
-                            span { class: "adm-field-hint num", "v{plugin.version}" }
+                            span { class: "text-[11px] text-muted-foreground num", "v{plugin.version}" }
                         }
                         if !plugin.description.trim().is_empty() {
-                            p { class: "adm-settings-card-desc", "{plugin.description}" }
+                            p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{plugin.description}" }
                         }
                     }
                     label {
-                        class: "adm-check-label",
+                        class: "inline-flex items-center gap-[7px] text-[12.5px] cursor-pointer",
                         title: if toggle_disabled { p.toggle_disabled_hint } else { p.toggle_enable_label },
                         input {
                             r#type: "checkbox",
@@ -81,58 +81,58 @@ pub fn PluginDetail(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element 
                     }
                 }
 
-                div { class: "adm-plugin-badges",
+                div { class: "flex items-center flex-wrap gap-[5px]",
                     span { class: "{src_cls}", "{src_lbl}" }
                     span { class: "{rt_cls}", "{rt_lbl}" }
                     span { class: "{st_cls}", "{st_lbl}" }
                 }
 
-                div { class: "adm-plugin-meta-grid",
-                    div { class: "adm-plugin-meta-item",
-                        span { class: "adm-plugin-meta-label", "{p.lbl_id}" }
-                        span { class: "adm-plugin-meta-value num", "{plugin.id}" }
+                div { class: "grid grid-cols-1 min-[961px]:grid-cols-2 gap-x-3 gap-y-2 px-[11px] py-[9px] rounded-(--radius) border border-border bg-sidebar",
+                    div { class: "flex flex-col gap-0.5 min-w-0",
+                        span { class: "text-[11px] text-muted-foreground", "{p.lbl_id}" }
+                        span { class: "text-xs font-medium truncate num", "{plugin.id}" }
                     }
-                    div { class: "adm-plugin-meta-item",
-                        span { class: "adm-plugin-meta-label", "{p.lbl_priority}" }
-                        span { class: "adm-plugin-meta-value num", "{plugin.priority}" }
+                    div { class: "flex flex-col gap-0.5 min-w-0",
+                        span { class: "text-[11px] text-muted-foreground", "{p.lbl_priority}" }
+                        span { class: "text-xs font-medium truncate num", "{plugin.priority}" }
                     }
                     if !plugin.author.trim().is_empty() {
-                        div { class: "adm-plugin-meta-item",
-                            span { class: "adm-plugin-meta-label", "{p.lbl_author}" }
-                            span { class: "adm-plugin-meta-value", "{plugin.author}" }
+                        div { class: "flex flex-col gap-0.5 min-w-0",
+                            span { class: "text-[11px] text-muted-foreground", "{p.lbl_author}" }
+                            span { class: "text-xs font-medium truncate", "{plugin.author}" }
                         }
                     }
-                    div { class: "adm-plugin-meta-item",
-                        span { class: "adm-plugin-meta-label", "{p.lbl_capture_rule}" }
-                        span { class: "adm-plugin-meta-value",
+                    div { class: "flex flex-col gap-0.5 min-w-0",
+                        span { class: "text-[11px] text-muted-foreground", "{p.lbl_capture_rule}" }
+                        span { class: "text-xs font-medium truncate",
                             if plugin.has_capture_rule { "{p.capture_rule_yes}" } else { "{p.capture_rule_no}" }
                         }
                     }
                     if let Some(ref homepage) = plugin.homepage {
-                        div { class: "adm-plugin-meta-item",
-                            span { class: "adm-plugin-meta-label", "{p.lbl_homepage}" }
-                            span { class: "adm-plugin-meta-value num", "{homepage}" }
+                        div { class: "flex flex-col gap-0.5 min-w-0",
+                            span { class: "text-[11px] text-muted-foreground", "{p.lbl_homepage}" }
+                            span { class: "text-xs font-medium truncate num", "{homepage}" }
                         }
                     }
                 }
 
                 if !plugin.capabilities.is_empty() {
-                    div { class: "adm-field",
-                        span { class: "adm-label", "{p.lbl_capabilities}" }
-                        div { class: "adm-plugin-badges",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        span { class: "text-[11.5px] font-semibold text-muted-foreground", "{p.lbl_capabilities}" }
+                        div { class: "flex items-center flex-wrap gap-[5px]",
                             for cap in plugin.capabilities.iter() {
-                                span { class: "adm-plugin-badge is-info", "{capability_label(p, *cap)}" }
+                                span { class: "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-status-info/40 bg-info-soft text-status-info", "{capability_label(p, *cap)}" }
                             }
                         }
                     }
                 }
 
                 if !plugin.host_patterns.is_empty() {
-                    div { class: "adm-field",
-                        span { class: "adm-label", "{p.lbl_host_patterns}" }
-                        div { class: "adm-plugin-badges",
+                    div { class: "flex flex-col gap-[5px] min-w-0",
+                        span { class: "text-[11.5px] font-semibold text-muted-foreground", "{p.lbl_host_patterns}" }
+                        div { class: "flex items-center flex-wrap gap-[5px]",
                             for pat in plugin.host_patterns.iter() {
-                                span { class: "adm-plugin-badge num", "{pat}" }
+                                span { class: "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-border bg-background text-muted-foreground num", "{pat}" }
                             }
                         }
                     }
@@ -141,12 +141,12 @@ pub fn PluginDetail(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element 
 
             // 2. Diagnostic Error Box
             if let Some(ref diag) = plugin.last_diagnostic {
-                section { class: "adm-plugin-diag-box", "data-testid": "plugin-diagnostic-box",
-                    div { class: "adm-rule-title-line",
+                section { class: "px-3 py-2.5 rounded-(--radius) border border-status-danger/45 bg-danger-soft text-status-danger flex flex-col gap-[5px]", "data-testid": "plugin-diagnostic-box",
+                    div { class: "flex items-center gap-[7px] flex-wrap text-[12.5px] font-semibold",
                         IconAlertTriangle { size: 15 }
                         span { "{p.diag_title}" }
                     }
-                    pre { class: "adm-plugin-diag-pre", "{diag}" }
+                    pre { class: "m-0 font-mono text-[11.5px] whitespace-pre-wrap wrap-break-word", "{diag}" }
                 }
             }
 
@@ -165,12 +165,12 @@ pub fn PluginDetail(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element 
                     schema,
                 }
             } else {
-                section { class: "adm-settings-card", "data-testid": "plugin-no-settings",
-                    h3 { class: "adm-settings-card-title",
+                section { class: "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]", "data-testid": "plugin-no-settings",
+                    h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                         IconSliders { size: 15 }
                         span { "{p.sec_settings}" }
                     }
-                    p { class: "adm-field-hint", "{p.no_settings_schema}" }
+                    p { class: "text-[11px] text-muted-foreground", "{p.no_settings_schema}" }
                 }
             }
         }
@@ -194,11 +194,23 @@ fn render_permissions_panel(
     let can_revoke = !is_builtin && (has_approved || (!is_pending && plugin.permissions.has_sensitive_permissions()));
 
     let (badge_lbl, badge_cls, desc) = if is_pending {
-        (p.perm_pending_badge, "adm-plugin-badge is-warn", p.perm_pending_desc)
+        (
+            p.perm_pending_badge,
+            "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-status-warn/45 bg-warning-soft text-status-warn",
+            p.perm_pending_desc,
+        )
     } else if is_builtin {
-        (p.perm_builtin_badge, "adm-plugin-badge is-info", p.perm_builtin_desc)
+        (
+            p.perm_builtin_badge,
+            "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-status-info/40 bg-info-soft text-status-info",
+            p.perm_builtin_desc,
+        )
     } else {
-        (p.perm_approved_badge, "adm-plugin-badge is-ok", p.perm_approved_desc)
+        (
+            p.perm_approved_badge,
+            "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-status-ok/40 bg-accent-soft text-status-ok",
+            p.perm_approved_desc,
+        )
     };
 
     let perms = &plugin.permissions;
@@ -212,28 +224,28 @@ fn render_permissions_panel(
     rsx! {
         section {
             class: if is_pending {
-                "adm-settings-card adm-plugin-perm-card"
+                "px-4 py-3.5 rounded-lg border border-status-warn/45 bg-warning-soft/55 text-card-foreground flex flex-col gap-[11px]"
             } else {
-                "adm-settings-card"
+                "px-4 py-3.5 rounded-lg border border-border bg-card text-card-foreground flex flex-col gap-[11px]"
             },
             "data-testid": "plugin-permissions-panel",
-            div { class: "adm-settings-card-head",
-                h3 { class: "adm-settings-card-title",
+            div { class: "flex items-start justify-between gap-2.5 flex-wrap",
+                h3 { class: "m-0 text-[13.5px] font-semibold inline-flex items-center gap-[7px]",
                     IconShield { size: 15 }
                     span { "{p.perm_panel_title}" }
                 }
                 span { class: "{badge_cls}", "{badge_lbl}" }
             }
-            p { class: "adm-settings-card-desc", "{desc}" }
+            p { class: "mt-0.5 mb-0 text-xs text-muted-foreground", "{desc}" }
 
             if let Some(ref net) = perms.network {
                 if !net.domains.is_empty() {
-                    div { class: "adm-plugin-perm-group", "data-testid": "perm-network-domains",
-                        span { class: "adm-plugin-perm-title", "{p.perm_network_title}" }
-                        span { class: "adm-field-hint", "{p.perm_network_desc}" }
-                        div { class: "adm-plugin-badges",
+                    div { class: "px-2.5 py-2 rounded-(--radius) border border-border bg-card flex flex-col gap-[5px]", "data-testid": "perm-network-domains",
+                        span { class: "text-xs font-semibold", "{p.perm_network_title}" }
+                        span { class: "text-[11px] text-muted-foreground", "{p.perm_network_desc}" }
+                        div { class: "flex items-center flex-wrap gap-[5px]",
                             for domain in net.domains.iter() {
-                                span { class: "adm-plugin-badge num", "{domain}" }
+                                span { class: "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-border bg-background text-muted-foreground num", "{domain}" }
                             }
                         }
                     }
@@ -242,9 +254,9 @@ fn render_permissions_panel(
 
             if let Some(ref fs) = perms.fs {
                 if fs.plugin_data || fs.download_artifacts {
-                    div { class: "adm-plugin-perm-group", "data-testid": "perm-fs-scopes",
-                        span { class: "adm-plugin-perm-title", "{p.perm_fs_title}" }
-                        ul { class: "adm-plugin-perm-list",
+                    div { class: "px-2.5 py-2 rounded-(--radius) border border-border bg-card flex flex-col gap-[5px]", "data-testid": "perm-fs-scopes",
+                        span { class: "text-xs font-semibold", "{p.perm_fs_title}" }
+                        ul { class: "m-0 pl-4 list-disc text-[11.5px] text-foreground flex flex-col gap-0.5",
                             if fs.plugin_data {
                                 li { "{p.perm_fs_plugin_data}" }
                             }
@@ -258,12 +270,12 @@ fn render_permissions_panel(
 
             if let Some(ref proc_perm) = perms.process {
                 if !proc_perm.programs.is_empty() {
-                    div { class: "adm-plugin-perm-group", "data-testid": "perm-process-programs",
-                        span { class: "adm-plugin-perm-title", "{p.perm_process_title}" }
-                        span { class: "adm-field-hint", "{p.perm_process_desc}" }
-                        div { class: "adm-plugin-badges",
+                    div { class: "px-2.5 py-2 rounded-(--radius) border border-border bg-card flex flex-col gap-[5px]", "data-testid": "perm-process-programs",
+                        span { class: "text-xs font-semibold", "{p.perm_process_title}" }
+                        span { class: "text-[11px] text-muted-foreground", "{p.perm_process_desc}" }
+                        div { class: "flex items-center flex-wrap gap-[5px]",
                             for prog in proc_perm.programs.iter() {
-                                span { class: "adm-plugin-badge num", "{prog}" }
+                                span { class: "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-border bg-background text-muted-foreground num", "{prog}" }
                             }
                         }
                     }
@@ -272,12 +284,12 @@ fn render_permissions_panel(
 
             if let Some(ref pub_perm) = perms.publish {
                 if !pub_perm.platforms.is_empty() {
-                    div { class: "adm-plugin-perm-group", "data-testid": "perm-publish-platforms",
-                        span { class: "adm-plugin-perm-title", "{p.perm_publish_title}" }
-                        span { class: "adm-field-hint", "{p.perm_publish_desc}" }
-                        div { class: "adm-plugin-badges",
+                    div { class: "px-2.5 py-2 rounded-(--radius) border border-border bg-card flex flex-col gap-[5px]", "data-testid": "perm-publish-platforms",
+                        span { class: "text-xs font-semibold", "{p.perm_publish_title}" }
+                        span { class: "text-[11px] text-muted-foreground", "{p.perm_publish_desc}" }
+                        div { class: "flex items-center flex-wrap gap-[5px]",
                             for plat in pub_perm.platforms.iter() {
-                                span { class: "adm-plugin-badge num", "{plat}" }
+                                span { class: "inline-flex items-center gap-1 text-[10.5px] font-semibold px-[7px] py-px rounded-full border border-border bg-background text-muted-foreground num", "{plat}" }
                             }
                         }
                     }
@@ -285,10 +297,10 @@ fn render_permissions_panel(
             }
 
             if can_approve || can_revoke {
-                div { class: "adm-plugin-form-footer",
+                div { class: "flex items-center justify-end gap-2 pt-1.5 border-t border-border",
                     if can_revoke {
                         button {
-                            class: "adm-btn adm-btn-danger-ghost",
+                            class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-transparent bg-transparent text-status-danger text-[12.5px] font-medium whitespace-nowrap transition-colors hover:bg-danger-soft hover:border-status-danger/35 disabled:opacity-50 disabled:cursor-not-allowed",
                             "data-testid": "btn-revoke-plugin-permissions",
                             onclick: move |_| {
                                 let pid = pid_revoke.clone();
@@ -320,7 +332,7 @@ fn render_permissions_panel(
                     }
                     if can_approve {
                         button {
-                            class: "adm-btn adm-btn-primary",
+                            class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed",
                             "data-testid": "btn-approve-plugin-permissions",
                             onclick: move |_| {
                                 let pid = pid_approve.clone();

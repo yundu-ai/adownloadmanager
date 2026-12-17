@@ -43,13 +43,13 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             (s.table.empty_title, s.table.empty_subtitle)
         };
         return rsx! {
-            div { class: "adm-empty", "data-testid": "task-empty-state",
-                div { class: "adm-empty-icon", IconArrowDown { size: 22 } }
-                h3 { class: "adm-empty-title", "{title}" }
-                p { class: "adm-empty-sub", "{sub}" }
+            div { class: "flex-1 flex flex-col items-center justify-center gap-2.5 px-6 py-10 text-center", "data-testid": "task-empty-state",
+                div { class: "w-12 h-12 rounded-xl bg-accent-soft text-primary flex items-center justify-center", IconArrowDown { size: 22 } }
+                h3 { class: "m-0 text-[15px] font-semibold", "{title}" }
+                p { class: "m-0 max-w-[380px] text-[12.5px] text-muted-foreground", "{sub}" }
                 if total_tasks > 0 && has_active_filter {
                     button {
-                        class: "adm-btn adm-btn-subtle",
+                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-(--radius) border border-border bg-card text-foreground text-[12.5px] font-medium whitespace-nowrap hover:bg-accent transition-colors",
                         onclick: move |_| {
                             let mut st = state.write();
                             st.filter = SidebarFilter::All;
@@ -59,7 +59,7 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                     }
                 } else {
                     button {
-                        class: "adm-btn adm-btn-primary",
+                        class: "inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-(--radius) border border-primary/80 bg-primary text-primary-foreground text-[12.5px] font-semibold whitespace-nowrap hover:bg-primary/90 transition-colors",
                         onclick: move |_| {
                             state.write().open_dialog(ActiveDialog::AddDownload { initial_url: None });
                         },
@@ -75,7 +75,7 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
 
     rsx! {
         div {
-            class: "adm-table-pane",
+            class: "flex-1 min-w-0 flex flex-col overflow-hidden outline-none",
             tabindex: "0",
             "data-testid": "task-table-wrap",
             onkeydown: move |evt| {
@@ -108,15 +108,15 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
             },
 
             // Compact Table Header Controls Strip (Columns Customizer)
-            div { class: "adm-table-controls",
-                span { class: "adm-table-controls-info num",
+            div { class: "h-[34px] shrink-0 px-3 flex items-center justify-between gap-2 bg-background border-b border-border",
+                span { class: "text-[11.5px] text-muted-foreground num",
                     if !selected_ids.is_empty() {
                         "{s.table.selected_prefix}: {selected_ids.len()}"
                     }
                 }
-                div { class: "adm-popover-anchor",
+                div { class: "relative inline-flex items-center",
                     button {
-                        class: "adm-btn adm-btn-subtle adm-btn-xs",
+                        class: "inline-flex items-center justify-center gap-1 h-6 px-[7px] rounded-(--radius) border border-border bg-card text-foreground text-[11.5px] font-medium whitespace-nowrap hover:bg-accent transition-colors",
                         "data-testid": "btn-customize-columns",
                         onclick: move |evt| {
                             evt.stop_propagation();
@@ -134,14 +134,14 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
 
             // Scrollable 13-Column Table
             div {
-                class: "adm-table-wrap",
+                class: "flex-1 min-h-0 overflow-auto",
                 onclick: move |_| {
                     if *columns_open.read() {
                         columns_open.set(false);
                     }
                 },
                 table {
-                    class: "adm-table",
+                    class: "w-full border-collapse table-fixed",
                     style: "min-width: {total_width}px;",
                     "data-testid": "task-table",
                     thead {
@@ -159,6 +159,7 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                     rsx! {
                                         th {
                                             key: "th-{col_key}",
+                                            class: "group sticky top-0 z-2 h-9 px-3 text-left text-[11.5px] font-semibold text-muted-foreground bg-sidebar border-b border-border whitespace-nowrap",
                                             style: "width: {width}px;",
                                             "data-col-key": "{col_key}",
                                             draggable: "true",
@@ -176,9 +177,9 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                                 }
                                                 dragged_col.set(None);
                                             },
-                                            div { class: "adm-th-inner",
+                                            div { class: "flex items-center justify-between gap-1 w-full min-w-0",
                                                 button {
-                                                    class: "adm-th-btn",
+                                                    class: "flex-1 min-w-0 inline-flex items-center gap-1 border-0 bg-transparent p-0 text-inherit font-inherit truncate hover:text-foreground",
                                                     "data-testid": "th-sort-{col_key}",
                                                     onclick: move |_| {
                                                         if let Some(sc) = sort_variant {
@@ -191,7 +192,7 @@ pub fn TaskTable(mut state: Signal<DesktopState>, ipc: IpcHandle) -> Element {
                                                     }
                                                 }
                                                 button {
-                                                    class: "adm-col-resize-handle",
+                                                    class: "w-2 h-5 shrink-0 p-0 border-0 border-r-2 border-transparent bg-transparent cursor-col-resize transition-colors group-hover:border-r-primary hover:border-r-primary",
                                                     title: "{s.table.width_wide}",
                                                     onclick: move |evt| {
                                                         evt.stop_propagation();
