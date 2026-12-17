@@ -27,10 +27,7 @@ export function Footer({ isHome }: { isHome: boolean }) {
         {isHome ? (
           <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-border bg-card p-[clamp(1.5rem,1rem+2vw,3rem)] md:flex-row md:items-center">
             <div className="flex max-w-xl flex-col gap-2">
-              <h2
-                id="close-h"
-                className="text-(length:--text-section) font-semibold tracking-tight text-foreground"
-              >
+              <h2 id="close-h" className="text-(length:--text-section) font-semibold tracking-tight text-foreground">
                 {t("footer.closeTitle")}
               </h2>
               <p className="text-sm leading-relaxed text-muted-foreground">{t("footer.closeLead")}</p>

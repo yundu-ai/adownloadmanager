@@ -23,8 +23,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
+          cache: "pnpm"
+      - name: Install Dependencies (Frozen Lockfile)
+        run: pnpm install --frozen-lockfile
       - name: Build & Test Dual-Target MV3 Extension
         run: node apps/extension/build.mjs && node --test 'apps/extension/**/*.test.mjs'

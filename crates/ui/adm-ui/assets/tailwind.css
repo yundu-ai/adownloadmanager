@@ -186,7 +186,7 @@
   .left-0 {
     left: 0px;
   }
-  .z-\[2\] {
+  .z-2 {
     z-index: 2;
   }
   .container {
@@ -413,17 +413,17 @@
   .rounded-\[4px\] {
     border-radius: 4px;
   }
-  .rounded-\[var\(--radius-lg\)\] {
-    border-radius: var(--radius-lg);
-  }
-  .rounded-\[var\(--radius-md\)\] {
-    border-radius: var(--radius-md);
-  }
-  .rounded-\[var\(--radius-xl\)\] {
-    border-radius: var(--radius-xl);
-  }
   .rounded-full {
     border-radius: calc(infinity * 1px);
+  }
+  .rounded-lg {
+    border-radius: var(--radius-lg);
+  }
+  .rounded-md {
+    border-radius: var(--radius-md);
+  }
+  .rounded-xl {
+    border-radius: var(--radius-xl);
   }
   .border {
     border-style: var(--tw-border-style);
@@ -723,7 +723,7 @@
     --tw-tracking: 0.04em;
     letter-spacing: 0.04em;
   }
-  .break-words {
+  .wrap-break-word {
     overflow-wrap: break-word;
   }
   .whitespace-nowrap {
@@ -784,19 +784,19 @@
     transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
     transition-duration: var(--tw-duration, var(--default-transition-duration));
   }
-  .duration-\[140ms\] {
+  .duration-140 {
     --tw-duration: 140ms;
     transition-duration: 140ms;
   }
-  .duration-\[240ms\] {
+  .duration-240 {
     --tw-duration: 240ms;
     transition-duration: 240ms;
   }
-  .duration-\[260ms\] {
+  .duration-260 {
     --tw-duration: 260ms;
     transition-duration: 260ms;
   }
-  .ease-\[var\(--ease-out\)\] {
+  .ease-out {
     --tw-ease: var(--ease-out);
     transition-timing-function: var(--ease-out);
   }
@@ -850,6 +850,9 @@
   .active\:scale-\[0\.99\]:active {
     scale: 0.99;
   }
+  :where([data-reduced-motion="true"]) .in-data-\[reduced-motion\=true\]\:animate-none {
+    animation: none;
+  }
   @media (prefers-reduced-motion: reduce) {
     .motion-reduce\:animate-none {
       animation: none;
@@ -881,9 +884,6 @@
     :is(:where(.group)[data-mobile-detail="true"] .max-\[960px\]\:group-data-\[mobile-detail\=true\]\:inline-flex) {
       display: inline-flex;
     }
-  }
-  [data-reduced-motion=true] .\[\[data-reduced-motion\=true\]_\&\]\:animate-none {
-    animation: none;
   }
 }
 :root, [data-theme="dark"], [data-theme="system"] {

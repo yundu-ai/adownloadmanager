@@ -217,10 +217,7 @@ export function Navbar({ user, isHome }: NavbarProps) {
                 </Button>
               }
             />
-            <SheetContent
-              side="right"
-              className="w-[min(20rem,88vw)] pbe-[calc(1rem+env(safe-area-inset-bottom,0px))]"
-            >
+            <SheetContent side="right" className="w-[min(20rem,88vw)] pbe-[calc(1rem+env(safe-area-inset-bottom,0px))]">
               <SheetHeader>
                 <SheetTitle>
                   <BrandLogo variant="lockup" className="h-5" />
