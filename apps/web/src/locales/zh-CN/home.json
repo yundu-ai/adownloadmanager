@@ -1,5 +1,5 @@
 {
-  "pillVersion": "v0.1.0",
+  "pillVersion": "v0.1.1",
   "pillNote": "9 个 Rust crate",
   "h1": "纯 Rust 桌面多段下载管理器",
   "lead": "ADM 通过 8 路动态工作窃取并发传输，以纯 Rust 无损封装 HLS/DASH 为 MP4，原生运行于 macOS、Windows 与 Linux。",

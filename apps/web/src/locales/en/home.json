@@ -1,5 +1,5 @@
 {
-  "pillVersion": "v0.1.0",
+  "pillVersion": "v0.1.1",
   "pillNote": "9 Rust crates",
   "h1": "Rust download manager for desktop",
   "lead": "ADM splits files across 8 work-stealing connections, remuxes HLS and DASH streams to MP4 in pure Rust, and runs natively on macOS, Windows and Linux.",
