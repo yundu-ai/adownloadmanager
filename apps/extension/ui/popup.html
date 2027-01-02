@@ -55,6 +55,7 @@
       class="feedback [&.error]:border-ext-danger mb-1.5 rounded-md border border-green-500 bg-green-950 px-2 py-1.5 text-[11px] text-green-100 [&.error]:bg-red-950 [&.error]:text-red-200"
       hidden
     ></div>
+    <div id="endpoint-panel"></div>
 
     <div class="section border-ext-surface mt-3 border-t pt-2">
       <h3 id="sec-media" class="m-0 mb-2 flex items-center justify-between text-sm font-bold">
@@ -75,6 +76,7 @@
       <div id="tasks"></div>
     </div>
 
+    <script src="../background/endpoints.js"></script>
     <script src="../media/rules_engine.js"></script>
     <script src="../media/capture_engine.js"></script>
     <script src="../media/stream_pairing.js"></script>
@@ -84,6 +86,7 @@
     <script src="../subtitles/sniffer.js"></script>
     <script src="../subtitles/panel_model.js"></script>
     <script src="../subtitles/panel_renderer.js"></script>
+    <script src="endpoint_panel.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

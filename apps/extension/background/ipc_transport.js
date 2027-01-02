@@ -38,9 +38,34 @@ class AdmIpcTransport {
     this.seq = 1
     this.pending = new Map()
     this.authToken = null
+    this.endpointMode = "auto"
+    this.customTarget = null
+    this.lastError = null
+    this.lastNativeError = null
     this.keepaliveTimer = null
     this.reconnectTimer = null
     this.connectEpoch = 0
+  }
+
+  setEndpointTarget(target) {
+    if (target && typeof target.wsUrl === "string" && target.wsUrl.trim() && typeof target.authToken === "string" && target.authToken.trim()) {
+      this.endpointMode = "custom"
+      this.customTarget = {
+        id: target.id || null,
+        name: target.name || target.wsUrl.trim(),
+        wsUrl: target.wsUrl.trim(),
+        authToken: target.authToken.trim(),
+      }
+      this.wsUrl = this.customTarget.wsUrl
+      this.authToken = this.customTarget.authToken
+    } else {
+      this.endpointMode = "auto"
+      this.customTarget = null
+      this.wsUrl = this.defaultWsUrl
+      this.authToken = null
+    }
+    this.lastError = null
+    this.lastNativeError = null
   }
 
   async restoreSessionAuth() {
@@ -58,6 +83,7 @@ class AdmIpcTransport {
   }
 
   setAuthConfig(authToken, wsUrl) {
+    if (this.endpointMode === "custom") return
     if (typeof authToken === "string" && authToken.trim()) {
       this.authToken = authToken.trim()
     }
@@ -87,6 +113,20 @@ class AdmIpcTransport {
   async connect() {
     const epoch = ++this.connectEpoch
     this.disconnect({ keepEpoch: true })
+
+    if (this.endpointMode === "custom" && this.customTarget) {
+      this.wsUrl = this.customTarget.wsUrl
+      this.authToken = this.customTarget.authToken
+      const wsOk = await this.tryWebSocket(2000, epoch)
+      if (epoch !== this.connectEpoch) return
+      if (!wsOk) {
+        this.mode = "disconnected"
+        this.lastError = `WebSocket connection failed (${this.wsUrl})`
+        this.scheduleReconnect()
+      }
+      return
+    }
+
     await this.restoreSessionAuth()
     if (epoch !== this.connectEpoch) return
 
@@ -162,6 +202,8 @@ class AdmIpcTransport {
   attachActiveWebSocket(ws) {
     this.ws = ws
     this.mode = "ws"
+    this.lastError = null
+    this.lastNativeError = null
     ws.onmessage = (ev) => {
       try {
         this.dispatchIncoming(JSON.parse(ev.data))
@@ -207,10 +249,14 @@ class AdmIpcTransport {
       this.mode = "native"
       port.onMessage.addListener((env) => this.dispatchIncoming(env))
       port.onDisconnect.addListener(() => {
+        const rawErr = typeof chrome !== "undefined" ? chrome?.runtime?.lastError : null
+        const lastError = rawErr ? rawErr.message || String(rawErr) : null
         if (this.port === port) {
           this.port = null
           this.mode = "disconnected"
-          this.rejectAllPending("native host disconnected")
+          this.lastNativeError = lastError
+          this.lastError = lastError
+          this.rejectAllPending(lastError || "native host disconnected")
           this.onDisconnect?.()
           this.scheduleReconnect()
         }

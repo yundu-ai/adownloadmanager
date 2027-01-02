@@ -1,6 +1,7 @@
 pub mod js;
 #[cfg(test)]
 mod js_tests;
+pub mod sidecar;
 pub mod ts;
 #[cfg(feature = "wasm-runtime")]
 pub mod wasm;
@@ -133,6 +134,7 @@ pub fn invoke_hook_with_timeout(
         EntryPayload::WasmBytes(bytes) => {
             wasm::invoke_wasm_hook(bytes, hook, request, bridge, clamped)
         }
+        EntryPayload::Sidecar(spec) => sidecar::invoke_sidecar_hook(spec, hook, request, clamped),
     }
 }
 

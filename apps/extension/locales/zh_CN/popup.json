@@ -36,5 +36,6 @@
   "opt_video_only": "仅视频（无声）",
   "status_ws": "WebSocket 已连接",
   "status_native": "Native 通道已连接",
+  "btn_download_subtitle": "下载字幕",
   "status_disconnected": "未连接"
 }

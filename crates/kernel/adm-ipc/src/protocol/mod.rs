@@ -34,8 +34,12 @@ pub use plugin::{
     PluginFsPermissionDto, PluginNetworkPermissionDto, PluginPermissionsDto,
     PluginProcessPermissionDto, PluginPublishPermissionDto, PluginResolveUrlRequestDto,
     PluginResolveUrlResponseDto, PluginResolveUrlResultDto, PluginRuntimeKind, PluginSourceKind,
-    PluginStatus, PluginSummaryDto, PluginsListPayload, RevokePluginPermissionsRequest,
-    SetPluginEnabledRequest, UpdatePluginSettingsRequest,
+    PluginStatus, PluginSubtitleFetchRequestDto, PluginSubtitleFetchResponseDto,
+    PluginSubtitleTrackPayloadDto, PluginSummaryDto, PluginTransferCanHandleRequestDto,
+    PluginTransferCanHandleResponseDto, PluginTransferExecuteRequestDto,
+    PluginTransferExecuteResponseDto, PluginTransferProgressDto, PluginTrustTier,
+    PluginsListPayload, RevokePluginPermissionsRequest, SetPluginEnabledRequest,
+    UpdatePluginSettingsRequest,
 };
 pub use publish::{
     AuthStatus, CreatePublishAccountRequest, DouyinVideoListResult, ListDouyinVideosRequest,

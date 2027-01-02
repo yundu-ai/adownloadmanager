@@ -20,6 +20,9 @@
   "btn_download_selected": {
     "message": "按所选下载"
   },
+  "btn_download_subtitle": {
+    "message": "下载字幕"
+  },
   "btn_hide_quality": {
     "message": "收起选项"
   },
@@ -137,6 +140,9 @@
   "panel_offer_opened": {
     "message": "已在 ADM 中打开下载确认弹窗"
   },
+  "panel_original_quality": {
+    "message": "原始画质"
+  },
   "panel_probing": {
     "message": "正在探测流媒体清晰度..."
   },
@@ -149,11 +155,26 @@
   "panel_streams_header": {
     "message": "已检测到多个流与媒体文件"
   },
+  "panel_subtitle_badge": {
+    "message": "字幕"
+  },
+  "panel_subtitle_download_failed": {
+    "message": "字幕下载失败"
+  },
+  "panel_subtitle_downloaded": {
+    "message": "字幕已下载"
+  },
   "panel_subtitle_label": {
     "message": "字幕"
   },
+  "panel_subtitle_link_invalid": {
+    "message": "字幕链接已失效，请使用 DownSub 兜底获取"
+  },
   "panel_subtitle_none": {
     "message": "字幕：无"
+  },
+  "panel_vod_badge": {
+    "message": "点播"
   },
   "popup_title": {
     "message": "ADM 下载器"

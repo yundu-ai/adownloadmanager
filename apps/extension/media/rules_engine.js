@@ -1,5 +1,10 @@
 // Pure-JS rules engine shared across ADM extension Service Worker, Content Scripts, and Node tests.
 ;(function (root) {
+  function resolveProbeLive(probeResult, fallbackEntry) {
+    if (probeResult && typeof probeResult.is_live === "boolean") return probeResult.is_live
+    return Boolean(fallbackEntry?.isLive)
+  }
+
   const MEDIA_MIME_MAP = {
     "application/vnd.apple.mpegurl": "hls",
     "application/x-mpegurl": "hls",
@@ -277,7 +282,7 @@
 
     const defaultAudio = probeResult.audio_tracks?.[0] || null
     const defaultSub = probeResult.subtitle_tracks?.[0] || null
-    const isLive = Boolean(probeResult.is_live || fallbackEntry?.isLive)
+    const isLive = resolveProbeLive(probeResult, fallbackEntry)
     const items = []
     for (const v of probeResult.video_variants || []) {
       const est = formatBytesShort(v.estimated_bytes)
@@ -323,7 +328,7 @@
       return {
         hasProbe: true,
         drmProtected: true,
-        isLive: Boolean(probeResult.is_live || fallbackEntry?.isLive),
+        isLive: resolveProbeLive(probeResult, fallbackEntry),
         drmMessage: probeResult.drm_message || "受 DRM 保护，无法下载 / DRM protected, cannot download",
         suggestedTitle: probeResult.suggested_title || fallbackEntry?.pageTitle || "video.mp4",
         manifestUrl: probeResult.manifest_url || fallbackEntry?.mediaUrl || "",
@@ -367,7 +372,7 @@
     return {
       hasProbe: true,
       drmProtected: false,
-      isLive: Boolean(probeResult.is_live || fallbackEntry?.isLive),
+      isLive: resolveProbeLive(probeResult, fallbackEntry),
       drmMessage: null,
       suggestedTitle: probeResult.suggested_title || fallbackEntry?.pageTitle || "video.mp4",
       manifestUrl: probeResult.manifest_url || fallbackEntry?.mediaUrl || "",

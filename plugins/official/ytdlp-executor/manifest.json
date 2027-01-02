@@ -1,0 +1,44 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 2,
+  "id": "official.ytdlp-executor",
+  "name": "yt-dlp Media Transfer Executor",
+  "version": "1.0.0",
+  "description": "Official transfer executor plugin matching mainstream video platform page URLs and delegating download execution to yt-dlp.",
+  "author": "ADM Contributors",
+  "license": "MIT",
+  "engines": {
+    "adm": ">=0.1.0"
+  },
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 10,
+  "host_patterns": ["*"],
+  "capabilities": ["transfer_executor"],
+  "provides": ["transfer.executor"],
+  "requires_tools": ["yt-dlp"],
+  "permissions": {
+    "process": {
+      "programs": ["yt-dlp"]
+    }
+  },
+  "settings_schema": {
+    "type": "object",
+    "properties": {
+      "extra_domains": {
+        "type": "array",
+        "title": "Extra Supported Domains",
+        "description": "Additional domains routed to yt-dlp.",
+        "items": { "type": "string" },
+        "default": []
+      },
+      "disabled_domains": {
+        "type": "array",
+        "title": "Disabled Domains",
+        "description": "Domains excluded from yt-dlp routing.",
+        "items": { "type": "string" },
+        "default": []
+      }
+    }
+  }
+}

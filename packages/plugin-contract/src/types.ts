@@ -1,9 +1,16 @@
 export type JsonPrimitive = string | number | boolean | null
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
 
-export type PluginRuntime = "declarative" | "js" | "ts" | "wasm"
+export type PluginRuntime = "declarative" | "js" | "ts" | "wasm" | "sidecar"
 
-export type PluginCapability = "capture" | "resolve_url" | "download_hooks" | "publish" | "ui"
+export type PluginCapability =
+  | "capture"
+  | "resolve_url"
+  | "download_hooks"
+  | "transfer_executor"
+  | "subtitle_provider"
+  | "publish"
+  | "ui"
 
 export type PluginRiskLevel = "safe" | "review_required"
 
@@ -49,7 +56,7 @@ export interface PluginSettingsSchema {
 
 export interface PluginManifest {
   $schema?: string
-  schema_version: 1
+  schema_version: 1 | 2
   id: string
   name: string
   version: string
@@ -64,6 +71,19 @@ export interface PluginManifest {
   permissions?: PluginPermissions
   capture?: Record<string, JsonValue>
   settings_schema?: PluginSettingsSchema
+  license?: string
+  engines?: { adm?: string }
+  wit_version?: "0.1.0" | "0.2.0"
+  provides?: string[]
+  dependencies?: Record<string, string>
+  optional_dependencies?: Record<string, string>
+  requires_tools?: string[]
+  sidecar?: {
+    command: string
+    args?: string[]
+    env_allowlist?: string[]
+  }
+  integrity?: string
 }
 
 export interface SensitivePermissionFinding {

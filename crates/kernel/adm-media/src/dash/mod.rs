@@ -159,6 +159,7 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
 
     let mut scope_stack: Vec<String> = Vec::new();
     let mut reading_base_url = false;
+    let mut base_url_buf = String::new();
     let mut tracks: Vec<DashTrack> = Vec::new();
     let mut all_drm: Vec<String> = Vec::new();
     let mut buf = Vec::new();
@@ -180,7 +181,10 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
                             minimum_update_period_secs = parse_iso8601_duration(&p);
                         }
                     }
-                    "BaseURL" => reading_base_url = true,
+                    "BaseURL" => {
+                        reading_base_url = true;
+                        base_url_buf.clear();
+                    }
                     "AdaptationSet" => {
                         adapt_mime = xml_attr(e, "mimeType");
                         adapt_content_type = xml_attr(e, "contentType");
@@ -294,27 +298,41 @@ pub fn parse_mpd(xml: &str, mpd_url: &str) -> Result<DashManifest, DashError> {
             }
             Event::Text(e) => {
                 if reading_base_url {
-                    let val = e.unescape().unwrap_or_default().trim().to_string();
-                    if !val.is_empty() {
-                        let parent = scope_stack.iter().rev().nth(1).map(String::as_str).unwrap_or("");
-                        match parent {
-                            "Representation" => {
-                                if let Some(rep) = current_rep.as_mut() {
-                                    rep.base_url = Some(val);
-                                }
-                            }
-                            "AdaptationSet" => adapt_base_url = Some(val),
-                            "Period" => period_base_url = Some(val),
-                            "MPD" => mpd_base_url = Some(val),
-                            _ => {}
-                        }
+                    base_url_buf.push_str(&e.xml10_content());
+                }
+            }
+            Event::GeneralRef(e) => {
+                if reading_base_url {
+                    if let Ok(Some(ch)) = e.resolve_char_ref() {
+                        base_url_buf.push(ch);
+                    } else if let Some(s) = quick_xml::escape::resolve_xml_entity(e.as_ref()) {
+                        base_url_buf.push_str(s);
                     }
                 }
             }
             Event::End(ref e) => {
                 let tag = local_name(e.name().as_ref());
                 match tag.as_str() {
-                    "BaseURL" => reading_base_url = false,
+                    "BaseURL" => {
+                        reading_base_url = false;
+                        let val = base_url_buf.trim().to_string();
+                        base_url_buf.clear();
+                        if !val.is_empty() {
+                            let parent =
+                                scope_stack.iter().rev().nth(1).map(String::as_str).unwrap_or("");
+                            match parent {
+                                "Representation" => {
+                                    if let Some(rep) = current_rep.as_mut() {
+                                        rep.base_url = Some(val);
+                                    }
+                                }
+                                "AdaptationSet" => adapt_base_url = Some(val),
+                                "Period" => period_base_url = Some(val),
+                                "MPD" => mpd_base_url = Some(val),
+                                _ => {}
+                            }
+                        }
+                    }
                     "SegmentTemplate" => {
                         if let Some(tmpl) = current_template.take() {
                             if let Some(rep) = current_rep.as_mut() {

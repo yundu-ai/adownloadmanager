@@ -1,301 +1,209 @@
-use adm_ipc::batch_io::normalize_url_for_dedup;
-use adm_ipc::MessageBody;
-use dioxus::desktop::DesktopContext;
-use dioxus::html::HasFileData;
-use dioxus::prelude::*;
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+//! Independent frameless always-on-top Floating Drop Target OS child window supporting
+//! `ExternalDrop` file/URL capture, frameless window dragging (`drag_window`), live aggregate
+//! speed display, Speed Limiter toggle, focus main window, and hide drop target.
 
-use crate::i18n::tr;
-use crate::icons::{IconClipboard, IconTarget, IconX};
-use crate::native_ops::{
-    extract_urls_from_drop_parts, extract_urls_from_drop_text, extract_urls_from_link_file,
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use adm_desktop_core::format::format_speed;
+use adm_desktop_core::native_ops::{extract_urls_from_drop_text, extract_urls_from_link_file};
+use adm_desktop_core::window_types::{WindowHostCommand, WindowKey};
+use adm_ipc::{MessageBody, OfferDownloadRequest};
+use ironside_core::component::{
+    BuildContext, ClipboardText, Component, DropPayload, Event, EventPropagation, ExternalDropKind,
+    WidgetNode,
 };
-use crate::window_ops::read_clipboard_text;
-use crate::windows::{
-    use_child_window_state, WindowBridge, WindowHostCommand, WindowKey, WindowShell,
+use ironside_core::geometry::Insets;
+use ironside_core::style::{
+    Border, BorderStyle, FlexAlign, FlexDirection, FlexLayout, LayoutMode, Style,
+};
+use ironside_core::text::TextEditor;
+use ironside_reactivity::Signal;
+use ironside_widget::{TextInput, current_theme_tokens};
+
+use crate::context::AppCtx;
+use crate::ui::kit::{
+    body_text, hstack, muted_text, primary_button, status_badge, subtle_button, title_text, vstack,
 };
 
-#[derive(Clone, PartialEq)]
-enum DropFeedback {
-    Idle,
-    Captured(usize),
-    NoValidUrl,
+pub struct DropTargetWindow {
+    pub ctx: AppCtx,
+    manual_url: Signal<TextEditor>,
+    feedback: Signal<Option<String>>,
+    hovering: Signal<bool>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct QuickMenuPos {
-    x: f32,
-    y: f32,
-}
+impl DropTargetWindow {
+    pub fn new(ctx: AppCtx) -> Self {
+        Self {
+            ctx,
+            manual_url: Signal::new(TextEditor::new()),
+            feedback: Signal::new(None),
+            hovering: Signal::new(false),
+        }
+    }
 
-#[component]
-pub fn DropTargetWindow(bridge: WindowBridge) -> Element {
-    let state = use_child_window_state(&bridge, WindowKey::DropTarget);
-    let desktop_opt = use_hook(try_consume_context::<DesktopContext>);
-    let ipc = bridge.ipc();
-
-    let mut drag_over = use_signal(|| false);
-    let mut url_input = use_signal(String::new);
-    let mut feedback = use_signal(|| DropFeedback::Idle);
-    let mut feedback_seq = use_signal(|| 0u64);
-    let mut ctx_menu = use_signal(|| Option::<QuickMenuPos>::None);
-
-    let snap = state.read();
-    let lang = snap.ui.language;
-    let limiter_enabled = snap.settings.speed_limiter_enabled;
-    drop(snap);
-
-    let s = tr(lang);
-    let w = s.windows;
-
-    let zone_class = match (
-        *drag_over.read(),
-        matches!(*feedback.read(), DropFeedback::Captured(_)),
-    ) {
-        (true, _) => "mx-2 mb-1 mt-1.5 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-md border-[1.5px] border-dashed border-primary bg-accent-soft px-2 py-1.5 text-center ring-[3px] ring-accent-soft animate-pulse transition-all duration-150",
-        (false, true) => "mx-2 mb-1 mt-1.5 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-md border-[1.5px] border-dashed border-status-success bg-accent-soft px-2 py-1.5 text-center scale-[1.01] transition-all duration-150",
-        (false, false) => "mx-2 mb-1 mt-1.5 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-md border-[1.5px] border-dashed border-muted-foreground/45 bg-sidebar px-2 py-1.5 text-center transition-all duration-150",
-    };
-
-    let desktop_drag = desktop_opt.clone();
-    let bridge_hide = bridge.clone();
-    let bridge_ctx_lim = bridge.clone();
-    let bridge_ctx_main = bridge.clone();
-    let bridge_ctx_hide = bridge.clone();
-    let ipc_drop = ipc.clone();
-    let ipc_paste_btn = ipc.clone();
-    let ipc_paste_key = ipc.clone();
-    let ipc_submit = ipc.clone();
-    let ipc_enter = ipc.clone();
-
-    let mut emit_urls = move |urls: Vec<String>, client: &crate::app::IpcHandle| {
-        let mut seen = HashSet::new();
-        let mut count = 0usize;
+    fn emit_offers(ctx: &AppCtx, urls: Vec<String>, feedback: &Signal<Option<String>>) {
+        let w = ctx.strings().windows;
+        if urls.is_empty() {
+            feedback.set(Some(w.drop_no_url_notice.to_string()));
+            return;
+        }
+        let count = urls.len();
         for url in urls {
-            let key = normalize_url_for_dedup(&url);
-            if key.is_empty() || !seen.insert(key) {
-                continue;
-            }
-            client.send(MessageBody::OfferDownload(adm_ipc::OfferDownloadRequest {
-                url,
-                headers: HashMap::new(),
-                method: Some("GET".to_string()),
-                ..Default::default()
-            }));
-            count += 1;
+            ctx.ipc
+                .send(MessageBody::OfferDownload(OfferDownloadRequest {
+                    url,
+                    headers: HashMap::new(),
+                    method: Some("GET".into()),
+                    ..OfferDownloadRequest::default()
+                }));
         }
+        feedback.set(Some(format!("{} {count}", w.drop_captured_prefix)));
+    }
+}
 
-        let seq = feedback_seq.read().wrapping_add(1);
-        feedback_seq.set(seq);
-        if count > 0 {
-            feedback.set(DropFeedback::Captured(count));
-        } else {
-            feedback.set(DropFeedback::NoValidUrl);
-        }
-        spawn(async move {
-            tokio::time::sleep(Duration::from_millis(1600)).await;
-            if *feedback_seq.read() == seq {
-                feedback.set(DropFeedback::Idle);
+impl Component for DropTargetWindow {
+    fn build(&self, ctx: &mut BuildContext) -> WidgetNode {
+        let app_ctx = self.ctx.clone();
+        let fb_drop = self.feedback.clone();
+        let hov_sig = self.hovering.clone();
+        ctx.on_event(move |ev| {
+            let Event::ExternalDrop(drop) = ev else {
+                return EventPropagation::Continue;
+            };
+            match &drop.kind {
+                ExternalDropKind::Hover { .. } => {
+                    hov_sig.set(true);
+                    EventPropagation::Stop
+                }
+                ExternalDropKind::Cancel => {
+                    hov_sig.set(false);
+                    EventPropagation::Stop
+                }
+                ExternalDropKind::Drop { payload, .. } => {
+                    hov_sig.set(false);
+                    let urls: Vec<String> = match payload {
+                        DropPayload::Url(u) => extract_urls_from_drop_text(u),
+                        DropPayload::Text(t) => extract_urls_from_drop_text(t),
+                        DropPayload::Files(files) => files
+                            .iter()
+                            .filter_map(|f| f.path.as_ref())
+                            .flat_map(|p| extract_urls_from_link_file(p).unwrap_or_default())
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    Self::emit_offers(&app_ctx, urls, &fb_drop);
+                    EventPropagation::Stop
+                }
+                _ => EventPropagation::Continue,
             }
         });
-    };
 
-    rsx! {
-        WindowShell { state, testid: "window-drop-target", compact: true,
-            div {
-                class: "flex min-h-0 flex-1 flex-col outline-none",
-                tabindex: "0",
-                onclick: move |_| {
-                    if ctx_menu.read().is_some() {
-                        ctx_menu.set(None);
-                    }
-                },
-                oncontextmenu: move |evt| {
-                    evt.prevent_default();
-                    let coords = evt.client_coordinates();
-                    ctx_menu.set(Some(QuickMenuPos {
-                        x: (coords.x as f32).clamp(6.0, 66.0),
-                        y: (coords.y as f32).clamp(24.0, 74.0),
-                    }));
-                },
-                onkeydown: move |evt| {
-                    let mods = evt.modifiers();
-                    if evt.key() == Key::Escape {
-                        ctx_menu.set(None);
-                    } else if (mods.ctrl() || mods.meta())
-                        && matches!(evt.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("v"))
-                    {
-                        evt.prevent_default();
-                        if let Some(txt) = read_clipboard_text() {
-                            emit_urls(extract_urls_from_drop_text(&txt), &ipc_paste_key);
-                        }
-                    }
-                },
+        let st = self.ctx.state.get();
+        let w = self.ctx.strings().windows;
+        let tokens = current_theme_tokens();
+        let speed = format_speed(st.total_speed_bps());
+        let is_hover = self.hovering.get();
 
-                // Compact Draggable Top Bar
-                div {
-                    class: "flex h-[26px] shrink-0 cursor-grab items-center justify-between gap-1.5 border-b border-border bg-sidebar px-2 active:cursor-grabbing",
-                    "data-testid": "drop-target-topbar",
-                    onmousedown: move |_| {
-                        if let Some(ref desktop) = desktop_drag {
-                            desktop.drag();
-                        }
-                    },
-                    span { class: "inline-flex items-center gap-[5px] text-[11px] font-semibold",
-                        span { class: "h-[7px] w-[7px] rounded-full bg-primary" }
-                        span { "{w.drop_title}" }
-                    }
-                    button {
-                        class: "inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded border border-border bg-card p-0 text-xs leading-none text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-                        title: "{w.drop_ctx_hide}",
-                        "data-testid": "btn-drop-hide",
-                        onmousedown: move |evt| evt.stop_propagation(),
-                        onclick: move |_| {
-                            bridge_hide.send_host(WindowHostCommand::HideDropTarget);
-                        },
-                        IconX { size: 11 }
-                    }
-                }
+        let host_drag = self.ctx.host.clone();
+        let host_main = self.ctx.host.clone();
+        let host_lim = self.ctx.host.clone();
+        let host_hide = self.ctx.host.clone();
+        let cb = Arc::clone(&self.ctx.clipboard);
+        let url_paste = self.manual_url.clone();
+        let c_sub = self.ctx.clone();
+        let url_sub = self.manual_url.clone();
+        let fb_sub = self.feedback.clone();
 
-                // HTML5 & Native File Drop Zone
-                div {
-                    class: "{zone_class}",
-                    "data-testid": "drop-target-zone",
-                    ondragover: move |evt| {
-                        evt.prevent_default();
-                        if !*drag_over.read() {
-                            drag_over.set(true);
+        let mut rows = vec![
+            hstack(
+                vec![
+                    title_text(w.drop_title, 12.5),
+                    hstack(
+                        vec![
+                            status_badge(speed, tokens.accent_primary),
+                            subtle_button("✥", move || {
+                                (host_drag.drag_child_window)(WindowKey::DropTarget);
+                            }),
+                            subtle_button("×", move || {
+                                (host_hide.send_window_host_command)(
+                                    WindowHostCommand::HideDropTarget,
+                                );
+                            }),
+                        ],
+                        4.0,
+                        FlexAlign::End,
+                    ),
+                ],
+                6.0,
+                FlexAlign::SpaceBetween,
+            ),
+            body_text(if is_hover {
+                w.drop_active_hint
+            } else {
+                w.drop_idle_hint
+            }),
+            hstack(
+                vec![
+                    WidgetNode::component(
+                        TextInput::new(self.manual_url.clone())
+                            .placeholder(w.drop_url_placeholder)
+                            .clipboard(Arc::clone(&self.ctx.clipboard))
+                            .width(126.0),
+                    ),
+                    subtle_button(w.drop_paste_btn, move || {
+                        if let ClipboardText::Ready(Some(t)) = cb.read_text() {
+                            url_paste.set(TextEditor::with_text(t));
                         }
-                    },
-                    ondragleave: move |_| {
-                        drag_over.set(false);
-                    },
-                    ondrop: move |evt| {
-                        evt.prevent_default();
-                        drag_over.set(false);
-                        let dt = evt.data_transfer();
-                        let uri_list = dt.get_data("text/uri-list");
-                        let html = dt.get_data("text/html");
-                        let plain = dt.get_data("text/plain");
-                        let mut collected = extract_urls_from_drop_parts(
-                            uri_list.as_deref(),
-                            html.as_deref(),
-                            plain.as_deref(),
-                        );
-                        for file in evt.files() {
-                            if let Ok(file_urls) = extract_urls_from_link_file(&file.path()) {
-                                collected.extend(file_urls);
-                            }
-                        }
-                        emit_urls(collected, &ipc_drop);
-                    },
-                    span { class: "inline-flex text-primary", IconTarget { size: 20 } }
-                    match *feedback.read() {
-                        DropFeedback::Captured(n) => rsx! {
-                            span { class: "text-[10.5px] font-semibold text-status-success num", "data-testid": "drop-feedback",
-                                "{w.drop_captured_prefix} +{n}"
-                            }
-                        },
-                        DropFeedback::NoValidUrl => rsx! {
-                            span { class: "text-[10.5px] font-semibold text-status-warning", "{w.drop_no_url_notice}" }
-                        },
-                        DropFeedback::Idle => rsx! {
-                            span { class: "text-[10.5px] leading-[1.3] text-muted-foreground",
-                                if *drag_over.read() { "{w.drop_active_hint}" } else { "{w.drop_idle_hint}" }
-                            }
-                        },
-                    }
-                }
+                    }),
+                    primary_button(w.drop_submit_btn, move || {
+                        let urls = extract_urls_from_drop_text(&url_sub.get().text);
+                        Self::emit_offers(&c_sub, urls, &fb_sub);
+                        url_sub.set(TextEditor::new());
+                    }),
+                ],
+                4.0,
+                FlexAlign::Start,
+            ),
+        ];
 
-                // Inline URL Quick-Submit + Clipboard Paste Row
-                div { class: "flex shrink-0 items-center gap-1 px-2 pb-[7px] pt-1",
-                    input {
-                        class: "h-6 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:border-primary focus:outline-none",
-                        r#type: "text",
-                        "data-testid": "drop-url-input",
-                        placeholder: "{w.drop_url_placeholder}",
-                        value: "{url_input}",
-                        oninput: move |evt| url_input.set(evt.value()),
-                        onkeydown: move |evt| {
-                            if evt.key() == Key::Enter {
-                                evt.stop_propagation();
-                                let raw = url_input.read().clone();
-                                let urls = extract_urls_from_drop_text(&raw);
-                                if !urls.is_empty() {
-                                    url_input.set(String::new());
-                                }
-                                emit_urls(urls, &ipc_enter);
-                            } else {
-                                evt.stop_propagation();
-                            }
-                        },
-                    }
-                    button {
-                        class: "inline-flex h-6 shrink-0 items-center gap-[3px] rounded border border-primary bg-primary px-1.5 text-[10.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
-                        "data-testid": "btn-drop-submit",
-                        onclick: move |_| {
-                            let raw = url_input.read().clone();
-                            let urls = extract_urls_from_drop_text(&raw);
-                            if !urls.is_empty() {
-                                url_input.set(String::new());
-                            }
-                            emit_urls(urls, &ipc_submit);
-                        },
-                        "{w.drop_submit_btn}"
-                    }
-                    button {
-                        class: "inline-flex h-6 shrink-0 items-center gap-[3px] rounded border border-border bg-sidebar px-1.5 text-[10.5px] font-semibold text-foreground transition-colors hover:bg-accent",
-                        title: "{w.drop_paste_btn}",
-                        "data-testid": "btn-drop-paste",
-                        onclick: move |_| {
-                            let txt = read_clipboard_text().unwrap_or_default();
-                            emit_urls(extract_urls_from_drop_text(&txt), &ipc_paste_btn);
-                        },
-                        IconClipboard { size: 11 }
-                    }
-                }
-
-                // Compact Right-Click Quick Menu
-                if let Some(pos) = *ctx_menu.read() {
-                    div {
-                        class: "fixed z-60 flex min-w-[148px] flex-col gap-0.5 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg",
-                        "data-testid": "drop-context-menu",
-                        style: "left: {pos.x}px; top: {pos.y}px;",
-                        onclick: move |evt| evt.stop_propagation(),
-                        button {
-                            class: "flex w-full items-center justify-between gap-1.5 rounded border-0 bg-transparent px-2 py-[5px] text-left text-[11.5px] text-inherit transition-colors hover:bg-accent",
-                            "data-testid": "drop-ctx-limiter",
-                            onclick: move |_| {
-                                bridge_ctx_lim.send_host(WindowHostCommand::ToggleSpeedLimiter);
-                                ctx_menu.set(None);
-                            },
-                            span { "{w.drop_ctx_toggle_limiter}" }
-                            if limiter_enabled {
-                                span { class: "inline-flex items-center gap-1 rounded bg-accent-soft px-[7px] py-px text-[11px] font-semibold text-status-success", "ON" }
-                            }
-                        }
-                        button {
-                            class: "flex w-full items-center justify-between gap-1.5 rounded border-0 bg-transparent px-2 py-[5px] text-left text-[11.5px] text-inherit transition-colors hover:bg-accent",
-                            "data-testid": "drop-ctx-show-main",
-                            onclick: move |_| {
-                                bridge_ctx_main.send_host(WindowHostCommand::FocusMainWindow);
-                                ctx_menu.set(None);
-                            },
-                            span { "{w.drop_ctx_show_main}" }
-                        }
-                        button {
-                            class: "flex w-full items-center justify-between gap-1.5 rounded border-0 bg-transparent px-2 py-[5px] text-left text-[11.5px] text-inherit transition-colors hover:bg-accent",
-                            "data-testid": "drop-ctx-hide",
-                            onclick: move |_| {
-                                bridge_ctx_hide.send_host(WindowHostCommand::HideDropTarget);
-                                ctx_menu.set(None);
-                            },
-                            span { "{w.drop_ctx_hide}" }
-                        }
-                    }
-                }
-            }
+        if let Some(msg) = self.feedback.get() {
+            rows.push(muted_text(msg));
         }
+
+        rows.push(hstack(
+            vec![
+                subtle_button(w.drop_ctx_show_main, move || {
+                    (host_main.send_window_host_command)(WindowHostCommand::FocusMainWindow);
+                }),
+                subtle_button(w.drop_ctx_toggle_limiter, move || {
+                    (host_lim.send_window_host_command)(WindowHostCommand::ToggleSpeedLimiter);
+                }),
+            ],
+            6.0,
+            FlexAlign::SpaceBetween,
+        ));
+
+        vstack(rows, 6.0).with_style(Style {
+            layout: Some(LayoutMode::Flex(FlexLayout {
+                direction: FlexDirection::Column,
+                main_align: FlexAlign::SpaceBetween,
+                cross_align: FlexAlign::Stretch,
+                gap: 6.0,
+            })),
+            padding: Some(Insets::all(10.0)),
+            background_color: Some(tokens.surface_panel),
+            border: Some(Border {
+                width: if is_hover { 2.0 } else { 1.0 },
+                color: if is_hover {
+                    tokens.accent_primary
+                } else {
+                    tokens.border_normal
+                },
+                style: BorderStyle::Solid,
+            }),
+            ..Style::default()
+        })
     }
 }

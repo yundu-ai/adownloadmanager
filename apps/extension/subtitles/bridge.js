@@ -213,6 +213,76 @@ class AdmSubtitleBridge {
     return { ok: true, res }
   }
 
+  isSubtitleMediaEntry(msg) {
+    if (
+      typeof AdmMediaFilter !== "undefined" &&
+      typeof AdmMediaFilter.isSubtitleMediaEntry === "function"
+    ) {
+      return AdmMediaFilter.isSubtitleMediaEntry(msg)
+    }
+    const kind = String(msg?.mediaKind || "").toLowerCase()
+    return kind === "vtt" || kind === "srt"
+  }
+
+  async downloadSubtitleEntry(msg) {
+    const track =
+      typeof AdmMediaFilter !== "undefined" &&
+      typeof AdmMediaFilter.buildSubtitleTrackFromEntry === "function"
+        ? AdmMediaFilter.buildSubtitleTrackFromEntry(msg)
+        : {
+            id: `media_entry_vtt_${String(msg.mediaUrl || "").slice(-24)}`,
+            url: String(msg.mediaUrl || ""),
+            language: "und",
+            label: msg.label || "Subtitle (VTT)",
+            source_kind: "generic",
+            format_hint: "vtt",
+            is_default: false,
+            is_translatable: false,
+            base_track_id: null,
+            target_language: null,
+            protocol: "generic",
+            headers: {},
+          }
+    const pageTitle = msg.pageTitle || msg.title || msg.filename || "subtitle"
+    const res = await this.downloadSubtitles({
+      tracks: [track],
+      pageUrl: msg.pageUrl || "",
+      pageTitle,
+    })
+    const done =
+      res?.type === "subtitles_download_result" &&
+      Array.isArray(res.output_paths) &&
+      res.output_paths.length > 0
+    if (done) {
+      return {
+        ok: true,
+        accepted: true,
+        subtitle: true,
+        taskId: res.task_ids?.[0] || null,
+        title: pageTitle,
+        fallbackUsed: res.fallback_used || null,
+        result: res,
+      }
+    }
+    const downsubRecommended =
+      res?.type === "subtitles_download_result" &&
+      !!res.downsub_url &&
+      (!res.output_paths || res.output_paths.length === 0)
+    return {
+      ok: false,
+      subtitle: true,
+      error:
+        res?.type === "error"
+          ? res.message || "subtitle download failed"
+          : downsubRecommended
+            ? "subtitle link unavailable; try the DownSub fallback"
+            : "subtitle download failed",
+      downsubRecommended,
+      downsubUrl: res?.downsub_url || null,
+      result: res,
+    }
+  }
+
   handleMessage(msg, sender, sendResponse) {
     if (msg.kind === "subtitles_sniffed") {
       this.recordTabSubtitles(sender.tab?.id ?? -1, msg)
@@ -244,6 +314,10 @@ class AdmSubtitleBridge {
           sendResponse({ ok: false, error: String(err) })
         }
       })()
+      return { handled: true, async: true }
+    }
+    if (msg.kind === "popup_download_media" && this.isSubtitleMediaEntry(msg)) {
+      this.bridge.replyAsync(this.downloadSubtitleEntry(msg), sendResponse)
       return { handled: true, async: true }
     }
     if (

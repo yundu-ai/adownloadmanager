@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use adm_ipc::{PluginCapability, PluginRuntimeKind};
-use adm_plugin::tooling::scaffold::{scaffold_plugin, ScaffoldOptions};
+use adm_plugin::supply_chain::{pack_admpkg, verify_admpkg, PackOptions, VerifyLimits};
+use adm_plugin::tooling::harness::run_plugin_fixture;
+use adm_plugin::tooling::scaffold::{scaffold_plugin, ScaffoldLanguage, ScaffoldOptions};
 use adm_plugin::tooling::validate::validate_plugin_dir;
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -26,9 +28,12 @@ enum Commands {
         /// Human-readable plugin display name.
         #[arg(long)]
         name: String,
-        /// Plugin runtime: declarative, ts, js, or wasm.
+        /// Plugin runtime: declarative, ts, js, wasm, or sidecar.
         #[arg(long, value_enum)]
-        runtime: RuntimeArg,
+        runtime: Option<RuntimeArg>,
+        /// Target language template: declarative, ts, js, rust, c, cpp, go, or sidecar.
+        #[arg(long)]
+        lang: Option<String>,
         /// Comma-separated host patterns (exact, *.domain.com, or *).
         #[arg(long, default_value = "example.com,*.example.com")]
         hosts: String,
@@ -56,6 +61,30 @@ enum Commands {
         #[arg(long)]
         strict: bool,
     },
+    /// Replay a JSON fixture against a plugin hook using the isolated mock host harness.
+    Test {
+        /// Path to the plugin directory containing manifest.json.
+        plugin_dir: PathBuf,
+        /// Hook name (on_capture_enrich, on_resolve_url, before_download, after_download, can_handle_transfer, on_subtitle_fetch).
+        #[arg(long)]
+        hook: String,
+        /// Path to JSON request fixture file.
+        #[arg(long)]
+        fixture: PathBuf,
+    },
+    /// Package a validated plugin directory into a deterministic `.admpkg` archive with SPDX SBOM.
+    Pack {
+        /// Path to the plugin directory.
+        plugin_dir: PathBuf,
+        /// Output `.admpkg` archive path.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Verify a `.admpkg` archive's integrity, SPDX SBOM, and package safety bounds.
+    VerifyPkg {
+        /// Path to the `.admpkg` archive.
+        package_path: PathBuf,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -64,6 +93,7 @@ enum RuntimeArg {
     Ts,
     Js,
     Wasm,
+    Sidecar,
 }
 
 impl From<RuntimeArg> for PluginRuntimeKind {
@@ -73,6 +103,7 @@ impl From<RuntimeArg> for PluginRuntimeKind {
             RuntimeArg::Ts => Self::Ts,
             RuntimeArg::Js => Self::Js,
             RuntimeArg::Wasm => Self::Wasm,
+            RuntimeArg::Sidecar => Self::Sidecar,
         }
     }
 }
@@ -83,6 +114,7 @@ fn runtime_label(rt: PluginRuntimeKind) -> &'static str {
         PluginRuntimeKind::Js => "js",
         PluginRuntimeKind::Ts => "ts",
         PluginRuntimeKind::Wasm => "wasm",
+        PluginRuntimeKind::Sidecar => "sidecar",
     }
 }
 
@@ -91,6 +123,8 @@ fn capability_label(cap: PluginCapability) -> &'static str {
         PluginCapability::Capture => "capture",
         PluginCapability::ResolveUrl => "resolve_url",
         PluginCapability::DownloadHooks => "download_hooks",
+        PluginCapability::TransferExecutor => "transfer_executor",
+        PluginCapability::SubtitleProvider => "subtitle_provider",
         PluginCapability::Publish => "publish",
         PluginCapability::Ui => "ui",
     }
@@ -107,11 +141,13 @@ fn parse_capabilities(raw: &str) -> Result<Vec<PluginCapability>, String> {
             "capture" => PluginCapability::Capture,
             "resolve_url" => PluginCapability::ResolveUrl,
             "download_hooks" => PluginCapability::DownloadHooks,
+            "transfer_executor" => PluginCapability::TransferExecutor,
+            "subtitle_provider" => PluginCapability::SubtitleProvider,
             "publish" => PluginCapability::Publish,
             "ui" => PluginCapability::Ui,
             other => {
                 return Err(format!(
-                    "Unsupported capability '{other}'. Allowed: capture, resolve_url, download_hooks, publish, ui."
+                    "Unsupported capability '{other}'. Allowed: capture, resolve_url, download_hooks, transfer_executor, subtitle_provider, publish, ui."
                 ));
             }
         };
@@ -127,6 +163,7 @@ fn main() -> ExitCode {
             id,
             name,
             runtime,
+            lang,
             hosts,
             out,
             capabilities,
@@ -141,11 +178,26 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            let rt: PluginRuntimeKind = runtime.into();
+            let parsed_lang = match lang.as_deref() {
+                Some(raw) => match ScaffoldLanguage::parse(raw) {
+                    Ok(l) => Some(l),
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+                None => None,
+            };
+            let rt: PluginRuntimeKind = match (parsed_lang, runtime) {
+                (Some(l), _) => l.runtime_kind(),
+                (None, Some(r)) => r.into(),
+                (None, None) => PluginRuntimeKind::Ts,
+            };
             let opts = ScaffoldOptions {
                 plugin_id: id.clone(),
                 name,
                 runtime: rt,
+                language: parsed_lang,
                 hosts: hosts.split(',').map(|s| s.trim().to_string()).collect(),
                 capabilities: parsed_caps,
                 out_dir: out,
@@ -179,6 +231,13 @@ fn main() -> ExitCode {
                             );
                             println!(
                                 "  4. Validate: cargo run -p adm-plugin -- validate --strict {}",
+                                res.target_dir.display()
+                            );
+                        }
+                        PluginRuntimeKind::Sidecar => {
+                            println!("  1. Customize manifest.json and your sidecar executable/script");
+                            println!(
+                                "  2. Validate: cargo run -p adm-plugin -- validate {}",
                                 res.target_dir.display()
                             );
                         }
@@ -247,6 +306,71 @@ fn main() -> ExitCode {
                 println!("  [WARN] {warn}");
             }
             ExitCode::SUCCESS
+        }
+        Commands::Test {
+            plugin_dir,
+            hook,
+            fixture,
+        } => match run_plugin_fixture(&plugin_dir, &hook, &fixture, None) {
+            Ok(report) => {
+                println!(
+                    "HARNESS OK: plugin='{}' hook='{}'",
+                    report.plugin_id, report.hook
+                );
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report.output)
+                        .unwrap_or_else(|_| report.output.to_string())
+                );
+                for diag in &report.diagnostics {
+                    eprintln!("  [DIAG] {diag}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("HARNESS FAILED: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Commands::Pack { plugin_dir, out } => {
+            let report = validate_plugin_dir(&plugin_dir, false);
+            if !report.is_valid() {
+                eprintln!("Cannot pack invalid plugin:");
+                for err in &report.errors {
+                    eprintln!("  - {err}");
+                }
+                return ExitCode::FAILURE;
+            }
+            match pack_admpkg(&plugin_dir, &out, &PackOptions::default()) {
+                Ok(pack) => {
+                    println!(
+                        "PACKED .admpkg: {} ({} files, sha256={})",
+                        pack.output_path.display(),
+                        pack.file_count,
+                        pack.package_sha256
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("PACK FAILED: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Commands::VerifyPkg { package_path } => {
+            match verify_admpkg(&package_path, &VerifyLimits::default()) {
+                Ok(rep) => {
+                    println!(
+                        "VERIFIED .admpkg: {} v{} ({} files, sha256={})",
+                        rep.plugin_id, rep.version, rep.file_count, rep.package_sha256
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("VERIFY FAILED: {err}");
+                    ExitCode::FAILURE
+                }
+            }
         }
     }
 }

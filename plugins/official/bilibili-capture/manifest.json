@@ -1,0 +1,54 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "official.bilibili-capture",
+  "name": "Bilibili Declarative Capture",
+  "version": "1.0.2",
+  "description": "Zero-script MV3 declarative Capture Rule for Bilibili BV IDs, UP nicknames, and multipart titles.",
+  "author": "ADM Contributors",
+  "runtime": "declarative",
+  "priority": 80,
+  "host_patterns": ["bilibili.com", "*.bilibili.com", "b23.tv"],
+  "capabilities": ["capture"],
+  "capture": {
+    "host_patterns": ["bilibili.com", "*.bilibili.com", "b23.tv"],
+    "fields": {
+      "video_id": [
+        {
+          "kind": "url_regex",
+          "regex": "/(BV[0-9A-Za-z]+|av\\d+)",
+          "group": 1
+        },
+        {
+          "kind": "global",
+          "path": "__INITIAL_STATE__",
+          "json_path": "bvid"
+        }
+      ],
+      "author": [
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [".up-name", ".up-info-container .name", "a.up-name"]
+        },
+        {
+          "kind": "global",
+          "path": "__INITIAL_STATE__",
+          "json_path": "upData.name"
+        }
+      ],
+      "title": [
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": ["h1.video-title", ".video-info-title h1", "h1"]
+        },
+        {
+          "kind": "global",
+          "path": "__INITIAL_STATE__",
+          "json_path": "videoData.title"
+        }
+      ]
+    }
+  }
+}

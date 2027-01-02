@@ -193,3 +193,30 @@ fn bench_douyin_50_invocations() {
         total_ms / 50.0
     );
 }
+
+#[test]
+fn official_video_capture_scripts_name_active_posts() {
+    for (source, fields, expected) in [
+        (
+            include_str!("../../../../../plugins/official/rednote-capture/plugin.js"),
+            json!({"author": "作者", "title": "标题 - 小红书", "note_id": "abc"}),
+            "作者 - 标题.mp4",
+        ),
+        (
+            include_str!("../../../../../plugins/official/telegram-capture/plugin.js"),
+            json!({"channel": "News", "post": "https://t.me/news/42", "summary": "Daily"}),
+            "News - 42 - Daily.mp4",
+        ),
+    ] {
+        let result = invoke_js_hook(
+            source,
+            HookKind::CaptureEnrich,
+            &json!({ "fields": fields }),
+            make_bridge("test.capture", json!({})),
+            1_000,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(result["filename"], expected);
+    }
+}

@@ -11,10 +11,32 @@ mod tests {
     #[test]
     fn builtin_douyin_manifest_and_settings_defaults_validate_under_draft_2020_12() {
         let pkgs = builtin_packages();
-        assert_eq!(pkgs.len(), 1);
-        let douyin = &pkgs[0];
-        assert_eq!(douyin.id, "builtin.douyin");
-        assert!(douyin.load_error.is_none(), "load_error: {:?}", douyin.load_error);
+        assert_eq!(pkgs.len(), 8);
+        assert!(pkgs.iter().any(|p| p.id == "official.ytdlp-executor"));
+        assert!(pkgs.iter().any(|p| p.id == "official.subtitle-providers"));
+        for pkg in &pkgs {
+            assert!(
+                pkg.load_error.is_none(),
+                "plugin {} load_error: {:?}",
+                pkg.id,
+                pkg.load_error
+            );
+            let manifest = pkg.manifest.as_ref().expect("manifest");
+            let defaults = merge_settings_defaults(manifest.settings_schema.as_ref(), &json!({}));
+            validate_settings_value(manifest.settings_schema.as_ref(), &defaults)
+                .expect("defaults must pass settings_schema");
+        }
+        assert!(!pkgs.iter().any(|p| p.id == "official.rednote-capture"));
+        assert!(!pkgs.iter().any(|p| p.id == "official.telegram-capture"));
+        let douyin = pkgs
+            .iter()
+            .find(|p| p.id == "builtin.douyin")
+            .expect("builtin.douyin");
+        assert!(pkgs.iter().any(|p| p.id == "official.bilibili-capture"));
+        assert!(pkgs.iter().any(|p| p.id == "official.youtube-chapters"));
+        assert!(pkgs.iter().any(|p| p.id == "official.instagram-capture"));
+        assert!(pkgs.iter().any(|p| p.id == "official.x-twitter-capture"));
+        assert!(pkgs.iter().any(|p| p.id == "official.facebook-capture"));
 
         let manifest = douyin.manifest.as_ref().expect("manifest");
         assert_eq!(manifest.runtime, PluginRuntimeKind::Ts);

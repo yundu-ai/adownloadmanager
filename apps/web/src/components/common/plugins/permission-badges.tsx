@@ -18,6 +18,7 @@ const RUNTIME_LABELS: Record<PluginRuntime, string> = {
   js: "JS Sandbox",
   ts: "TS (oxc + boa)",
   wasm: "Wasm WIT",
+  sidecar: "Sidecar (JSON-RPC)",
 }
 
 export function RuntimeBadge({ runtime }: { runtime: PluginRuntime }) {
@@ -25,6 +26,8 @@ export function RuntimeBadge({ runtime }: { runtime: PluginRuntime }) {
     <Badge variant="secondary" className="font-mono">
       {runtime === "wasm" ? (
         <CpuIcon data-icon="inline-start" weight="duotone" />
+      ) : runtime === "sidecar" ? (
+        <TerminalWindowIcon data-icon="inline-start" weight="duotone" />
       ) : runtime === "ts" ? (
         <FileTsIcon data-icon="inline-start" weight="duotone" />
       ) : runtime === "js" ? (

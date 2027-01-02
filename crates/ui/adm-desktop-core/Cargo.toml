@@ -1,0 +1,28 @@
+[package]
+name = "adm-desktop-core"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+description = "Framework-agnostic desktop state, i18n, preferences, IPC client, tray, clipboard monitor, and domain helpers shared by ADM desktop shells"
+publish = false
+
+[dependencies]
+adm-ipc = { path = "../../kernel/adm-ipc" }
+adm-platform = { path = "../../kernel/adm-platform" }
+arboard = "3"
+clap.workspace = true
+futures-util.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+muda = "0.22"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+tray-icon = "0.29"
+url.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

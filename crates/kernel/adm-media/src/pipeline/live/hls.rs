@@ -9,6 +9,7 @@ use crate::hls::{decrypt_aes128_cbc, parse_m3u8, HlsError, HlsMediaPlaylist, Hls
 
 use super::super::fetch::{fetch_bytes_retry, fetch_text_retry};
 use super::super::fragment_store::FragmentStore;
+use super::super::hls_validation::{validate_hls_init_section, validate_hls_segment};
 use super::super::{
     LiveWaitOutcome, MediaDownloadOptions, MediaDownloadSummary, MediaDownloader,
     MediaPipelineError, MediaProgressEvent, PipelineControl,
@@ -256,6 +257,7 @@ impl MediaDownloader {
                     Some(limiter),
                 )
                 .await?;
+                validate_hls_init_section(&init_bytes)?;
                 let init_key = format!("{}_init", track.prefix);
                 store.write_fragment(&init_key, &init_bytes)?;
                 track.recorded_keys.push(init_key);
@@ -325,6 +327,7 @@ impl MediaDownloader {
                 raw
             };
 
+            validate_hls_segment(&track.prefix, track.seg_counter, &plain)?;
             let frag_key = format!("{}_{:06}", track.prefix, track.seg_counter);
             track.seg_counter += 1;
             store.write_fragment(&frag_key, &plain)?;

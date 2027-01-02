@@ -10,8 +10,11 @@ use crate::error::{AdmError, Result};
 pub(super) fn build_tls_client_config() -> Arc<ClientConfig> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     Arc::new(
-        ClientConfig::builder()
+        ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("aws-lc-rs provider supports default TLS versions")
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )

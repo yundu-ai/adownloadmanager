@@ -9,10 +9,24 @@
   "runtime": "ts",
   "entry": "plugin.ts",
   "priority": 100,
-  "host_patterns": ["douyin.com", "*.douyin.com", "iesdouyin.com", "*.iesdouyin.com"],
+  "host_patterns": [
+    "douyin.com",
+    "*.douyin.com",
+    "iesdouyin.com",
+    "*.iesdouyin.com",
+    "tiktok.com",
+    "*.tiktok.com"
+  ],
   "capabilities": ["capture"],
   "capture": {
-    "host_patterns": ["douyin.com", "*.douyin.com", "iesdouyin.com", "*.iesdouyin.com"],
+    "host_patterns": [
+      "douyin.com",
+      "*.douyin.com",
+      "iesdouyin.com",
+      "*.iesdouyin.com",
+      "tiktok.com",
+      "*.tiktok.com"
+    ],
     "active_media_scope": {
       "container_selectors": [
         "[data-e2e='feed-active-video']",
@@ -76,6 +90,8 @@
           "selectors": [
             "[data-e2e='feed-video-nickname']",
             "[data-e2e='video-author-nickname']",
+            "[data-e2e='video-author-uniqueid']",
+            "[data-e2e='browse-username']",
             "[class*='account-name']",
             ".account-name",
             "a[href*='/user/'] span",
@@ -98,9 +114,16 @@
           "scope": "document",
           "selectors": [
             "[data-e2e='video-author-nickname']",
+            "[data-e2e='video-author-uniqueid']",
+            "[data-e2e='browse-username']",
             "[data-e2e='user-info-nickname']",
             "[data-e2e='feed-video-nickname']"
           ]
+        },
+        {
+          "kind": "url_regex",
+          "regex": "/@([^/?#]+)/video/\\d+",
+          "group": 1
         },
         {
           "kind": "response_json",
@@ -128,6 +151,7 @@
           "scope": "active_media",
           "selectors": [
             "[data-e2e='video-desc']",
+            "[data-e2e='browse-video-desc']",
             "[data-e2e='detail-video-desc']",
             "[data-e2e='feed-video-desc']",
             ".video-info-detail .title",

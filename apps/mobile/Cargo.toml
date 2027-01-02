@@ -2,12 +2,12 @@
 name = "adm-mobile"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 
 [features]
 default = []
-mobile = ["dioxus/mobile"]
+desktop-preview = ["ironside/desktop"]
 wasm-runtime = ["adm-daemon/wasm-runtime"]
 
 [dependencies]
@@ -15,11 +15,13 @@ adm-daemon = { path = "../../crates/runtime/adm-daemon", default-features = fals
 adm-ipc = { path = "../../crates/kernel/adm-ipc" }
 adm-platform = { path = "../../crates/kernel/adm-platform" }
 adm-ui = { path = "../../crates/ui/adm-ui" }
-dioxus = { version = "0.7", default-features = false, features = ["macro", "signals", "hooks", "html"] }
+ironside = { workspace = true, default-features = false }
+ironside-core.workspace = true
+ironside-reactivity.workspace = true
+ironside-widget.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-dioxus-ssr = "0.7"
 uuid.workspace = true

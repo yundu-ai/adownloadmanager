@@ -1,16 +1,24 @@
 fn main() {
     tracing_subscriber::fmt::init();
 
-    #[cfg(feature = "mobile")]
+    #[cfg(feature = "desktop-preview")]
     {
-        dioxus::launch(adm_mobile::MobileApp);
+        let (app, _rx) = adm_mobile::MobileApp::start_in_process();
+        if let Err(err) = ironside::run_window("ADM Mobile Preview", 430, 860, app) {
+            eprintln!("adm-mobile: {err}");
+            std::process::exit(1);
+        }
     }
 
-    #[cfg(not(feature = "mobile"))]
+    #[cfg(not(feature = "desktop-preview"))]
     {
-        println!(
-            "adm-mobile built in headless/library verification mode. \
-             Build for iOS/Android with: dx build -p adm-mobile --features mobile --platform ios|android"
-        );
+        let (app, _rx) = adm_mobile::MobileApp::start_in_process();
+        if let Err(err) = ironside::AppBuilder::new("ADM Mobile")
+            .size(430, 860)
+            .run_headless(app)
+        {
+            eprintln!("adm-mobile headless verification failed: {err}");
+            std::process::exit(1);
+        }
     }
 }

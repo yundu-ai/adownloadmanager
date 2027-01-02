@@ -2,6 +2,7 @@
 name = "adm-core"
 version.workspace = true
 edition.workspace = true
+license-file.workspace = true
 
 [dependencies]
 adm-platform = { path = "../adm-platform" }
@@ -15,9 +16,9 @@ url.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pki-types = "1"
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 webpki-roots = "1"
 boa_engine.workspace = true
 

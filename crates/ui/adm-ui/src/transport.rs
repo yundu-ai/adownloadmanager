@@ -19,7 +19,7 @@ pub trait AdmTransport: Send + Sync {
     fn shutdown(&self) {}
 }
 
-/// No-op transport for `dioxus-ssr` snapshot tests and offline previews.
+/// No-op transport for headless `UiTestHarness` tests and offline previews.
 #[derive(Debug, Default)]
 pub struct NoopTransport;
 
@@ -27,7 +27,7 @@ impl AdmTransport for NoopTransport {
     fn send(&self, _body: MessageBody) {}
 }
 
-/// Lightweight cloneable handle passed into Dioxus `#[component]` props.
+/// Lightweight cloneable handle passed into Ironside `Component` structs.
 #[derive(Clone)]
 pub struct TransportHandle {
     inner: Arc<dyn AdmTransport>,

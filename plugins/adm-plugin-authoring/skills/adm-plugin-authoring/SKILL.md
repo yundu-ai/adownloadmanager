@@ -1,7 +1,7 @@
 ---
 name: adm-plugin-authoring
 description: Author, modify, debug, and validate ADM (A Download Manager) plugins for any website (Douyin/抖音, Bilibili/B站, YouTube, Xiaohongshu/小红书, or niche media sites) across declarative Capture Rules, sandboxed TypeScript/JavaScript (oxc + boa_engine), and WebAssembly Component Model (WIT / wasmtime) runtimes. Use this skill whenever the user asks to create a site plugin, write or migrate a Capture Rule or Site Rule, customize video filename enrichment, resolve page URLs, patch download headers, add post-download hooks, define a Draft 2020-12 settings_schema form, scaffold a TS, JS, or Rust-WIT plugin, or validate an ADM plugin package — even if they do not explicitly mention adm-plugin-authoring.
-license: MIT
+license: MITNC-1.0
 compatibility: Designed for ADM (A Download Manager) plugin authoring. Scaffolding and offline validation run via ADM's native Rust `adm-plugin` CLI (`cargo run -p adm-plugin -- init|validate`), powered directly by Draft 2020-12 `jsonschema`, pure-Rust Oxc, and Wasmtime; Rust with the `wasm32-wasip2` target and `wit-bindgen` is only needed when compiling Wasm Component plugins.
 ---
 
@@ -20,7 +20,8 @@ Pick the simplest runtime that satisfies the site's needs:
 | CSS title selector, JSON/regex media or subtitle sniffing, or migrating a legacy **Site Rule** | `declarative` | _(none)_ | Zero code required; runs purely as a browser **Capture Rule** with zero sandbox overhead. |
 | Smart filename cleaning/templates, SPA fallback naming, stream filtering/reordering, URL resolution, header patching, or post-download scripts | `ts` | `plugin.ts` | **Default choice for ~90% of plugins.** Zero external build toolchain; eagerly transpiled by pure-Rust `oxc` on load and executed in `boa_engine` with bundled `adm-plugin.d.ts` types. See `plugins/builtin/douyin/` for the canonical reference. |
 | Plain ECMAScript scripts without type annotations | `js` | `plugin.js` | Zero build toolchain; runs directly in `boa_engine` (use modern `const`/`let`, avoid `var`). |
-| Compute-heavy parsing, binary protocol/non-DRM decoding, or static-language tooling (Rust, Go, etc.) | `wasm` | `plugin.wasm` | Compiles against `wit/adm-plugin/world.wit` (`adm:plugin@0.1.0`); runs in `wasmtime` with identical hooks, permissions, and fuel/timeout guards. |
+| Compute-heavy parsing, binary protocol/non-DRM decoding, or static-language tooling (Rust, C, C++, Go, etc.) | `wasm` | `plugin.wasm` | Compiles against `wit/adm-plugin/world.wit` (`0.1.0`) or `wit/adm-plugin/v0.2/world.wit` (`0.2.0`); runs in `wasmtime` with fuel, epoch, and 32 MiB memory limits. |
+| Long-running streaming downloaders, external CLI wrappers (`yt-dlp`, subtitle CLIs), or native process adapters | `sidecar` | `sidecar.command` | Runs out-of-process via JSON-RPC 2.0 over stdio (LSP `Content-Length` framing, `$/progress`, `$/cancelRequest`) with sanitized env allowlist. |
 
 ## 2. Step-by-Step Authoring Workflow
 
@@ -41,8 +42,9 @@ cargo run -p adm-plugin -- init \
 ```
 
 - `--id` must be dot-separated lowercase kebab-case matching `^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$` (e.g. `community.bilibili`, `community.xiaohongshu`).
-- `--runtime` accepts `declarative`, `ts`, `js`, or `wasm`.
-- `--capabilities` accepts a comma-separated subset of `capture`, `resolve_url`, `download_hooks`, `publish`, `ui` (note: `publish` and `ui` are reserved for future milestones).
+- `--runtime` accepts `declarative`, `ts`, `js`, `wasm`, or `sidecar`.
+- `--lang` accepts `declarative`, `ts`, `js`, `rust`, `c`, `cpp`, `go`, or `sidecar` (overrides `--runtime` with the language-specific PDK template).
+- `--capabilities` accepts a comma-separated subset of `capture`, `resolve_url`, `download_hooks`, `transfer_executor`, `subtitle_provider`, `publish`, `ui` (note: `publish` and `ui` are reserved for future milestones).
 
 ### Step 2: Configure `manifest.json`, Capture Rule, and `settings_schema`
 
@@ -110,6 +112,7 @@ Read only the references needed for your current task:
 
 - [`references/manifest-and-schemas.md`](references/manifest-and-schemas.md) — Complete Draft 2020-12 `manifest.schema.json` reference, pipeline priority/merge rules, `settings_schema` Desktop form mapping, permission scopes, JS `adm.*` host API, and all 4 Hook request/response schemas.
 - [`references/capture-rule-guide.md`](references/capture-rule-guide.md) — Declarative **Capture Rule** authoring, `active_media_scope` for SPA feeds/modals, all 6 `fields` source kinds, annotated `plugins/builtin/douyin/` walkthrough, and multi-site patterns.
-- [`references/wit-component-guide.md`](references/wit-component-guide.md) — Canonical `wit/adm-plugin/world.wit` (`adm:plugin@0.1.0`) contract, Rust `wit-bindgen` + `wasm32-wasip2` build steps, fuel/epoch budgets, and capability-gated host imports.
-- `crates/adm-plugin` CLI (`cargo run -p adm-plugin -- init|validate`) — Native Rust scaffolder and offline validator (Draft 2020-12 `SchemaSuite` + Oxc TS/JS validation + Wasmtime Component validation).
-- `assets/templates/` — Ready-to-edit starter packages embedded into `adm-plugin`: `declarative/`, `ts/`, `js/`, and `wasm-rust/`.
+- [`references/wit-component-guide.md`](references/wit-component-guide.md) — Canonical `wit/adm-plugin/world.wit` (`adm:plugin@0.1.0`) & `v0.2/world.wit` (`0.2.0`) contracts, Rust `wit-bindgen` + `wasm32-wasip2` build steps, fuel/epoch/memory budgets, and capability-gated host imports.
+- [`references/polyglot-pdk-guide.md`](references/polyglot-pdk-guide.md) — Polyglot PDK authoring & build guide for C (`wasi-sdk`), C++20, Go (`TinyGo`), Rust, TS, and JSON-RPC 2.0 Sidecar plugins.
+- `crates/kernel/adm-plugin` CLI (`cargo run -p adm-plugin -- init|validate|test|pack|verify-pkg`) — Native Rust scaffolder, offline validator, mock host fixture harness, and deterministic `.admpkg` + SPDX 2.3 SBOM packer/verifier.
+- `assets/templates/` — Ready-to-edit starter packages embedded into `adm-plugin`: `declarative/`, `ts/`, `js/`, `wasm-rust/`, `wasm-c/`, `wasm-cpp/`, `wasm-go/`, and `sidecar/`.

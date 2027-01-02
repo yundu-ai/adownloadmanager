@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod extensions;
 pub mod hooks;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,12 @@ pub use capture::{
     ActiveMediaScopeDto, CaptureEnrichRequestDto, CaptureEnrichResponseDto, CaptureFieldScope,
     CaptureFieldSourceDto, CaptureFieldSourceKind, CaptureMediaCandidateDto, CaptureRuleDto,
     CaptureSubtitleCandidateDto,
+};
+pub use extensions::{
+    PluginSubtitleFetchRequestDto, PluginSubtitleFetchResponseDto, PluginSubtitleTrackPayloadDto,
+    PluginTransferCanHandleRequestDto, PluginTransferCanHandleResponseDto,
+    PluginTransferExecuteRequestDto, PluginTransferExecuteResponseDto, PluginTransferProgressDto,
+    PluginTrustTier,
 };
 pub use hooks::{
     PluginAfterDownloadRequestDto, PluginAfterDownloadResponseDto, PluginBeforeDownloadRequestDto,
@@ -21,6 +28,7 @@ pub enum PluginRuntimeKind {
     Js,
     Ts,
     Wasm,
+    Sidecar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +37,7 @@ pub enum PluginSourceKind {
     Builtin,
     User,
     UserOverride,
+    DevLinked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +47,11 @@ pub enum PluginStatus {
     Disabled,
     PendingApproval,
     Invalid,
+    Resolved,
+    Starting,
+    Stopping,
+    Faulted,
+    DependencyError,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -46,6 +60,8 @@ pub enum PluginCapability {
     Capture,
     ResolveUrl,
     DownloadHooks,
+    TransferExecutor,
+    SubtitleProvider,
     Publish,
     Ui,
 }
@@ -191,6 +207,12 @@ pub struct PluginSummaryDto {
     pub last_diagnostic: Option<String>,
     #[serde(default)]
     pub has_capture_rule: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wit_version: Option<String>,
+    #[serde(default)]
+    pub trust_tier: PluginTrustTier,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -49,7 +49,7 @@ export const plugins = sqliteTable(
     author: text("author").notNull(),
     homepage: text("homepage"),
     repositoryUrl: text("repository_url"),
-    runtime: text("runtime", { enum: ["declarative", "js", "ts", "wasm"] }).notNull(),
+    runtime: text("runtime", { enum: ["declarative", "js", "ts", "wasm", "sidecar"] }).notNull(),
     capabilitiesJson: text("capabilities_json").notNull(),
     hostPatternsJson: text("host_patterns_json").notNull(),
     latestVersion: text("latest_version").notNull(),

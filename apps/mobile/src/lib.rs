@@ -1,17 +1,14 @@
-//! ADM Mobile Cross-Platform Shell (iOS & Android) built on Dioxus 0.7 + `adm-ui` + in-process `adm-daemon`.
+//! ADM Mobile Cross-Platform Shell (iOS & Android) built on Ironside + `adm-ui` + in-process `adm-daemon`.
 
 pub mod bridge;
 
-use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use adm_daemon::InProcessConfig;
 use adm_platform::{MobileOsKind, RecordingMobileHostBridge};
 use adm_ui::{MobileShellRoot, TransportHandle, WorkbenchAppState};
-use dioxus::prelude::*;
-use tokio::sync::mpsc;
+use ironside::prelude::*;
 
 use crate::bridge::start_mobile_engine;
 
@@ -22,22 +19,32 @@ pub fn default_mobile_dirs() -> (PathBuf, PathBuf) {
     (base, downloads)
 }
 
-/// Root Dioxus 0.7 component rendered by iOS and Android mobile apps.
-#[component]
-pub fn MobileApp() -> Element {
-    let os_kind = MobileOsKind::detect_compile_target();
-    let wasm_enabled = cfg!(feature = "wasm-runtime");
+/// Root Ironside component rendered by iOS and Android mobile shells.
+pub struct MobileApp {
+    state: Signal<WorkbenchAppState>,
+    ipc: TransportHandle,
+}
 
-    let state = use_signal(move || {
-        WorkbenchAppState::new(
+impl MobileApp {
+    /// Mounts a mobile shell connected to a caller-managed state signal and transport.
+    pub fn with_state(state: Signal<WorkbenchAppState>, ipc: TransportHandle) -> Self {
+        Self { state, ipc }
+    }
+
+    /// Boots the zero-JIT in-process `adm-daemon` engine and returns the mounted `MobileApp`
+    /// together with the async IPC event receiver for host event-loop pumping.
+    pub fn start_in_process() -> (
+        Self,
+        Option<tokio::sync::mpsc::UnboundedReceiver<adm_ipc::MessageBody>>,
+    ) {
+        let os_kind = MobileOsKind::detect_compile_target();
+        let wasm_enabled = cfg!(feature = "wasm-runtime");
+        let mut initial = WorkbenchAppState::new(
             "adm-mobile",
             "in-process",
             os_kind.as_str(),
             wasm_enabled,
-        )
-    });
-
-    let engine = use_hook(move || {
+        );
         let (data_dir, download_dir) = default_mobile_dirs();
         let cfg = InProcessConfig {
             data_dir,
@@ -45,38 +52,42 @@ pub fn MobileApp() -> Element {
             client_label: format!("adm-mobile-{}", os_kind.as_str()),
         };
         match start_mobile_engine(cfg, os_kind, Arc::new(RecordingMobileHostBridge::new())) {
-            Ok((handle, rx)) => (handle, Rc::new(RefCell::new(Some(rx))), None),
-            Err(err) => (TransportHandle::noop(), Rc::new(RefCell::new(None)), Some(err)),
+            Ok((ipc, rx)) => (
+                Self {
+                    state: Signal::new(initial),
+                    ipc,
+                },
+                Some(rx),
+            ),
+            Err(err) => {
+                initial.notice = Some(err);
+                (
+                    Self {
+                        state: Signal::new(initial),
+                        ipc: TransportHandle::noop(),
+                    },
+                    None,
+                )
+            }
         }
-    });
+    }
 
-    let ipc = engine.0.clone();
-    let rx_slot = engine.1.clone();
-    let boot_err = engine.2.clone();
+    pub fn state(&self) -> Signal<WorkbenchAppState> {
+        self.state.clone()
+    }
 
-    let ipc_drop = ipc.clone();
-    use_drop(move || {
-        ipc_drop.shutdown();
-    });
+    pub fn ipc(&self) -> &TransportHandle {
+        &self.ipc
+    }
+}
 
-    use_hook(move || {
-        let mut st_sig = state;
-        if let Some(err) = boot_err {
-            st_sig.write().notice = Some(err);
-        }
-        let maybe_rx: Option<mpsc::UnboundedReceiver<adm_ipc::MessageBody>> =
-            rx_slot.borrow_mut().take();
-        if let Some(mut rx) = maybe_rx {
-            spawn(async move {
-                while let Some(msg) = rx.recv().await {
-                    st_sig.write().apply_message(msg);
-                }
-            });
-        }
-    });
+impl Component for MobileApp {
+    fn build(&self, _ctx: &mut BuildContext) -> WidgetNode {
+        WidgetNode::component(MobileShellRoot::new(self.state.clone(), self.ipc.clone()))
+    }
 
-    rsx! {
-        MobileShellRoot { state, ipc }
+    fn on_unmount(&mut self) {
+        self.ipc.shutdown();
     }
 }
 
@@ -84,6 +95,7 @@ pub fn MobileApp() -> Element {
 mod tests {
     use super::*;
     use adm_ipc::MessageBody;
+    use ironside_widget::UiTestHarness;
 
     #[tokio::test]
     async fn mobile_in_process_engine_hydrates_and_renders_official_workbench_shell() {
@@ -117,25 +129,14 @@ mod tests {
             .expect("channel open");
         assert!(matches!(reply, MessageBody::Pong));
 
-        #[derive(Clone)]
-        struct Seed(WorkbenchAppState);
-        impl PartialEq for Seed {
-            fn eq(&self, _other: &Self) -> bool {
-                false
-            }
-        }
-        #[component]
-        fn Harness(seed: Seed, ipc: TransportHandle) -> Element {
-            let state = use_signal(move || seed.0.clone());
-            rsx! { MobileShellRoot { state, ipc } }
-        }
-
-        let html = dioxus_ssr::render_element(rsx! {
-            Harness { seed: Seed(app_state), ipc: ipc.clone() }
-        });
-        assert!(html.contains(r#"data-testid="adm-mobile-shell""#));
-        assert!(html.contains(r#"data-platform="ios""#));
-        assert!(html.contains("zero-JIT") || html.contains("adm-mobile"));
+        let sig = Signal::new(app_state);
+        let harness = UiTestHarness::mount(
+            MobileApp::with_state(sig, ipc.clone()),
+            Size::new(430.0, 932.0),
+        );
+        let rendered = harness.rendered_texts().join("\n");
+        assert!(rendered.contains("adm-mobile"));
+        assert!(rendered.contains("ios"));
 
         ipc.shutdown();
         let _ = std::fs::remove_dir_all(&tmp);

@@ -4,7 +4,7 @@
 name = "adm-plugin-wasm-example"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license-file = "../../LICENSE"
 publish = false
 
 [lib]

@@ -1,0 +1,130 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "official.telegram-capture",
+  "name": "Telegram Video Capture",
+  "version": "1.1.0",
+  "description": "Capture public posts and save playable Telegram Web videos locally using the ADM browser extension.",
+  "author": "ADM Contributors",
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 75,
+  "host_patterns": [
+    "t.me",
+    "web.telegram.org"
+  ],
+  "capabilities": [
+    "capture",
+    "transfer_executor"
+  ],
+  "capture": {
+    "host_patterns": [
+      "t.me",
+      "web.telegram.org"
+    ],
+    "fields": {
+      "post": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [
+            "a.tgme_widget_message_date"
+          ],
+          "attribute": "href"
+        }
+      ],
+      "channel": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [
+            ".tgme_widget_message_owner_name"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            ".tgme_channel_info_header_title"
+          ]
+        },
+        {
+          "kind": "url_regex",
+          "regex": "t[.]me/(?:s/)?([A-Za-z0-9_]+)",
+          "group": 1
+        }
+      ],
+      "message_id": [
+        {
+          "kind": "url_regex",
+          "regex": "t[.]me/(?:s/)?[A-Za-z0-9_]+/([0-9]+)",
+          "group": 1
+        }
+      ],
+      "summary": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [
+            ".tgme_widget_message_text"
+          ]
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "meta[property=\"og:description\"]"
+          ]
+        }
+      ]
+    },
+    "active_media_scope": {
+      "container_selectors": [
+        ".tgme_widget_message"
+      ],
+      "prefer_playing_video": true
+    },
+    "browser_actions": [
+      {
+        "hosts": [
+          "t.me"
+        ],
+        "label": "Telegram",
+        "media_hosts": [
+          "cdn-telegram.org",
+          "telesco.pe"
+        ],
+        "media_path": "^/(file|video)/",
+        "path": "^/(?:s/)?(\\w{2,})/(\\d+)/?$",
+        "rewrite": "/$1/$2"
+      },
+      {
+        "hosts": [
+          "t.me"
+        ],
+        "label": "Telegram",
+        "media_hosts": [
+          "cdn-telegram.org",
+          "telesco.pe"
+        ],
+        "media_path": "^/(file|video)/",
+        "path": "^/s/\\w+/?$",
+        "container": ".tgme_widget_message",
+        "attribute": "data-post",
+        "attribute_pattern": "^\\w{2,}/\\d+$"
+      },
+      {
+        "hosts": [
+          "web.telegram.org"
+        ],
+        "path": "^/[ak]/",
+        "local_video": {
+          "path": "^/(?:[ak]/)?(?:stream|progressive|download|document)/",
+          "blob": true,
+          "viewer": "[role=\"dialog\"][aria-modal=\"true\"], .media-viewer-whole",
+          "filename": "Telegram"
+        }
+      }
+    ]
+  }
+}

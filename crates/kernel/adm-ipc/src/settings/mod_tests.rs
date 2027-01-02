@@ -102,4 +102,37 @@ fn deserializes_legacy_settings_json_with_v2_defaults() {
     assert!(parsed.sound_events.task_complete.enabled);
     assert!(parsed.media_panel.capture_audio_players);
     assert!(parsed.media_panel.show_selection_bubble);
+    assert!(parsed.download_dir_history.is_empty());
+}
+
+#[test]
+fn download_dir_history_keeps_newest_first_and_is_bounded() {
+    let mut history = Vec::new();
+    for i in 0..DOWNLOAD_DIR_HISTORY_LIMIT + 3 {
+        remember_download_dir(&mut history, &format!("D:\\Downloads\\dir-{i}"));
+    }
+    assert_eq!(history.len(), DOWNLOAD_DIR_HISTORY_LIMIT);
+    let newest = format!("D:\\Downloads\\dir-{}", DOWNLOAD_DIR_HISTORY_LIMIT + 2);
+    assert_eq!(history.first().map(String::as_str), Some(newest.as_str()));
+
+    let existing = history[4].clone();
+    remember_download_dir(&mut history, &format!("{existing}\\\\"));
+    assert_eq!(history.first(), Some(&existing));
+    assert_eq!(history.iter().filter(|dir| **dir == existing).count(), 1);
+    assert_eq!(history.len(), DOWNLOAD_DIR_HISTORY_LIMIT);
+    remember_download_dir(&mut history, "   ");
+    assert_eq!(history.len(), DOWNLOAD_DIR_HISTORY_LIMIT);
+}
+
+#[test]
+fn download_dir_history_survives_settings_roundtrip() {
+    let mut settings = AppSettings::default();
+    remember_download_dir(&mut settings.download_dir_history, "D:\\Downloads\\A");
+    remember_download_dir(&mut settings.download_dir_history, "E:\\Media");
+    let json = serde_json::to_string(&settings).unwrap();
+    let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        parsed.download_dir_history,
+        vec!["E:\\Media".to_string(), "D:\\Downloads\\A".to_string()]
+    );
 }

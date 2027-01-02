@@ -1,0 +1,45 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "official.x-twitter-capture",
+  "name": "X / Twitter Video Capture",
+  "version": "1.0.0",
+  "description": "Extracts X / Twitter handles, post text, and status IDs for clean video filenames.",
+  "author": "ADM Contributors",
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 75,
+  "host_patterns": ["x.com", "*.x.com", "twitter.com", "*.twitter.com"],
+  "capabilities": ["capture"],
+  "capture": {
+    "host_patterns": ["x.com", "*.x.com", "twitter.com", "*.twitter.com"],
+    "fields": {
+      "tweet_id": [
+        {
+          "kind": "url_regex",
+          "regex": "/status/(\\d+)",
+          "group": 1
+        }
+      ],
+      "author": [
+        {
+          "kind": "url_regex",
+          "regex": "^https?://[^/]+/([^/?#]+)/status/\\d+",
+          "group": 1
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": ["[data-testid='User-Name'] a[href^='/'] span", "[data-testid='User-Name']"]
+        }
+      ],
+      "text": [
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": ["[data-testid='tweetText']", "meta[property='og:description']"]
+        }
+      ]
+    }
+  }
+}

@@ -92,6 +92,9 @@ async fn connect_or_launch_daemon() -> Result<LocalStream, String> {
     if let Ok(client) = connect_local(&endpoint).await {
         return Ok(client);
     }
+    if adm_platform::daemon_stopped_by_user() {
+        return Err("adm-daemon was stopped by the user".into());
+    }
 
     let _ = spawn_sibling_daemon(None);
 

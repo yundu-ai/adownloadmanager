@@ -1,0 +1,25 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 2,
+  "id": "official.subtitle-providers",
+  "name": "Multi-Platform Subtitle Providers",
+  "version": "1.0.0",
+  "description": "Official subtitle provider plugin routing platform-specific subtitle extraction (bilibili-cli / yt-dlp).",
+  "author": "ADM Contributors",
+  "license": "MIT",
+  "engines": {
+    "adm": ">=0.1.0"
+  },
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 10,
+  "host_patterns": ["*"],
+  "capabilities": ["subtitle_provider"],
+  "provides": ["subtitle.provider"],
+  "requires_tools": ["yt-dlp", "bilibili-cli"],
+  "permissions": {
+    "process": {
+      "programs": ["yt-dlp", "bilibili-cli"]
+    }
+  }
+}

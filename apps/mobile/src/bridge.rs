@@ -30,7 +30,7 @@ impl AdmTransport for InProcessTransport {
 }
 
 /// Boot the embedded `DownloadManager` inside the mobile app sandbox and return a `TransportHandle`
-/// paired with an inbound `MessageBody` stream for Dioxus reactive state updates.
+/// paired with an inbound `MessageBody` stream for Ironside reactive state updates.
 pub fn start_mobile_engine(
     config: InProcessConfig,
     os_kind: MobileOsKind,

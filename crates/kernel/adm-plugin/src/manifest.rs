@@ -23,6 +23,8 @@ pub struct ManifestCaptureSection {
     pub media_json_paths: Vec<String>,
     #[serde(default)]
     pub media_regexes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browser_actions: Vec<serde_json::Value>,
     #[serde(default)]
     pub subtitle_url_patterns: Vec<String>,
     #[serde(default)]
@@ -31,6 +33,21 @@ pub struct ManifestCaptureSection {
     pub subtitle_regexes: Vec<String>,
     #[serde(default)]
     pub subtitle_protocol: SubtitleProtocolKind,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ManifestEnginesSection {
+    #[serde(default)]
+    pub adm: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ManifestSidecarSection {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env_allowlist: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +77,24 @@ pub struct PluginManifest {
     pub capture: Option<ManifestCaptureSection>,
     #[serde(default)]
     pub settings_schema: Option<Value>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub engines: Option<ManifestEnginesSection>,
+    #[serde(default)]
+    pub wit_version: Option<String>,
+    #[serde(default)]
+    pub provides: Vec<String>,
+    #[serde(default)]
+    pub dependencies: BTreeMap<String, String>,
+    #[serde(default)]
+    pub optional_dependencies: BTreeMap<String, String>,
+    #[serde(default)]
+    pub requires_tools: Vec<String>,
+    #[serde(default)]
+    pub sidecar: Option<ManifestSidecarSection>,
+    #[serde(default)]
+    pub integrity: Option<String>,
 }
 
 impl PluginManifest {
@@ -102,6 +137,7 @@ impl PluginManifest {
             response_url_patterns: capture.response_url_patterns.clone(),
             media_json_paths: capture.media_json_paths.clone(),
             media_regexes: capture.media_regexes.clone(),
+            browser_actions: capture.browser_actions.clone(),
             subtitle_url_patterns: capture.subtitle_url_patterns.clone(),
             subtitle_json_paths: capture.subtitle_json_paths.clone(),
             subtitle_regexes: capture.subtitle_regexes.clone(),

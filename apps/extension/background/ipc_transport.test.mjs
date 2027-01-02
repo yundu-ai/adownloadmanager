@@ -185,4 +185,90 @@ describe("ADM Extension Dual-Channel IPC Transport", () => {
 
     transport.disconnect()
   })
+
+  it("consumes chrome.runtime.lastError on native port disconnect", async () => {
+    const storage = createMemorySessionStorage()
+    const { FakeWebSocket } = createFakeWebSocketClass({ shouldSucceed: false })
+    let nativePort = null
+    let lastErrorReadCount = 0
+    const prevChrome = globalThis.chrome
+
+    globalThis.chrome = {
+      runtime: {
+        get lastError() {
+          lastErrorReadCount++
+          return { message: "Access to the specified native messaging host is forbidden." }
+        },
+      },
+    }
+
+    let transport = null
+    try {
+      transport = new AdmIpcTransport({
+        defaultWsUrl: "ws://127.0.0.1:17890",
+        nativeHost: "com.adm.downloader",
+        sessionStorage: storage,
+        WebSocketImpl: FakeWebSocket,
+        connectNativeImpl: () => {
+          nativePort = createFakePort()
+          return nativePort
+        },
+      })
+
+      await transport.connect()
+      nativePort.disconnect()
+
+      assert.equal(lastErrorReadCount, 1)
+      assert.equal(transport.mode, "disconnected")
+      assert.equal(
+        transport.lastNativeError,
+        "Access to the specified native messaging host is forbidden.",
+      )
+    } finally {
+      transport?.disconnect()
+      if (prevChrome === undefined) delete globalThis.chrome
+      else globalThis.chrome = prevChrome
+    }
+  })
+
+  it("connects directly to custom WS endpoint without falling back to Native Messaging", async () => {
+    const storage = createMemorySessionStorage()
+    const { FakeWebSocket, instances } = createFakeWebSocketClass({ shouldSucceed: false })
+    let nativeCalls = 0
+
+    const transport = new AdmIpcTransport({
+      defaultWsUrl: "ws://127.0.0.1:17890",
+      nativeHost: "com.adm.downloader",
+      sessionStorage: storage,
+      WebSocketImpl: FakeWebSocket,
+      connectNativeImpl: () => {
+        nativeCalls++
+        return createFakePort()
+      },
+    })
+
+    try {
+      transport.setEndpointTarget({
+        id: "p1",
+        name: "Portable",
+        wsUrl: "ws://127.0.0.1:19877",
+        authToken: "custom-tok",
+      })
+      await transport.connect()
+
+      assert.equal(instances.length, 1)
+      assert.equal(instances[0].url, "ws://127.0.0.1:19877/?token=custom-tok")
+      assert.equal(nativeCalls, 0)
+      assert.equal(transport.mode, "disconnected")
+      assert.match(transport.lastError, /19877/)
+
+      // Switching back to auto mode resumes Native Messaging bootstrap.
+      transport.setEndpointTarget(null)
+      await transport.connect()
+      assert.equal(nativeCalls, 1)
+      assert.equal(transport.mode, "native")
+    } finally {
+      transport.disconnect()
+    }
+  })
 })

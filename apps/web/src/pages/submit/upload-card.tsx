@@ -170,7 +170,7 @@ export function UploadCard({ user, onUploaded }: UploadCardProps) {
                 {t("chooseFile")}
                 <input
                   type="file"
-                  accept=".zip,application/zip"
+                  accept=".zip,.admpkg,application/zip"
                   className="sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0] ?? null

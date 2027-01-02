@@ -2,6 +2,7 @@
 name = "adm-store"
 version.workspace = true
 edition.workspace = true
+license-file.workspace = true
 
 [dependencies]
 adm-ipc = { path = "../adm-ipc" }

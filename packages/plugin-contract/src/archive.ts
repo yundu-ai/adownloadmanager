@@ -185,6 +185,13 @@ export async function inspectPluginArchive(bytes: Uint8Array): Promise<PluginArc
         `Manifest declares runtime "${manifest.runtime}" with entry "${manifest.entry ?? ""}", which was not found in the archive.`,
       )
     }
+  } else if (manifest.runtime === "sidecar") {
+    if (!manifest.sidecar?.command?.trim()) {
+      throw new PluginArchiveError(
+        "INVALID_MANIFEST",
+        'Manifest declares runtime "sidecar" but is missing a non-empty sidecar.command.',
+      )
+    }
   }
 
   const risk = analyzePermissionRisk(manifest)

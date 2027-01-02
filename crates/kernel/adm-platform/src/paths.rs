@@ -131,6 +131,31 @@ pub fn gui_lock_path() -> PathBuf {
     data_dir().join("adm-gui.lock")
 }
 
+/// Marker written when the user explicitly exits ADM, preventing background re-autostart.
+pub fn daemon_stopped_marker_path() -> PathBuf {
+    data_dir().join("adm-daemon.stopped")
+}
+
+pub fn daemon_stopped_by_user() -> bool {
+    daemon_stopped_marker_path().is_file()
+}
+
+pub fn mark_daemon_stopped_by_user() -> std::io::Result<()> {
+    let path = daemon_stopped_marker_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, b"stopped\n")
+}
+
+pub fn clear_daemon_stopped_by_user() -> std::io::Result<()> {
+    match std::fs::remove_file(daemon_stopped_marker_path()) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
 /// Directory where user-supplied external JSON language packs reside (`<data_dir>/locales/<lang>/<module>.json`).
 pub fn locales_dir() -> PathBuf {
     data_dir().join("locales")
@@ -152,6 +177,24 @@ pub fn exe_name(stem: &str) -> String {
         format!("{stem}.exe")
     } else {
         stem.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daemon_stop_marker_roundtrips_in_active_data_dir() {
+        let dir = std::env::temp_dir().join(format!("adm-stop-marker-test-{}", std::process::id()));
+        init_data_dir_override(Some(dir.clone()));
+        assert!(!daemon_stopped_by_user());
+        mark_daemon_stopped_by_user().unwrap();
+        assert!(daemon_stopped_by_user());
+        clear_daemon_stopped_by_user().unwrap();
+        assert!(!daemon_stopped_by_user());
+        init_data_dir_override(None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

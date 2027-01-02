@@ -1,4 +1,4 @@
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use url::Url;
@@ -308,7 +308,7 @@ pub fn decrypt_aes128_cbc(
     });
     let mut buf = ciphertext.to_vec();
     let plain = Aes128CbcDec::new(key.into(), &iv.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .decrypt_padded::<Pkcs7>(&mut buf)
         .map_err(|e| HlsError::Decrypt(format!("{e:?}")))?;
     Ok(plain.to_vec())
 }
@@ -375,7 +375,7 @@ fn attr(attrs: &[(String, String)], name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
+    use aes::cipher::{block_padding::Pkcs7, BlockModeEncrypt, KeyIvInit};
 
     #[test]
     fn parses_master_and_media_with_aes128_roundtrip() {
@@ -433,7 +433,7 @@ seg11.m4s
         let mut buf = vec![0u8; plain.len() + 16];
         buf[..plain.len()].copy_from_slice(plain);
         let ct = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &iv.into())
-            .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+            .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
             .unwrap()
             .to_vec();
         let decrypted = decrypt_aes128_cbc(&ct, &key, None, 10).unwrap();

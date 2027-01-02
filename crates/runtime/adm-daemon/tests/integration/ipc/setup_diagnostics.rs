@@ -128,3 +128,56 @@ async fn diagnostics_native_host_install_uninstall_autostart_and_ffmpeg_status()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn native_host_install_requires_extension_id_for_chromium_browsers() {
+    let dir = temp_test_dir("t11_diag_requires_ext_id");
+    let token = "tok_t11_diag_requires_ext_id";
+    let (addr, _mgr, platform) = spawn_daemon_with_platform(dir.clone(), token).await;
+    let mut ws = connect_ws(addr, token).await;
+
+    // Chromium browsers get a manifest bound to an extension ID; refuse to write the placeholder ID.
+    let missing = send_req(
+        &mut ws,
+        1,
+        MessageBody::InstallNativeHost {
+            browser: "all".into(),
+            extension_id: None,
+        },
+    )
+    .await;
+    let MessageBody::Error { code, message } = missing.body else {
+        panic!("expected Error when Chromium install has no extension ID");
+    };
+    assert_eq!(code, "install_native_host_failed");
+    assert!(message.contains("Chromium extension ID is required"), "{message}");
+    assert!(platform.actions().is_empty());
+
+    let diag = send_req(&mut ws, 2, MessageBody::GetDiagnostics).await;
+    let MessageBody::DiagnosticsReport { report } = diag.body else {
+        panic!("expected DiagnosticsReport");
+    };
+    assert!(report.native_hosts.iter().all(|h| !h.installed));
+
+    // Firefox does not need a Chromium extension ID and still installs without one.
+    let firefox = send_req(
+        &mut ws,
+        3,
+        MessageBody::InstallNativeHost {
+            browser: "firefox".into(),
+            extension_id: None,
+        },
+    )
+    .await;
+    let MessageBody::DiagnosticsReport { report } = firefox.body else {
+        panic!("expected Firefox install to succeed without a Chromium extension ID");
+    };
+    let firefox = report.native_hosts.iter().find(|h| h.browser == "firefox").unwrap();
+    assert!(firefox.installed);
+    assert!(platform.actions().iter().any(|a| matches!(
+        a,
+        PlatformAction::InstallNativeHost { browser: BrowserKind::Firefox, .. }
+    )));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

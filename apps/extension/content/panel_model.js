@@ -20,6 +20,16 @@
     return null
   }
 
+  function getPresentationApi() {
+    if (root.AdmMediaPresentation) return root.AdmMediaPresentation
+    if (typeof require === "function") {
+      try {
+        return require("./media_presentation.js")
+      } catch {}
+    }
+    return null
+  }
+
   function formatBytesShort(bytes) {
     if (!bytes || bytes <= 0) return ""
     if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
@@ -105,7 +115,7 @@
     const seen = new Set()
     const out = []
 
-    function tryPush(rawSrc, mimeHint, label) {
+    function tryPush(rawSrc, mimeHint, label, durationSeconds = null) {
       const resolved = resolveHttpUrl(rawSrc, pageUrl)
       if (!resolved || seen.has(resolved)) return
       const classified = filterApi.classifyMediaWithSettings(resolved, mimeHint || "", "", cfg, null)
@@ -121,16 +131,31 @@
         label: label ? String(label).trim() : null,
         isDrmHint: false,
         isLive: false,
+        durationSeconds,
         sizeBytes: null,
       })
     }
 
     for (const el of doc.querySelectorAll("video[src], video source[src]")) {
-      tryPush(el.getAttribute?.("src"), el.getAttribute?.("type") || "", el.getAttribute?.("label") || "")
+      const mediaEl = String(el.tagName || "").toUpperCase() === "SOURCE" ? el.parentElement : el
+      const duration = Number(mediaEl?.duration)
+      tryPush(
+        el.getAttribute?.("src"),
+        el.getAttribute?.("type") || "",
+        el.getAttribute?.("label") || "",
+        Number.isFinite(duration) && duration > 0 ? duration : null,
+      )
     }
     if (cfg.capture_audio_players !== false) {
       for (const el of doc.querySelectorAll("audio[src], audio source[src]")) {
-        tryPush(el.getAttribute?.("src"), el.getAttribute?.("type") || "", el.getAttribute?.("label") || "")
+        const mediaEl = String(el.tagName || "").toUpperCase() === "SOURCE" ? el.parentElement : el
+        const duration = Number(mediaEl?.duration)
+        tryPush(
+          el.getAttribute?.("src"),
+          el.getAttribute?.("type") || "",
+          el.getAttribute?.("label") || "",
+          Number.isFinite(duration) && duration > 0 ? duration : null,
+        )
       }
     }
     for (const el of doc.querySelectorAll("track[src]")) {
@@ -155,9 +180,15 @@
     return 2
   }
 
-  function buildStreamSelectorItems(entries) {
+  function buildStreamSelectorItems(entries, probeCache = null) {
     const filterApi = getMediaFilterApi()
-    const list = Array.from(entries || []).filter((e) => e && e.mediaUrl)
+    const presentation = getPresentationApi()
+    const visible = presentation ? presentation.filterVisibleMediaEntries(entries) : Array.from(entries || [])
+    const list = visible
+      .filter((e) => e && e.mediaUrl)
+      .map((entry) =>
+        presentation ? presentation.resolveSelectedEntryForPresentation(entry, probeCache) : entry,
+      )
     list.sort(
       (a, b) =>
         (a.preferredRank ?? Number.MAX_SAFE_INTEGER) - (b.preferredRank ?? Number.MAX_SAFE_INTEGER) ||
@@ -168,10 +199,14 @@
       const kindUpper = String(entry.mediaKind || "MEDIA").toUpperCase()
       const sizeLabel = formatBytesShort(entry.sizeBytes)
       const isManifest = filterApi ? filterApi.isManifestKind(entry.mediaKind) : false
-      const isSubtitle = filterApi ? filterApi.isSubtitleKind(entry.mediaKind) : false
+      const isSubtitle = filterApi
+        ? filterApi.isSubtitleMediaEntry
+          ? filterApi.isSubtitleMediaEntry(entry)
+          : filterApi.isSubtitleKind(entry.mediaKind)
+        : entry.mediaKind === "vtt" || entry.mediaKind === "srt"
       const isAudio = filterApi ? filterApi.isAudioKind(entry.mediaKind, entry.mime) : false
       const category = isManifest ? "stream" : isSubtitle ? "subtitle" : isAudio ? "audio" : "video"
-      const badge = entry.isLive ? `LIVE · ${kindUpper}` : kindUpper
+      const badge = entry.isLive ? `LIVE · ${kindUpper}` : isSubtitle ? `${kindUpper} · 字幕` : kindUpper
       const pairedSuffix = entry.pairedAudioUrl ? "+音轨" : ""
       const detail = [entry.label || sizeLabel || "", pairedSuffix].filter(Boolean).join(" ")
       const shortLabel = detail ? `${badge} · ${detail}` : badge
@@ -194,9 +229,20 @@
   function buildPanelMenuModel(probeResult, entry) {
     const filterApi = getMediaFilterApi()
     const rulesApi = getRulesApi()
+    const presentation = getPresentationApi()
     const mediaUrl = entry?.mediaUrl || probeResult?.manifest_url || ""
     const kind = String(entry?.mediaKind || "").toLowerCase()
     const isManifest = filterApi ? filterApi.isManifestKind(kind) : kind === "hls" || kind === "dash"
+    const isSubtitle = filterApi
+      ? filterApi.isSubtitleMediaEntry
+        ? filterApi.isSubtitleMediaEntry(entry)
+        : filterApi.isSubtitleKind(kind)
+      : kind === "vtt" || kind === "srt"
+    const durationSeconds = presentation
+      ? presentation.resolveDurationSeconds(probeResult, entry)
+      : Number(probeResult?.duration_secs) || Number(entry?.durationSeconds) || null
+    const durationLabel = presentation?.formatDurationLabel?.(durationSeconds) || ""
+    const displayTitle = entry?.enrichedFilename || entry?.enrichedTitle || entry?.pageTitle || ""
 
     if (!isManifest) {
       const filename = filterApi
@@ -204,7 +250,7 @@
         : entry?.enrichedFilename || entry?.filename || entry?.pageTitle || "media"
       const sizeLabel = formatBytesShort(entry?.sizeBytes)
       const sizePart = sizeLabel ? ` (${sizeLabel})` : ""
-      const tag = String(kind || "FILE").toUpperCase()
+      const tag = isSubtitle ? `字幕 · ${String(kind || "FILE").toUpperCase()}` : String(kind || "FILE").toUpperCase()
       const labelPart = entry?.label ? ` · ${entry.label}` : ""
       const pairedUrl = entry?.pairedAudioUrl || null
       if (pairedUrl) {
@@ -224,6 +270,9 @@
           suggestedTitle: filename,
           audioTracks,
           subtitleTracks: [],
+          durationSeconds,
+          durationLabel,
+          displayTitle,
           liveAction: null,
           items: [
             {
@@ -243,10 +292,13 @@
         drmMessage: null,
         isLive: false,
         isStandalone: true,
-        downloadKind: "file",
+        downloadKind: isSubtitle ? "subtitle" : "file",
         suggestedTitle: filename,
         audioTracks: [],
         subtitleTracks: [],
+        durationSeconds,
+        durationLabel,
+        displayTitle,
         liveAction: null,
         items: [
           {
@@ -272,13 +324,16 @@
           items: [],
         }
 
-    const isLive = Boolean(probeResult?.is_live || entry?.isLive)
+    const isLive = presentation ? presentation.resolveIsLive(probeResult, entry) : Boolean(probeResult?.is_live ?? entry?.isLive)
     if (base.drmProtected) {
       return {
         ...base,
         isLive,
         isStandalone: false,
         downloadKind: "media",
+        durationSeconds: isLive ? null : durationSeconds,
+        durationLabel: isLive ? "" : durationLabel,
+        displayTitle,
         liveAction: null,
       }
     }
@@ -312,22 +367,33 @@
         isLive: true,
         isStandalone: false,
         downloadKind: "media",
+        durationSeconds: null,
+        durationLabel: "",
+        displayTitle,
         liveAction,
         items,
       }
     }
 
+    const items = (base.items || []).map((item) => ({
+      ...item,
+      isLive: false,
+      isStandalone: false,
+    }))
+    const onlyHlsItem = items.length === 1 && /^HLS Stream \(\d+ fragments?\)$/i.test(String(items[0].label || ""))
+    if (onlyHlsItem && String(probeResult?.protocol || "").toUpperCase() === "HLS") {
+      items[0] = { ...items[0], labelKey: "panel_original_quality" }
+    }
     return {
       ...base,
       isLive: false,
       isStandalone: false,
       downloadKind: "media",
+      durationSeconds,
+      durationLabel,
+      displayTitle,
       liveAction: null,
-      items: (base.items || []).map((item) => ({
-        ...item,
-        isLive: false,
-        isStandalone: false,
-      })),
+      items,
     }
   }
 
@@ -482,17 +548,53 @@
     if (!resp || resp.ok === false) {
       const raw = String(resp?.error || "")
       const disconnected = /disconnected|not connected|daemon/i.test(raw)
+      if (resp?.downsubRecommended) {
+        return {
+          isError: true,
+          text: t(
+            "panel_subtitle_link_invalid",
+            "Subtitle link is no longer valid — use the DownSub fallback",
+          ),
+        }
+      }
+      if (disconnected) {
+        return {
+          isError: true,
+          text: t("panel_err_disconnected", "ADM is not connected — please launch ADM"),
+        }
+      }
+      if (resp?.subtitle && /^subtitle download failed$/i.test(raw.trim())) {
+        return {
+          isError: true,
+          text: t("panel_subtitle_download_failed", "Subtitle download failed"),
+        }
+      }
       return {
         isError: true,
-        text: disconnected
-          ? t("panel_err_disconnected", "ADM is not connected — please launch ADM")
-          : raw || t("panel_err_download_failed", "Failed to send download to ADM"),
+        text: raw || t("panel_err_download_failed", "Failed to send download to ADM"),
       }
     }
     if (isLive) return { isError: false, text: `🔴 ${t("panel_live_started", "Live recording started in ADM")}` }
     if (resp.pendingConfirmation)
       return { isError: false, text: `✓ ${t("panel_offer_opened", "Opened download confirmation in ADM")}` }
-    if (resp.accepted) return { isError: false, text: `✓ ${t("panel_download_started", "Download started in ADM")}` }
+    if (resp.subtitle && resp.downsubRecommended) {
+      return {
+        isError: true,
+        text: t(
+          "panel_subtitle_link_invalid",
+          "Subtitle link is no longer valid — use the DownSub fallback",
+        ),
+      }
+    }
+    if (resp.accepted) {
+      const fallbackSuffix = resp.subtitle && resp.fallbackUsed ? ` (${resp.fallbackUsed})` : ""
+      return {
+        isError: false,
+        text: resp.subtitle
+          ? `✓ ${t("panel_subtitle_downloaded", "Subtitle downloaded")}${fallbackSuffix}`
+          : `✓ ${t("panel_download_started", "Download started in ADM")}`,
+      }
+    }
     return { isError: true, text: resp.reason || t("panel_err_download_failed", "Failed to send download to ADM") }
   }
 

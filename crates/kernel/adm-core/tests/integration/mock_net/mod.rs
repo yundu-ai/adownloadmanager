@@ -174,7 +174,9 @@ pub async fn spawn_range_https_server(payload: Vec<u8>) -> SocketAddr {
     let cert = CertificateDer::from(TEST_ORIGIN_CERT_DER.to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(TEST_ORIGIN_KEY_DER.to_vec()));
     let srv_cfg = Arc::new(
-        ServerConfig::builder()
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert], key)
             .unwrap(),

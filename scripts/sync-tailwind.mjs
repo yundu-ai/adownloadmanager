@@ -20,11 +20,6 @@ const TARGETS = [
     output: "crates/ui/adm-ui/assets/tailwind.css",
   },
   {
-    name: "desktop",
-    input: "apps/desktop/styles/input.css",
-    output: "apps/desktop/assets/tailwind.css",
-  },
-  {
     name: "extension",
     input: "apps/extension/styles/input.css",
     output: "apps/extension/ui/tailwind.css",

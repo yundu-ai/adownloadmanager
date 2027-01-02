@@ -1,0 +1,67 @@
+{
+  "schema_version": 2,
+  "id": "community.example-wasm-cpp",
+  "name": "Example Site Wasm C++ Plugin",
+  "version": "0.1.0",
+  "description": "WebAssembly Component Model (WIT adm:plugin@0.2.0) plugin written in C++20 on top of wit-bindgen C bindings and wasi-sdk.",
+  "author": "ADM Plugin Author",
+  "license": "MIT",
+  "engines": {
+    "adm": ">=0.1.0"
+  },
+  "runtime": "wasm",
+  "wit_version": "0.2.0",
+  "entry": "plugin.wasm",
+  "priority": 50,
+  "host_patterns": ["example.com", "*.example.com"],
+  "capabilities": ["capture"],
+  "capture": {
+    "host_patterns": ["example.com", "*.example.com"],
+    "active_media_scope": {
+      "container_selectors": ["article.video-card.active", ".player-container"],
+      "modal_selectors": ["[role='dialog']"],
+      "prefer_playing_video": true
+    },
+    "fields": {
+      "author": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": [".author-name", "a[rel='author']"]
+        }
+      ],
+      "title": [
+        {
+          "kind": "dom",
+          "scope": "active_media",
+          "selectors": ["h1.video-title", ".video-title"]
+        },
+        {
+          "kind": "meta",
+          "selectors": ["meta[property='og:title']"],
+          "attribute": "content"
+        }
+      ]
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "default_extension": {
+        "type": "string",
+        "title": "Default Extension",
+        "description": "File extension appended to the cleaned media filename.",
+        "default": "mp4",
+        "enum": ["mp4", "mkv", "webm"]
+      },
+      "include_author_prefix": {
+        "type": "boolean",
+        "title": "Include Author Prefix",
+        "description": "Prepend the author name before the media title when available.",
+        "default": true
+      }
+    }
+  }
+}

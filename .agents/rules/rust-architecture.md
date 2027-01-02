@@ -12,12 +12,13 @@ adownloadmanager/
 ├── apps/                           # 所有可交付终端应用（薄壳，禁止互相横向依赖）
 │   ├── web/                        # 官网与插件市场（TanStack Start）
 │   ├── extension/                  # 浏览器五端 MV3 扩展（Chromium + Firefox）
-│   ├── desktop/                    # 桌面客户端（crate: adm-desktop，Dioxus 0.7 Desktop + WebSocket IPC）
-│   ├── mobile/                     # iOS / Android 客户端（crate: adm-mobile，Dioxus 0.7 Mobile + 进程内引擎）
+│   ├── desktop/                    # 桌面客户端（crate: adm-desktop，Ironside 0.7 GPU Desktop + WebSocket IPC）
+│   ├── mobile/                     # iOS / Android 客户端（crate: adm-mobile，Ironside 0.7 Mobile + 进程内引擎）
 │   └── ohos/                       # HarmonyOS NEXT 桥接库（crate: adm-ohos，cdylib + 零 JIT 进程内引擎）
 ├── crates/                         # 纯 Rust 共享库与常驻运行时（严格自上而下单向依赖）
 │   ├── ui/
-│   │   └── adm-ui/                 # 全端共享 Dioxus 0.7 Forest & Pale-Lime Workbench UI 与 AdmTransport
+│   │   ├── adm-desktop-core/       # 桌面端无头状态机、IPC 客户端、i18n、偏好与原生系统桥接
+│   │   └── adm-ui/                 # 全端共享 Ironside 0.7 Forest & Pale-Lime Workbench UI 与 AdmTransport
 │   ├── runtime/
 │   │   ├── adm-daemon/             # 核心守护进程与 DownloadManager（桌面独立进程 / 移动单进程嵌入）
 │   │   └── adm-native-host/        # 浏览器 Native Messaging 桥接可执行文件
@@ -54,4 +55,4 @@ adownloadmanager/
 - 一键跑完全部门禁（等同 CI）：`cargo xtask gate`；发版：`cargo xtask release <patch|minor|major|X.Y.Z>`
 - 全工作区编译：`cargo check --workspace`
 - 零 JIT 移动端特性矩阵：`cargo check -p adm-plugin --no-default-features && cargo check -p adm-daemon --no-default-features`
-- 核心单测与 SSR 校验：`cargo test -p adm-platform -p adm-ipc -p adm-ui -p adm-mobile -p adm-ohos -p adm-daemon --lib && cargo test -p adm-desktop --lib ssr_renders_`
+- 核心单测与 UI 行为校验：`cargo test -p adm-platform -p adm-ipc -p adm-ui -p adm-mobile -p adm-ohos -p adm-daemon -p adm-desktop --lib`

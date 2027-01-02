@@ -9,8 +9,11 @@ import { listPluginsFn } from "@/server/fns"
 
 const pluginSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
-  runtime: z.enum(["declarative", "js", "ts", "wasm"]).optional().catch(undefined),
-  capability: z.enum(["capture", "resolve_url", "download_hooks", "publish", "ui"]).optional().catch(undefined),
+  runtime: z.enum(["declarative", "js", "ts", "wasm", "sidecar"]).optional().catch(undefined),
+  capability: z
+    .enum(["capture", "resolve_url", "download_hooks", "transfer_executor", "subtitle_provider", "publish", "ui"])
+    .optional()
+    .catch(undefined),
   risk: z.enum(["safe", "review_required"]).optional().catch(undefined),
   sort: z.enum(["downloads", "updated", "name"]).optional().catch(undefined),
 })

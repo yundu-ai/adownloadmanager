@@ -474,9 +474,15 @@ function mergeTabMediaEntry(tabMediaMap, tabId, entry) {
       existing.label = entry.label
       changed = true
     }
-    if (!existing.isLive && entry.isLive) {
-      existing.isLive = true
-      changed = true
+    if (typeof entry.isLive === "boolean" && (entry.isLiveReliable || !existing.isLiveReliable)) {
+      if (existing.isLive !== entry.isLive) {
+        existing.isLive = entry.isLive
+        changed = true
+      }
+      if (entry.isLiveReliable && !existing.isLiveReliable) {
+        existing.isLiveReliable = true
+        changed = true
+      }
     }
     if (!existing.isDrmHint && entry.isDrmHint) {
       existing.isDrmHint = true

@@ -36,5 +36,6 @@
   "opt_video_only": "Video only (no audio)",
   "status_ws": "WebSocket",
   "status_native": "Native Host",
+  "btn_download_subtitle": "Download Subtitle",
   "status_disconnected": "Disconnected"
 }

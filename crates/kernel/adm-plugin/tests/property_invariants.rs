@@ -104,6 +104,15 @@ fn build_record(idx: usize, spec: &CandidateSpec, target_cap: PluginCapability) 
         permissions: PluginPermissionsDto::default(),
         capture: None,
         settings_schema: None,
+        license: None,
+        engines: None,
+        wit_version: None,
+        provides: Vec::new(),
+        dependencies: Default::default(),
+        optional_dependencies: Default::default(),
+        requires_tools: Vec::new(),
+        sidecar: None,
+        integrity: None,
     };
     ResolvedPluginRecord {
         package: LoadedPluginPackage {

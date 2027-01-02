@@ -1,12 +1,18 @@
 pub mod builtins;
+pub mod comm;
 pub mod discovery;
 pub mod error;
 pub mod host;
+pub mod lifecycle;
 pub mod manifest;
 pub mod permissions;
 pub mod pipeline;
+pub mod pipeline_extensions;
+mod registry_ext;
 pub mod runtime;
 pub mod schema;
+pub mod storage;
+pub mod supply_chain;
 pub mod tooling;
 
 use adm_ipc::{
@@ -41,11 +47,13 @@ pub use schema::{HookSchemaKind, SchemaSuite};
 /// Draft 2020-12 schema validation, permission approval, settings persistence,
 /// Capture Rule compilation, and sandboxed JS + Wasm (WIT) hook execution.
 pub struct PluginRegistry {
-    data_dir: RwLock<PathBuf>,
+    pub(crate) data_dir: RwLock<PathBuf>,
     store: TaskStore,
     records: RwLock<Vec<ResolvedPluginRecord>>,
     version: AtomicU64,
     tool_runner: RwLock<Option<Arc<dyn ExternalToolRunner>>>,
+    pub(crate) services: comm::ServiceRegistry,
+    pub(crate) event_bus: comm::PluginEventBus,
 }
 
 impl PluginRegistry {
@@ -60,6 +68,8 @@ impl PluginRegistry {
             records: RwLock::new(Vec::new()),
             version: AtomicU64::new(1),
             tool_runner: RwLock::new(tool_runner),
+            services: comm::ServiceRegistry::new(),
+            event_bus: comm::PluginEventBus::new(),
         };
         let _ = registry.reload();
         registry
@@ -151,6 +161,21 @@ impl PluginRegistry {
         if let Ok(mut guard) = self.records.write() {
             *guard = resolved;
         }
+        // Apply SemVer dependency resolution to surface missing/incompatible dependencies.
+        let dep_report = self.resolve_plugin_dependencies();
+        if let Ok(mut guard) = self.records.write() {
+            for rec in guard.iter_mut() {
+                if let Some(outcome) = dep_report.outcomes.get(&rec.package.id)
+                    && let Some(reason) = outcome.error_reason()
+                    && rec.status != PluginStatus::Invalid
+                {
+                    rec.status = PluginStatus::DependencyError;
+                    rec.enabled = false;
+                    rec.last_diagnostic = Some(reason.to_string());
+                }
+            }
+        }
+        self.sync_service_registry();
         let ver = self.version.fetch_add(1, Ordering::Relaxed) + 1;
         Ok((ver, self.list_summaries()))
     }
@@ -331,7 +356,7 @@ impl PluginRegistry {
         outputs
     }
 
-    fn pipeline_context(&self, artifact_dirs: Vec<PathBuf>) -> PipelineContext {
+    pub(crate) fn pipeline_context(&self, artifact_dirs: Vec<PathBuf>) -> PipelineContext {
         let data_root = self
             .data_dir
             .read()
@@ -344,7 +369,7 @@ impl PluginRegistry {
         }
     }
 
-    fn snapshot_records(&self) -> Vec<ResolvedPluginRecord> {
+    pub(crate) fn snapshot_records(&self) -> Vec<ResolvedPluginRecord> {
         self.records
             .read()
             .map(|g| g.clone())
@@ -375,7 +400,7 @@ impl PluginRegistry {
             })
     }
 
-    fn record_diagnostics(&self, diags: &[PipelineDiagnostic]) {
+    pub(crate) fn record_diagnostics(&self, diags: &[PipelineDiagnostic]) {
         if diags.is_empty() {
             return;
         }
@@ -412,9 +437,20 @@ fn to_summary_dto(rec: &ResolvedPluginRecord) -> PluginSummaryDto {
             approved_permissions: rec.approved_permissions.clone(),
             needs_permission_approval: rec.needs_approval,
             settings_schema: m.settings_schema.clone(),
-            settings: rec.effective_settings.clone(),
+            settings: match m.settings_schema.as_ref() {
+                Some(schema) => {
+                    storage::SecretSettingsGuard::redact_secrets(schema, &rec.effective_settings)
+                }
+                None => rec.effective_settings.clone(),
+            },
             last_diagnostic: rec.last_diagnostic.clone(),
             has_capture_rule: m.capture.is_some(),
+            license: m.license.clone(),
+            wit_version: m.wit_version.clone(),
+            trust_tier: match rec.package.source {
+                adm_ipc::PluginSourceKind::Builtin => adm_ipc::PluginTrustTier::Builtin,
+                _ => adm_ipc::PluginTrustTier::Unverified,
+            },
         }
     } else {
         PluginSummaryDto {
@@ -438,6 +474,9 @@ fn to_summary_dto(rec: &ResolvedPluginRecord) -> PluginSummaryDto {
             settings: Value::Object(serde_json::Map::new()),
             last_diagnostic: rec.last_diagnostic.clone(),
             has_capture_rule: false,
+            license: None,
+            wit_version: None,
+            trust_tier: adm_ipc::PluginTrustTier::Unverified,
         }
     }
 }

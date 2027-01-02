@@ -1,0 +1,376 @@
+package adm:plugin@0.2.0;
+
+/// Strongly-typed domain payloads shared across ADM lifecycle hooks and extension points.
+/// Every top-level request/response record includes an optional `extra-json` slot for
+/// forward-compatible metadata without breaking WIT binary compatibility.
+interface types {
+    record key-value {
+        key: string,
+        value: string,
+    }
+
+    record media-candidate {
+        url: string,
+        kind: option<string>,
+        mime: option<string>,
+        label: option<string>,
+        filename: option<string>,
+        drm-protected: bool,
+    }
+
+    record subtitle-candidate {
+        url: string,
+        language: option<string>,
+        label: option<string>,
+        format: option<string>,
+    }
+
+    /// Input to `hooks.on-capture-enrich` (browser capture metadata enrichment).
+    record capture-request {
+        page-url: string,
+        host: string,
+        page-title: option<string>,
+        fields: list<key-value>,
+        media: list<media-candidate>,
+        subtitles: list<subtitle-candidate>,
+        extra-json: option<string>,
+    }
+
+    /// Output from `hooks.on-capture-enrich`.
+    record capture-response {
+        filename: option<string>,
+        title: option<string>,
+        category: option<string>,
+        subdirectory: option<string>,
+        tags: list<string>,
+        metadata: list<key-value>,
+        preferred-media-urls: list<string>,
+        exclude-media-urls: list<string>,
+        extra-media: list<media-candidate>,
+        extra-subtitles: list<subtitle-candidate>,
+        extra-json: option<string>,
+    }
+
+    /// Input to `hooks.on-resolve-url` (page URL -> direct download URL).
+    record resolve-url-request {
+        url: string,
+        host: string,
+        headers: list<key-value>,
+        extra-json: option<string>,
+    }
+
+    /// Output from `hooks.on-resolve-url`.
+    record resolve-url-response {
+        download-url: string,
+        filename: option<string>,
+        headers: list<key-value>,
+        category: option<string>,
+        subdirectory: option<string>,
+        metadata: list<key-value>,
+        extra-json: option<string>,
+    }
+
+    /// Input to `hooks.before-download` (pre-transfer header/filename mutation).
+    record before-download-request {
+        task-id: string,
+        url: string,
+        host: string,
+        filename: string,
+        category: option<string>,
+        headers: list<key-value>,
+        extra-json: option<string>,
+    }
+
+    /// Output from `hooks.before-download`.
+    record before-download-response {
+        filename: option<string>,
+        headers-patch: list<key-value>,
+        remove-headers: list<string>,
+        category: option<string>,
+        subdirectory: option<string>,
+        extra-json: option<string>,
+    }
+
+    /// Input to `hooks.after-download` (post-completion hook).
+    record after-download-request {
+        task-id: string,
+        url: string,
+        host: string,
+        filename: string,
+        output-path: string,
+        category: option<string>,
+        total-bytes: option<u64>,
+        extra-json: option<string>,
+    }
+
+    /// Output from `hooks.after-download`.
+    record after-download-response {
+        notes: option<string>,
+        artifacts-created: list<string>,
+        extra-json: option<string>,
+    }
+
+    /// Capability probe request for `transfer-executor.can-handle`.
+    record transfer-can-handle-request {
+        url: string,
+        host: string,
+        headers: list<key-value>,
+        extra-json: option<string>,
+    }
+
+    /// Capability probe result for `transfer-executor.can-handle`.
+    record transfer-can-handle-response {
+        can-handle: bool,
+        mode: option<string>,
+        reason: option<string>,
+        extra-json: option<string>,
+    }
+
+    /// Input to `transfer-executor.execute` (managed download/transfer execution).
+    record transfer-request {
+        task-id: string,
+        url: string,
+        output-path: string,
+        headers: list<key-value>,
+        proxy: option<string>,
+        format-selector: option<string>,
+        audio-only: bool,
+        extra-json: option<string>,
+    }
+
+    /// Streaming progress snapshot reported via `progress.report`.
+    record transfer-progress {
+        task-id: string,
+        stage: string,
+        downloaded-bytes: u64,
+        total-bytes: option<u64>,
+        speed-bps: u64,
+        percent: option<f64>,
+        message: option<string>,
+        extra-json: option<string>,
+    }
+
+    /// Completion output from `transfer-executor.execute`.
+    record transfer-result {
+        output-path: string,
+        total-bytes: u64,
+        title: option<string>,
+        executor-plugin-id: option<string>,
+        extra-json: option<string>,
+    }
+
+    /// Input to `subtitle-provider.fetch-subtitles`.
+    record subtitle-request {
+        page-url: string,
+        host: string,
+        languages: list<string>,
+        target-format: option<string>,
+        headers: list<key-value>,
+        extra-json: option<string>,
+    }
+
+    /// Single subtitle track payload.
+    record subtitle-track {
+        language: string,
+        label: string,
+        format: string,
+        content: string,
+        source-url: option<string>,
+        is-auto-generated: bool,
+        extra-json: option<string>,
+    }
+
+    /// Completion output from `subtitle-provider.fetch-subtitles`.
+    record subtitle-result {
+        tracks: list<subtitle-track>,
+        provider-name: option<string>,
+        extra-json: option<string>,
+    }
+}
+
+/// Plugin configuration access (read-only, merged with `settings_schema` defaults).
+interface config {
+    /// Return the full plugin settings object serialized as JSON.
+    get-settings-json: func() -> string;
+
+    /// Read a single top-level string setting by key, if present.
+    get-string: func(key: string) -> option<string>;
+
+    /// Read a secret setting marked `x-adm-secret: true` (never logged by host).
+    get-secret: func(key: string) -> result<option<string>, string>;
+}
+
+/// Structured host logging (rate-limited and buffered per invocation).
+interface log {
+    enum level {
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    /// Emit a structured log entry with typed severity level.
+    emit: func(lvl: level, message: string);
+}
+
+/// Capability-gated HTTP client (requires approved `permissions.network.domains`).
+interface http {
+    record http-header {
+        name: string,
+        value: string,
+    }
+
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<http-header>,
+        body: option<list<u8>>,
+        timeout-ms: option<u32>,
+    }
+
+    record http-response {
+        status: u16,
+        final-url: string,
+        headers: list<http-header>,
+        body: list<u8>,
+    }
+
+    /// Send an HTTP/HTTPS request subject to domain allowlist, redirect re-check, and size caps.
+    send: func(req: http-request) -> result<http-response, string>;
+}
+
+/// Plugin-isolated key-value storage (namespaced per plugin ID, quota-enforced).
+interface kv {
+    get: func(key: string) -> result<option<list<u8>>, string>;
+    set: func(key: string, value: list<u8>, ttl-seconds: option<u64>) -> result<_, string>;
+    delete: func(key: string) -> result<bool, string>;
+    list-keys: func(prefix: option<string>) -> result<list<string>, string>;
+}
+
+/// Capability-gated filesystem access (requires approved `permissions.fs`).
+interface fs {
+    read-text: func(path: string) -> result<string, string>;
+    write-text: func(path: string, content: string) -> result<_, string>;
+    read-bytes: func(path: string) -> result<list<u8>, string>;
+    write-bytes: func(path: string, content: list<u8>) -> result<_, string>;
+    exists: func(path: string) -> result<bool, string>;
+}
+
+/// Capability-gated external process execution (requires approved `permissions.process.programs`).
+interface process {
+    record exec-request {
+        program: string,
+        args: list<string>,
+        timeout-ms: option<u32>,
+    }
+
+    record exec-result {
+        exit-code: s32,
+        stdout: string,
+        stderr: string,
+    }
+
+    /// Run an allowlisted bare executable without shell expansion.
+    run: func(req: exec-request) -> result<exec-result, string>;
+}
+
+/// Streaming progress reporting and cancellation polling for long-running executors.
+interface progress {
+    use types.{transfer-progress};
+
+    /// Report incremental transfer progress back to `adm-daemon`.
+    report: func(update: transfer-progress);
+
+    /// Check whether the host requested cancellation for `task-id`.
+    is-cancelled: func(task-id: string) -> bool;
+}
+
+/// Typed event bus and diagnostic emission for controlled inter-plugin coordination.
+interface events {
+    record event-message {
+        topic: string,
+        payload-json: string,
+    }
+
+    /// Publish an event on the host-managed typed event bus.
+    publish: func(event: event-message) -> result<_, string>;
+}
+
+/// Core lifecycle hooks exported by standard ADM plugins.
+interface hooks {
+    use types.{
+        capture-request,
+        capture-response,
+        resolve-url-request,
+        resolve-url-response,
+        before-download-request,
+        before-download-response,
+        after-download-request,
+        after-download-response,
+    };
+
+    on-capture-enrich: func(req: capture-request) -> result<option<capture-response>, string>;
+    on-resolve-url: func(req: resolve-url-request) -> result<option<resolve-url-response>, string>;
+    before-download: func(req: before-download-request) -> result<option<before-download-response>, string>;
+    after-download: func(req: after-download-request) -> result<option<after-download-response>, string>;
+}
+
+/// Managed transfer/download executor extension point (`capabilities: ["transfer_executor"]`).
+interface transfer-executor {
+    use types.{
+        transfer-can-handle-request,
+        transfer-can-handle-response,
+        transfer-request,
+        transfer-result,
+    };
+
+    can-handle: func(req: transfer-can-handle-request) -> result<transfer-can-handle-response, string>;
+    execute: func(req: transfer-request) -> result<transfer-result, string>;
+}
+
+/// Subtitle provider extension point (`capabilities: ["subtitle_provider"]`).
+interface subtitle-provider {
+    use types.{subtitle-request, subtitle-result};
+
+    fetch-subtitles: func(req: subtitle-request) -> result<subtitle-result, string>;
+}
+
+/// Standard lifecycle-hook plugin world (`capture`, `resolve_url`, `download_hooks`).
+world plugin {
+    import config;
+    import log;
+    import http;
+    import kv;
+    import fs;
+    import process;
+    import events;
+
+    export hooks;
+}
+
+/// Long-running transfer executor plugin world (`transfer_executor`).
+world executor-plugin {
+    import config;
+    import log;
+    import http;
+    import kv;
+    import fs;
+    import process;
+    import progress;
+    import events;
+
+    export transfer-executor;
+}
+
+/// Subtitle extraction provider plugin world (`subtitle_provider`).
+world subtitle-plugin {
+    import config;
+    import log;
+    import http;
+    import kv;
+    import fs;
+    import process;
+    import events;
+
+    export subtitle-provider;
+}

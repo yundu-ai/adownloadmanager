@@ -23,6 +23,9 @@ pub struct AppSettings {
     /// UI language code (built-in `"zh-CN"`, `"en"`, or any external locale directory name).
     pub language: String,
     pub download_dir: String,
+    /// Recently selected download directories, newest first.
+    #[serde(default)]
+    pub download_dir_history: Vec<String>,
     pub default_max_connections: usize,
     #[serde(default)]
     pub speed_limiter_enabled: bool,
@@ -191,11 +194,55 @@ fn default_quick_update_interval_days() -> u32 {
     7
 }
 
+/// Maximum number of download directories retained for selection.
+pub const DOWNLOAD_DIR_HISTORY_LIMIT: usize = 12;
+
+fn normalized_download_dir(dir: &str) -> String {
+    let trimmed = dir.trim();
+    let cleaned = trimmed.trim_end_matches(['\\', '/']);
+    let is_root = cleaned.is_empty() || (cleaned.len() == 2 && cleaned.ends_with(':'));
+    let value = if is_root { trimmed } else { cleaned };
+    #[cfg(windows)]
+    {
+        value.replace('/', "\\")
+    }
+    #[cfg(not(windows))]
+    {
+        value.to_string()
+    }
+}
+
+fn download_dir_key(dir: &str) -> String {
+    let normalized = normalized_download_dir(dir);
+    #[cfg(windows)]
+    {
+        normalized.to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        normalized
+    }
+}
+
+/// Records `dir` as the most recently used download directory, deduplicating and bounding history.
+pub fn remember_download_dir(history: &mut Vec<String>, dir: &str) {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let normalized = normalized_download_dir(trimmed);
+    let key = download_dir_key(&normalized);
+    history.retain(|item| download_dir_key(item) != key);
+    history.insert(0, normalized);
+    history.truncate(DOWNLOAD_DIR_HISTORY_LIMIT);
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             language: "zh-CN".to_string(),
             download_dir: default_download_dir().display().to_string(),
+            download_dir_history: Vec::new(),
             default_max_connections: 8,
             speed_limiter_enabled: false,
             global_speed_limit_kbps: 0,
@@ -256,6 +303,7 @@ impl fmt::Debug for AppSettings {
         f.debug_struct("AppSettings")
             .field("language", &self.language)
             .field("download_dir", &self.download_dir)
+            .field("download_dir_history", &self.download_dir_history)
             .field("default_max_connections", &self.default_max_connections)
             .field("speed_limiter_enabled", &self.speed_limiter_enabled)
             .field("global_speed_limit_kbps", &self.global_speed_limit_kbps)

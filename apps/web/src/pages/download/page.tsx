@@ -30,7 +30,7 @@ const SUPPORTED_BROWSERS = [
 ] as const
 
 const CLI_BUILD_COMMANDS = `cargo build --release -p adm-desktop -p adm-daemon -p adm-native-host
-node extension/build.mjs
+node apps/extension/build.mjs
 cargo run -p adm-desktop`
 
 export function DownloadPage({ release }: { release: ReleaseSummary }) {

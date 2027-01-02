@@ -9,6 +9,7 @@ members = [
   "crates/kernel/adm-plugin",
   "crates/runtime/adm-daemon",
   "crates/runtime/adm-native-host",
+  "crates/ui/adm-desktop-core",
   "crates/ui/adm-ui",
   "apps/desktop",
   "apps/mobile",
@@ -19,14 +20,13 @@ members = [
 [workspace.package]
 version = "0.1.1"
 edition = "2024"
-license = "MIT"
+license-file = "LICENSE"
 authors = ["Cyrus Doyle", "ADM Contributors"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", default-features = false, features = [
-  "rustls-tls",
-  "rustls-tls-native-roots",
+reqwest = { version = "0.13.6", default-features = false, features = [
+  "rustls",
   "http2",
   "stream",
   "gzip",
@@ -35,13 +35,13 @@ reqwest = { version = "0.12", default-features = false, features = [
   "socks",
   "system-proxy",
 ] }
-tokio-tungstenite = "0.26"
+tokio-tungstenite = "0.30"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-quick-xml = "0.37"
-aes = "0.8"
-cbc = { version = "0.1", features = ["std"] }
+quick-xml = "0.43"
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 bytes = "1"
 url = "2"
 thiserror = "2"
@@ -49,19 +49,31 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 clap = { version = "4", features = ["derive"] }
-rand = "0.9"
+rand = "0.10"
 hex = "0.4"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 boa_engine = { version = "0.22", default-features = false }
-oxc_allocator = "0.162"
-oxc_ast = "0.162"
-oxc_codegen = { version = "0.162", default-features = false }
-oxc_parser = "0.162"
-oxc_semantic = "0.162"
-oxc_span = "0.162"
-oxc_transformer = "0.162"
-jsonschema = { version = "0.66", default-features = false }
-sha2 = "0.10"
-zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
-wasmtime = { version = "51.0", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }
+oxc_allocator = "0.165"
+oxc_ast = "0.165"
+oxc_codegen = { version = "0.165", default-features = false }
+oxc_parser = "0.165"
+oxc_semantic = "0.165"
+oxc_span = "0.165"
+oxc_transformer = "0.165"
+jsonschema = { version = "0.68", default-features = false }
+sha2 = "0.11"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
+wasmtime = { version = "52.0", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }
 proptest = "1"
+ironside = "0.8.1"
+ironside-core = "0.8.1"
+ironside-debug = "0.8.1"
+ironside-devtools = "0.8.1"
+ironside-engine = { version = "0.8.1", features = ["bitmap", "svg"] }
+ironside-kernel = { version = "0.8.1", features = ["async-handle"] }
+ironside-platform = { version = "0.8.1", default-features = false }
+ironside-reactivity = "0.8.1"
+ironside-render-gpu = "0.8.1"
+ironside-widget = "0.8.1"
+ironside-widget-macros = "0.8.1"
+winit = "0.30"

@@ -1,5 +1,35 @@
 import { strToU8, zipSync } from "fflate"
 
+import douyinPluginTs from "../../../../plugins/builtin/douyin/plugin.ts?raw"
+import facebookPluginJs from "../../../../plugins/official/facebook-capture/plugin.js?raw"
+import instagramPluginJs from "../../../../plugins/official/instagram-capture/plugin.js?raw"
+import rednotePluginJs from "../../../../plugins/official/rednote-capture/plugin.js?raw"
+import subtitleProvidersPluginJs from "../../../../plugins/official/subtitle-providers/plugin.js?raw"
+import telegramPluginJs from "../../../../plugins/official/telegram-capture/plugin.js?raw"
+import wasmTaggerCargoToml from "../../../../plugins/official/wasm-media-tagger/Cargo.toml?raw"
+import wasmTaggerLibRs from "../../../../plugins/official/wasm-media-tagger/src/lib.rs?raw"
+import wasmTaggerWit from "../../../../plugins/official/wasm-media-tagger/wit/world.wit?raw"
+import xTwitterPluginJs from "../../../../plugins/official/x-twitter-capture/plugin.js?raw"
+import youtubePluginJs from "../../../../plugins/official/youtube-chapters/plugin.js?raw"
+import ytdlpExecutorPluginJs from "../../../../plugins/official/ytdlp-executor/plugin.js?raw"
+
+const REAL_SEED_ENTRIES: Record<string, Record<string, string>> = {
+  "builtin.douyin": { "plugin.ts": douyinPluginTs },
+  "official.youtube-chapters": { "plugin.js": youtubePluginJs },
+  "official.instagram-capture": { "plugin.js": instagramPluginJs },
+  "official.x-twitter-capture": { "plugin.js": xTwitterPluginJs },
+  "official.facebook-capture": { "plugin.js": facebookPluginJs },
+  "official.rednote-capture": { "plugin.js": rednotePluginJs },
+  "official.telegram-capture": { "plugin.js": telegramPluginJs },
+  "official.ytdlp-executor": { "plugin.js": ytdlpExecutorPluginJs },
+  "official.subtitle-providers": { "plugin.js": subtitleProvidersPluginJs },
+  "official.wasm-media-tagger": {
+    "Cargo.toml": wasmTaggerCargoToml,
+    "src/lib.rs": wasmTaggerLibRs,
+    "wit/world.wit": wasmTaggerWit,
+  },
+}
+
 import { getPluginArchiveFromD1, type PluginVersionRow, putPluginArchiveToD1 } from "@adm/db"
 import { sha256Hex } from "@adm/plugin-contract"
 
@@ -51,18 +81,25 @@ function buildSeedFallbackArchive(version: PluginVersionRow): Uint8Array<ArrayBu
     ),
   }
 
-  try {
-    const parsed = JSON.parse(version.manifestJson) as {
-      runtime?: string
-      entry?: string
+  const realFiles = REAL_SEED_ENTRIES[version.pluginId]
+  if (realFiles) {
+    for (const [name, content] of Object.entries(realFiles)) {
+      files[name] = strToU8(content)
     }
-    if (parsed.entry && (parsed.runtime === "js" || parsed.runtime === "ts")) {
-      files[parsed.entry] = strToU8(
-        `// Reference entry stub for ${version.pluginId} v${version.version}\nexport function captureEnrich(request) {\n  return { suggested_filename: request?.suggested_filename ?? null };\n}\n`,
-      )
+  } else {
+    try {
+      const parsed = JSON.parse(version.manifestJson) as {
+        runtime?: string
+        entry?: string
+      }
+      if (parsed.entry && (parsed.runtime === "js" || parsed.runtime === "ts")) {
+        files[parsed.entry] = strToU8(
+          `// Reference entry for ${version.pluginId} v${version.version}\nexport function on_capture_enrich(req) {\n  return null;\n}\n`,
+        )
+      }
+    } catch {
+      // Keep manifest + README if manifest JSON is not parseable
     }
-  } catch {
-    // Keep manifest + README if manifest JSON is not parseable
   }
 
   const zipped = zipSync(files)

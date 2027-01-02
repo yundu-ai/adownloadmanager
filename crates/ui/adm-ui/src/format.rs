@@ -65,6 +65,11 @@ pub fn is_paused_status(status: &str) -> bool {
     lower.starts_with("paused") || lower.starts_with("stopped") || lower.starts_with("cancelled")
 }
 
+pub fn is_failed_status(status: &str) -> bool {
+    let lower = status.to_ascii_lowercase();
+    lower.starts_with("failed") || lower.starts_with("error")
+}
+
 /// Derive the 2-character monospace file/protocol badge (`XZ`, `TS`, `4K`, `ZP`, `MP`, `GZ`)
 /// and semantic color tone (`1..=5`) matching the official website Workbench queue rows.
 pub fn derive_task_badge(task: &TaskStatusDto) -> (&'static str, u8) {
@@ -153,7 +158,14 @@ pub fn derive_rate_badge(task: &TaskStatusDto, zh: bool) -> (String, bool) {
         let pct = progress_percent(task.downloaded_bytes, task.total_bytes, &task.status);
         return (format!("{pct:.0}%"), true);
     }
+    if is_failed_status(&task.status) {
+        return (if zh { "失败" } else { "Failed" }.to_string(), true);
+    }
     if is_active_task_status(&task.status) {
+        let lower = task.status.to_ascii_lowercase();
+        if lower.contains("remux") || lower.contains("mux") {
+            return (if zh { "混流中" } else { "Remuxing" }.to_string(), false);
+        }
         let pct = progress_percent(task.downloaded_bytes, task.total_bytes, &task.status);
         return (format!("{pct:.0}%"), false);
     }

@@ -3,7 +3,7 @@
   "name": "__MSG_ext_name__",
   "description": "__MSG_ext_desc__",
   "default_locale": "zh_CN",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "background": {
     "service_worker": "background/index.js"
   },
@@ -23,12 +23,15 @@
         "subtitles/panel_renderer.js",
         "media/stream_pairing.js",
         "media/filter.js",
+        "content/media_presentation.js",
         "content/enrichment_view.js",
         "content/panel_model.js",
         "content/bulk_capture.js",
         "content/tailwind_css.js",
         "content/shadow_panel.js",
         "content/selection_bubble.js",
+        "media/browser_actions.js",
+        "content/local_video.js",
         "content/index.js"
       ],
       "all_frames": true,

@@ -1,6 +1,8 @@
 {
   "panel_download_media": "Download Media",
   "panel_live_badge": "LIVE",
+  "panel_vod_badge": "VOD",
+  "panel_original_quality": "Original quality",
   "panel_record_live": "Record Live",
   "panel_live_started": "Live recording started in ADM",
   "panel_offer_opened": "Opened download confirmation in ADM",
@@ -16,6 +18,10 @@
   "panel_audio_label": "Audio",
   "panel_subtitle_label": "Subtitle",
   "panel_subtitle_none": "Subtitle: None",
+  "panel_subtitle_badge": "Subtitle",
+  "panel_subtitle_downloaded": "Subtitle downloaded",
+  "panel_subtitle_link_invalid": "Subtitle link is no longer valid — use the DownSub fallback",
+  "panel_subtitle_download_failed": "Subtitle download failed",
   "panel_drm_protected": "DRM Protected",
   "selection_bubble_download": "Download {count} links with ADM",
   "selection_bubble_dismiss": "Dismiss"

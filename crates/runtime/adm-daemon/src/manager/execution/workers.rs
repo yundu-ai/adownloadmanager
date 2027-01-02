@@ -43,6 +43,22 @@ impl DownloadManager {
         control: DownloadControl,
         launch_id: u64,
     ) {
+        if self.is_plugin_managed_transfer(&url, &headers) {
+            let cancel_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            self.launch_media_worker(
+                task_id,
+                url,
+                output_path,
+                headers,
+                proxy_override,
+                adm_media::RemuxBackend::Auto,
+                None,
+                cancel_flag,
+                control,
+                launch_id,
+            );
+            return;
+        }
         let output_path_str = output_path.display().to_string();
         let mut req = DownloadRequest::new(url.clone(), output_path);
         let skip_site_login = headers

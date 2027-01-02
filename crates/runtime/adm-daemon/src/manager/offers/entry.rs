@@ -45,11 +45,17 @@ pub struct OfferResponseInput {
 impl DownloadManager {
     pub async fn handle_offer_download(&self, mut input: OfferInput) -> MessageBody {
         let target_url = input.final_url.unwrap_or(input.url);
-        let offered_kind = if is_media_manifest_url(&target_url) {
-            "media"
-        } else {
-            "file"
-        };
+        let plugin_exec_match = self.probe_transfer_executor(&target_url, &input.headers);
+        let plugin_exec_mode = plugin_exec_match
+            .as_ref()
+            .and_then(|(_, resp)| resp.mode.as_deref())
+            .or_else(|| plugin_exec_match.as_ref().map(|_| "plugin_executor"));
+        let offered_kind =
+            if is_media_manifest_url(&target_url) || plugin_exec_match.is_some() {
+                "media"
+            } else {
+                "file"
+            };
         if let Some((refresh_tid, refresh_kind)) = self.active_refresh_target().await {
             if refresh_kind == offered_kind {
                 if let Ok(tid) = self
@@ -119,7 +125,8 @@ impl DownloadManager {
             .clone()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let media_mode = detect_media_offer_mode(&target_url, input.media_selection.as_ref());
+        let media_mode =
+            detect_media_offer_mode(&target_url, input.media_selection.as_ref(), plugin_exec_mode);
         let is_media_offer = media_mode.is_some();
         let remux_backend = remux_backend_from_pref(input.remux_backend);
         let subtitle_attachments = input
@@ -178,6 +185,7 @@ impl DownloadManager {
 
         let eligible_http_get = normalized_method == "GET"
             && !is_media_manifest_url(&target_url)
+            && plugin_exec_match.is_none()
             && !is_ftp_url(&target_url);
 
         if eligible_http_get {

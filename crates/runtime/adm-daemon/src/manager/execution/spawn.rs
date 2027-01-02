@@ -101,6 +101,27 @@ impl DownloadManager {
     }
 
     pub async fn spawn_file_download_params(&self, params: FileDownloadParams) -> String {
+        if self.is_plugin_managed_transfer(&params.url, &params.headers) {
+            return self
+                .spawn_media_download_params(
+                    crate::manager::spawn_media::MediaDownloadParams {
+                        manifest_url: params.url,
+                        filename: params.filename,
+                        headers: params.headers,
+                        backend: RemuxBackend::Auto,
+                        speed_limit_bps: params.speed_limit_bps,
+                        category_override: params.category_override,
+                        save_dir_override: params.save_dir_override,
+                        queue_id: params.queue_id,
+                        start_paused: params.start_paused,
+                        expected_checksum: params.expected_checksum,
+                        selection: None,
+                        proxy_override: params.proxy_override,
+                        completion_action: params.completion_action,
+                    },
+                )
+                .await;
+        }
         let FileDownloadParams {
             url,
             filename,
@@ -160,6 +181,7 @@ impl DownloadManager {
                 .await;
         }
 
+        let chosen_dir = save_dir_override.as_ref().map(|dir| dir.display().to_string());
         let mut filename = crate::manager::offers::sanitize_task_filename(&filename);
         let mut category_override = category_override;
         let task_id = Uuid::new_v4().to_string();
@@ -190,6 +212,9 @@ impl DownloadManager {
             Some(sub) => base_dir.join(sub),
             None => base_dir,
         };
+        if let Some(dir) = chosen_dir.as_deref() {
+            self.remember_download_dir(dir).await;
+        }
         let effective_policy = conflict_policy.unwrap_or(self.settings().await.conflict_policy);
         let temp_dir = self.temp_download_dir().await;
         let output_path = dir.join(&filename);

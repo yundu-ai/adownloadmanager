@@ -1,6 +1,6 @@
 # ADM — Clean-Room Multi-Segment Download Manager
 
-A cross-platform, IDM-inspired download manager built as an **8-crate pure-Rust workspace** (Dioxus 0.7 Desktop GUI + single-instance daemon/CLI + Native Messaging Host) paired with a **5-browser Manifest V3 extension** (Chrome, Edge, Brave, Opera, and Firefox).
+A cross-platform, IDM-inspired download manager built as a **pure-Rust workspace** (Ironside 0.7 GPU Desktop & Mobile UI + single-instance daemon/CLI + Native Messaging Host) paired with a **5-browser Manifest V3 extension** (Chrome, Edge, Brave, Opera, and Firefox).
 
 ## Architecture Overview
 
@@ -13,12 +13,12 @@ adm-daemon (Single-instance Engine, Scheduler, Site Grabber, SQLite WAL Store)
    ▲
    │  WebSocket + Local Socket IPC (adm-ipc shared envelopes)
    ▼
-adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
+adm-desktop (Pure-Rust Ironside 0.7 GPU Desktop GUI, Tray, Sub-Windows & Quick Update)
 ```
 
 ## Workspace Layout (8 Crates + Extension + Packaging)
 
-- **`crates/adm-desktop`** — Pure-Rust Desktop GUI (`dioxus 0.7` desktop)
+- **`apps/desktop`** — Pure-Rust Desktop GUI (`ironside 0.7` GPU desktop)
   - Main task workbench (IDM-style category/queue/grabber sidebar, customizable toolbar, virtualized/filterable task table, drag-and-drop & clipboard monitor, right-hand inspector drawer with live multi-segment visualizer, connection table, checksum verification, and remote ZIP preview)
   - Dedicated secondary windows & modals: Download Offer confirmation, Duplicate URL modal, Live Progress window, Download Complete dialog, floating Drop Target, Batch Import/Export (`.ef2`, `.txt`, `.csv`, URL range patterns), Media Probe picker, Site Grabber 4-step wizard + results workbench, Multi-Queue Scheduler & Traffic Quota panel, Full Settings Center (General, Categories, Connection/Limits, Proxy/PAC, Site Logins, Site Rules, Sound/Antivirus presets, Browser Integration, Diagnostics)
   - System tray integration, built-in `en` / `zh-CN` i18n, Portable Mode isolation (including WebView data directory), and GitHub Releases Quick Update checks
@@ -39,9 +39,13 @@ adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
   - Correlated JSON `Envelope` (`seq` / `reply_to`), DTOs, `.ef2`/batch I/O parser, 4-byte LE Native Messaging framing (`framing.rs`), and bearer-token + Origin handshake verification (`auth.rs`)
 - **`crates/adm-native-host`** — Browser Native Messaging Host (`com.adm.downloader`)
   - Bridges browser `stdin/stdout` to `adm-daemon`'s Local Socket, bootstraps the local bearer token, and auto-launches sibling `adm-daemon serve` when needed
+- **`crates/kernel/adm-plugin`** — Microkernel Plugin Platform & Native CLI (ADR-0012 / ADR-0015)
+  - Three-track isolated runtimes: **JS/TS** (`oxc` + `boa_engine`), **WebAssembly Component Model** (`wasmtime` + WASI p2 + WIT `0.1.0`/`0.2.0` with fuel, epoch, and 32 MiB `StoreLimits`, supporting Rust, C, C++, Go), and **JSON-RPC 2.0 over stdio Sidecar** (`$/progress`, `$/cancelRequest`)
+  - Site-agnostic microkernel extension points (`capture`, `resolve_url`, `download_hooks`, `transfer_executor`, `subtitle_provider`), OSGi-style lifecycle & SemVer dependency resolution, isolated per-plugin KV store + `x-adm-secret` redaction, Service Registry & Event Bus, and deterministic `.admpkg` / SPDX 2.3 SBOM / TUF / SLSA supply-chain verification
+  - CLI subcommands: `init --lang ts|js|rust|c|cpp|go|sidecar`, `validate`, `test`, `pack`, `verify-pkg`
 - **`crates/adm-platform`** — Cross-Platform OS Abstraction (Windows / macOS / Linux)
   - Data paths & Portable Mode resolver, single-instance locks, sibling daemon/desktop spawning, Native Messaging manifest registration for 5 browsers, OS login autostart, notifications, wake timers, system power actions, and antivirus presets
-- **`extension/`** — 5-Browser Manifest V3 Extension (`dist/chromium/` & `dist/firefox/`)
+- **`apps/extension/`** — 5-Browser Manifest V3 Extension (`dist/chromium/` & `dist/firefox/`)
   - Dual-channel transport (WebSocket primary → Native Messaging fallback), MV3 download interception with `Hold-Alt` bypass / `Alt+Shift` force-capture, POST body cache & Address Refresh capture, non-destructive HLS/DASH manifest sniffer with floating Shadow DOM Media Panel, selection-bubble bulk link capture & picker, and one-click cookie sync
 - **`packaging/`** — Cross-Platform Installers & Portable Bundles
   - Windows NSIS silent installer + Portable ZIP, macOS `ADM.app` + `.dmg`, Linux `.deb` + `.AppImage` + Portable tarball, and `.github/workflows/release.yml`
@@ -56,7 +60,7 @@ adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
 | :--- | :--- | :--- | :--- |
 | **Rust (Cargo Workspace)** | `Cargo.toml` (`resolver = "3"`, `edition = "2024"`), `crates/*` | `rust-toolchain.toml` (`stable`), `Cargo.lock` | `cargo test --workspace --locked`, `cargo build -p adm-desktop -p adm-daemon -p adm-native-host` |
 | **JS/TS (pnpm Workspace)** | `package.json`, `pnpm-workspace.yaml`, `apps/web`, `packages/*` | `.node-version` (`26`), `pnpm@12.29.0`, `pnpm-lock.yaml` | `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run lint`, `pnpm run test`, `pnpm run build` |
-| **MV3 Extension (Standalone JS)** | `extension/` (zero external runtime deps, intentionally outside pnpm workspace) | Node.js (`.node-version`) | `node extension/build.mjs && node --test 'extension/**/*.test.mjs'` |
+| **MV3 Extension (Standalone JS)** | `apps/extension/` (zero external runtime deps, intentionally outside pnpm workspace) | Node.js (`.node-version`) | `node apps/extension/build.mjs && node --test 'apps/extension/**/*.test.mjs'` |
 
 ### Cross-Language Contract Boundary
 
@@ -66,7 +70,7 @@ adm-desktop (Pure-Rust Dioxus 0.7 Desktop GUI, Tray, Sub-Windows & Quick Update)
 
 ## Quick Start
 
-### 1. Launch the Desktop App (Dioxus 0.7)
+### 1. Launch the Desktop App (Ironside 0.7)
 
 ```bash
 # Auto-launches sibling `adm-daemon` if built alongside, or connects to an existing daemon
@@ -99,11 +103,13 @@ cargo run -p adm-daemon -- diagnose
 
 ```bash
 # Build dual Chromium (Chrome/Edge/Brave/Opera) and Firefox MV3 packages
-node extension/build.mjs
+node apps/extension/build.mjs
 # Outputs:
-#   extension/dist/chromium/   -> Load unpacked in Chrome / Edge / Brave / Opera
-#   extension/dist/firefox/    -> Load temporary add-on in Firefox (about:debugging)
+#   apps/extension/dist/chromium/   -> Load unpacked in Chrome / Edge / Brave / Opera
+#   apps/extension/dist/firefox/    -> Load temporary add-on in Firefox (about:debugging)
 ```
+
+Copy the extension ID shown on the browser's extensions page (`edge://extensions`, `chrome://extensions`) into `--extension-id` below; Chrome, Edge, Brave and Opera will not start the native host without it. After upgrading ADM, click **Reload** for the unpacked extension on that page (or restart the browser) so it loads the rebuilt `apps/extension/dist/chromium` files and the current IPC handshake.
 
 Register the Native Messaging Host manifest for one or all supported browsers:
 
@@ -192,9 +198,9 @@ cargo test --workspace
 cargo build -p adm-desktop -p adm-daemon -p adm-native-host
 
 # Build dual-target browser extensions and run all Node.js extension test suites
-node extension/build.mjs && node --test 'extension/**/*.test.mjs'
+node apps/extension/build.mjs && node --test 'apps/extension/**/*.test.mjs'
 ```
 
 ## License
 
-MIT — see [`LICENSE`](./LICENSE).
+MIT + NO CLAUDE License 1.0 (`MITNC-1.0`) — see [`LICENSE`](./LICENSE).

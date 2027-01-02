@@ -25,7 +25,8 @@ pub use paths::{
     daemon_lock_path, data_dir, data_dir_override, default_download_dir, exe_name, gui_lock_path,
     init_data_dir_override, ipc_token_path, is_portable_mode, local_socket_endpoint, locales_dir,
     os_default_data_dir, resolve_data_dir_with, ENV_DATA_DIR, PORTABLE_DATA_SUBDIR,
-    PORTABLE_FLAG_FILE,
+    PORTABLE_FLAG_FILE, clear_daemon_stopped_by_user, daemon_stopped_by_user,
+    daemon_stopped_marker_path, mark_daemon_stopped_by_user,
 };
 pub use process::{spawn_sibling_daemon, spawn_sibling_gui};
 pub use system::{

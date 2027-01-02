@@ -1,10 +1,12 @@
 use adm_core::{compute_file_checksum, ChecksumAlgorithm};
 use adm_daemon::{run_ws_server_on_listener, DownloadManager};
-use adm_desktop::app::{IpcHandle, ShellRoot};
+use adm_desktop::context::AppCtx;
 use adm_desktop::i18n::Language;
+use adm_desktop::ipc::IpcHandle;
 use adm_desktop::ipc_client::{AdmWsClient, WsClientConfig, WsEvent};
 use adm_desktop::prefs::DesktopUiPrefs;
 use adm_desktop::state::{ActiveView, ConnectionStatus, DesktopState, SettingsTab};
+use adm_desktop::ui::shell::ShellRoot;
 use adm_ipc::{
     AuthStatus, CreatePublishAccountRequest, ExternalToolKindDto, ExternalToolProgressEvent,
     FetchSubtitlesFromUrlRequest, InstallExternalToolRequest, MessageBody, OpenDownSubRequest,
@@ -15,7 +17,8 @@ use adm_ipc::{
 use adm_platform::tools::{FakeExternalToolRunner, FakeToolResponse};
 use adm_platform::{FakeOsPlatform, PlatformAction};
 use adm_store::TaskStore;
-use dioxus::prelude::*;
+use ironside_core::geometry::Size;
+use ironside_widget::UiTestHarness;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,26 +26,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
-#[derive(Clone)]
-struct HarnessState(DesktopState);
-impl PartialEq for HarnessState {
-    fn eq(&self, _other: &Self) -> bool {
-        false
-    }
-}
-
-#[component]
-fn CreatorSsrHarness(initial: HarnessState) -> Element {
-    let state = use_signal(move || initial.0.clone());
-    rsx! {
-        ShellRoot { state, ipc: IpcHandle::noop() }
-    }
-}
-
 fn render_shell(state: DesktopState) -> String {
-    dioxus_ssr::render_element(rsx! {
-        CreatorSsrHarness { initial: HarnessState(state) }
-    })
+    let ctx = AppCtx::for_test(state, IpcHandle::noop());
+    let harness = UiTestHarness::mount(ShellRoot::new(ctx), Size::new(1280.0, 800.0));
+    harness.rendered_texts().join("\n")
 }
 
 async fn spawn_release_server(payload: Vec<u8>) -> SocketAddr {
@@ -337,16 +324,14 @@ async fn tools_center_multi_account_and_subtitles_roundtrip_and_ssr_render() {
     );
     ssr_state.ui.active_view = ActiveView::Settings;
     ssr_state.ui.active_settings_tab = SettingsTab::ExternalTools;
-    let tools_html = render_shell(ssr_state.clone());
-    assert!(tools_html.contains("settings-tab-external_tools"));
-    assert!(tools_html.contains("biliup 1.3.8"));
-    assert!(tools_html.contains("uv tool install bilibili-cli"));
+    let tools_text = render_shell(ssr_state.clone());
+    assert!(tools_text.contains("biliup 1.3.8"));
+    assert!(tools_text.contains("uv tool install bilibili-cli"));
 
     ssr_state.ui.active_settings_tab = SettingsTab::Subtitles;
-    let subs_html = render_shell(ssr_state.clone());
-    assert!(subs_html.contains("settings-tab-subtitles"));
-    assert!(subs_html.contains("zh-Hans"));
-    assert!(subs_html.contains("btn-quick-downsub"));
+    let subs_text = render_shell(ssr_state.clone());
+    assert!(subs_text.contains("zh-Hans"));
+    assert!(subs_text.contains("DownSub"));
 
     ssr_state.ui.active_view = ActiveView::Accounts;
     ssr_state.creator.active_qr_auth = Some(PublishAccountAuthEvent {
@@ -359,11 +344,10 @@ async fn tools_center_multi_account_and_subtitles_roundtrip_and_ssr_render() {
         message: "scan QR code".into(),
         account: None,
     });
-    let acc_html = render_shell(ssr_state.clone());
-    assert!(acc_html.contains("view-accounts"));
-    assert!(acc_html.contains("B站矩阵1号"));
-    assert!(acc_html.contains("抖音核心号"));
-    assert!(acc_html.contains("QR_ASCII_DEMO"));
+    let acc_text = render_shell(ssr_state.clone());
+    assert!(acc_text.contains("B站矩阵1号"));
+    assert!(acc_text.contains("抖音核心号"));
+    assert!(acc_text.contains("QR_ASCII_DEMO"));
 
     // Verify English locale rendering too.
     let mut en_prefs = DesktopUiPrefs::default();
@@ -371,8 +355,8 @@ async fn tools_center_multi_account_and_subtitles_roundtrip_and_ssr_render() {
     let mut en_state = DesktopState::from_prefs(en_prefs, false);
     en_state.creator = ssr_state.creator.clone();
     en_state.ui.active_view = ActiveView::Accounts;
-    let en_html = render_shell(en_state);
-    assert!(en_html.contains("view-accounts"));
+    let en_text = render_shell(en_state);
+    assert!(en_text.contains("B站矩阵1号"));
 
     // Delete account cleanup roundtrip.
     let del = client

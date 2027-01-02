@@ -1,3 +1,5 @@
+mod extensions;
+
 use adm_ipc::{
     CaptureEnrichRequestDto, CaptureRuleDto, Envelope, MessageBody, PluginActionResultDto,
     PluginAfterDownloadRequestDto, PluginBeforeDownloadRequestDto, PluginResolveUrlRequestDto,

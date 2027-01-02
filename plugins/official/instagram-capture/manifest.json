@@ -1,0 +1,45 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "official.instagram-capture",
+  "name": "Instagram Reels & Posts Capture",
+  "version": "1.0.0",
+  "description": "Extracts Instagram author handles, captions, and reel/post IDs for clean video naming.",
+  "author": "ADM Contributors",
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 75,
+  "host_patterns": ["instagram.com", "*.instagram.com"],
+  "capabilities": ["capture"],
+  "capture": {
+    "host_patterns": ["instagram.com", "*.instagram.com"],
+    "fields": {
+      "post_id": [
+        {
+          "kind": "url_regex",
+          "regex": "/(?:reel|reels|p|tv|stories/[^/]+)/([A-Za-z0-9_-]+)",
+          "group": 1
+        }
+      ],
+      "author": [
+        {
+          "kind": "url_regex",
+          "regex": "/stories/([^/?#]+)/",
+          "group": 1
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": ["header a[href^='/'] span", "article header a[role='link']", "meta[name='twitter:title']"]
+        }
+      ],
+      "caption": [
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": ["h1", "meta[property='og:title']", "meta[property='og:description']"]
+        }
+      ]
+    }
+  }
+}

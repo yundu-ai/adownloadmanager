@@ -24,11 +24,6 @@ pub fn build_downsub_url(page_url: &str) -> String {
     format!("https://downsub.com/?url={encoded}")
 }
 
-fn is_bilibili_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    lower.contains("bilibili.com") || lower.contains("b23.tv") || lower.starts_with("bv")
-}
-
 impl DownloadManager {
     pub(crate) async fn try_cli_subtitle_fallback(
         &self,
@@ -50,7 +45,44 @@ impl DownloadManager {
             return Err("page URL required for CLI subtitle fallback".into());
         }
 
-        let (tool_used, fetched_tracks) = if is_bilibili_url(cleaned_url) {
+        let provider_resp = self.probe_subtitle_provider(cleaned_url, languages, None);
+        let preferred_provider = provider_resp
+            .as_ref()
+            .and_then(|(_, r)| r.provider_name.clone());
+
+        let (tool_used, fetched_tracks) = if let Some((_, resp)) =
+            provider_resp.filter(|(_, r)| !r.tracks.is_empty())
+        {
+            let parsed_tracks: Vec<FetchedNormalizedTrack> = resp
+                .tracks
+                .into_iter()
+                .filter_map(|item| {
+                    let input_fmt = match item.format.to_ascii_lowercase().as_str() {
+                        "vtt" | "webvtt" => SubtitleInputFormat::WebVtt,
+                        "ass" | "ssa" => SubtitleInputFormat::Ass,
+                        "json3" => SubtitleInputFormat::YoutubeJson3,
+                        "bcc" => SubtitleInputFormat::BilibiliBcc,
+                        _ => SubtitleInputFormat::Srt,
+                    };
+                    let fmt_hint = (!item.format.is_empty()).then(|| item.format.as_str());
+                    let normalized = normalize_subtitle(&item.content, fmt_hint, target_fmt).ok()?;
+                    let cues = parse_subtitle_cues(&item.content, input_fmt).map(deduplicate_rolling_cues).unwrap_or_default();
+                    let url = item.source_url.unwrap_or_else(|| cleaned_url.to_string());
+                    let track = SubtitleTrackDto {
+                        id: Uuid::new_v4().to_string(),
+                        url,
+                        language: item.language,
+                        label: item.label,
+                        source_kind: SubtitleSourceKind::Generic,
+                        format_hint: fmt_hint.map(str::to_string),
+                        protocol: SubtitleProtocolKind::Generic,
+                        ..Default::default()
+                    };
+                    Some(FetchedNormalizedTrack { track, normalized, cues })
+                })
+                .collect();
+            ("plugin_subtitle", parsed_tracks)
+        } else if preferred_provider.as_deref() == Some("bilibili_cli") {
             match self
                 .fetch_subtitles_via_bilibili_cli(cleaned_url, languages, target_fmt)
                 .await

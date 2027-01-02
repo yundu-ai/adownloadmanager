@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use wasmtime::component::{Component, Linker};
-use wasmtime::{Config, Engine, Store};
+use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{ResourceTable, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::host::{PluginHostBridge, PluginHttpRequest};
@@ -14,6 +14,10 @@ use crate::{PluginError, Result};
 
 const EPOCH_TICK_MS: u64 = 50;
 const MAX_CACHED_COMPONENTS: usize = 64;
+/// Maximum linear memory a single Wasm Component store may grow to (32 MiB).
+pub const MAX_WASM_MEMORY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_WASM_TABLES: usize = 16;
+const MAX_WASM_INSTANCES: usize = 16;
 
 /// Compute the Wasmtime epoch deadline tick count for a given wall-clock timeout.
 pub fn wasm_deadline_ticks(timeout_ms: u64) -> u64 {
@@ -29,6 +33,7 @@ struct WasmPluginState {
     bridge: PluginHostBridge,
     wasi: WasiCtx,
     table: ResourceTable,
+    limits: StoreLimits,
 }
 
 impl WasiView for WasmPluginState {
@@ -227,14 +232,21 @@ pub fn invoke_wasm_hook(
 
     // Strictly empty WASI context: zero host env, zero preopened dirs, zero network, zero stdio inheritance.
     let wasi = WasiCtxBuilder::new().build();
+    let limits = StoreLimitsBuilder::new()
+        .memory_size(MAX_WASM_MEMORY_BYTES)
+        .tables(MAX_WASM_TABLES)
+        .instances(MAX_WASM_INSTANCES)
+        .build();
     let mut store = Store::new(
         engine,
         WasmPluginState {
             bridge,
             wasi,
             table: ResourceTable::new(),
+            limits,
         },
     );
+    store.limiter(|state| &mut state.limits);
     store
         .set_fuel(hook.wasm_fuel_limit())
         .map_err(|e| PluginError::Runtime(format!("Wasm fuel config failed: {e}")))?;

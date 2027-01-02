@@ -424,7 +424,7 @@ describe("ADM Extension Ticket 11: Media Panel Customization, Audio/Subtitles & 
     const popupLiveModel = rules.buildPopupMediaPickerModel(liveProbe, liveEntry)
     assert.equal(popupLiveModel.isLive, true)
 
-    // Standalone files preserve exact extensions and route to download_file (NOT download_media / .mp4!)
+    // Standalone files preserve exact extensions; subtitle entries are identified separately from regular files.
     const mp3Entry = {
       mediaUrl: "https://cdn.test/podcast/ep01.mp3?token=1",
       mediaKind: "mp3",
@@ -463,12 +463,17 @@ describe("ADM Extension Ticket 11: Media Panel Customization, Audio/Subtitles & 
     assert.equal(mp3Payload.url, mp3Entry.mediaUrl)
     assert.equal(mp3Payload.filename, "Morning Tech Podcast.mp3")
 
-    const srtPayload = mediaFilter.buildDownloadActionPayload(srtEntry, {
-      headers: { Referer: "https://site.test/" },
-      proxyOverride: null,
-    })
-    assert.equal(srtPayload.type, "download_file")
-    assert.equal(srtPayload.filename, "Movie Night.srt")
+    assert.equal(mediaFilter.isSubtitleMediaEntry(srtEntry), true)
+    assert.equal(mediaFilter.isSubtitleMediaEntry(vttEntry), true)
+    assert.equal(mediaFilter.isSubtitleMediaEntry(mp3Entry), false)
+    const srtTrack = mediaFilter.buildSubtitleTrackFromEntry(srtEntry)
+    assert.equal(srtTrack.url, srtEntry.mediaUrl)
+    assert.equal(srtTrack.format_hint, "srt")
+    assert.equal(srtTrack.source_kind, "generic")
+    assert.equal(srtTrack.language, "und")
+    const srtMenu = panelModel.buildPanelMenuModel(null, srtEntry)
+    assert.equal(srtMenu.downloadKind, "subtitle")
+    assert.match(srtMenu.items[0].label, /字幕/)
 
     const hlsPayload = mediaFilter.buildDownloadActionPayload(liveEntry, {
       headers: { Referer: "https://live.example.com/" },
@@ -487,6 +492,8 @@ describe("ADM Extension Ticket 11: Media Panel Customization, Audio/Subtitles & 
     assert.equal(selectorItems[0].isLive, true)
     assert.equal(selectorItems[1].mediaKind, "mp3")
     assert.equal(selectorItems[2].mediaKind, "srt")
+    assert.equal(selectorItems[2].category, "subtitle")
+    assert.match(selectorItems[2].shortLabel, /字幕/)
   })
 
   it("registers media/filter.js and content/panel_model.js across Chromium, Firefox, Popup, and build.mjs", () => {

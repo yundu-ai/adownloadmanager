@@ -29,7 +29,7 @@
   },
   "footer": {
     "closeTitle": "为你的桌面系统下载 ADM",
-    "closeLead": "MIT 开源许可。提供 macOS、Windows 与 Linux 原生安装包及便携模式。",
+    "closeLead": "MIT + NO CLAUDE License 1.0 源码可用许可。提供 macOS、Windows 与 Linux 原生安装包及便携模式。",
     "lede": "纯 Rust 多段动态下载管理器与可审计插件中心。",
     "product": "工作台",
     "ecosystem": "插件中心",

@@ -82,8 +82,9 @@ function sanitizeFilenameSegment(text: unknown): string {
 function stripPlatformSuffix(text: string): string {
   let cleaned = collapseWhitespace(text)
   cleaned = cleaned.replace(/\s*[-–—|·]\s*抖音.*$/u, "")
+  cleaned = cleaned.replace(/\s*[-–—|·]\s*TikTok.*$/iu, "")
   cleaned = cleaned.replace(/^抖音\s*[-–—|·]?\s*记录美好生活.*$/u, "")
-  cleaned = cleaned.replace(/^抖音$/u, "")
+  cleaned = cleaned.replace(/^(?:抖音|TikTok)$/iu, "")
   return cleaned.trim()
 }
 
@@ -229,11 +230,21 @@ export function on_capture_enrich(req: CaptureEnrichRequest): CaptureEnrichRespo
     return null
   }
 
-  const metadata: Record<string, string> = { platform: "douyin" }
+  const isTiktok = /(?:^|\.)tiktok\.com$/i.test(
+    (() => {
+      try {
+        return new URL(String(req?.page_url ?? "")).hostname
+      } catch {
+        return ""
+      }
+    })(),
+  )
+  const platform = isTiktok ? "tiktok" : "douyin"
+  const metadata: Record<string, string> = { platform }
   if (author) metadata.author = author
   if (videoId) metadata.video_id = videoId
 
-  const tags: string[] = ["douyin"]
+  const tags: string[] = [platform]
   if (author) tags.push(author)
 
   const preferredMediaUrls: string[] = []

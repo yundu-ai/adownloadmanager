@@ -14,7 +14,11 @@ use crate::manager::DownloadManager;
 pub(crate) fn detect_media_offer_mode(
     url: &str,
     selection: Option<&MediaSelectionDto>,
+    plugin_executor_mode: Option<&str>,
 ) -> Option<&'static str> {
+    if let Some(mode) = plugin_executor_mode {
+        return Some(if mode == "ytdlp" { "ytdlp" } else { "plugin_executor" });
+    }
     if selection.is_some_and(|s| s.audio_url.as_deref().is_some_and(|u| !u.trim().is_empty())) {
         return Some("paired_av");
     }

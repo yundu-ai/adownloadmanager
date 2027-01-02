@@ -1,6 +1,6 @@
 use std::process::{Command, Stdio};
 
-use crate::paths::{data_dir, exe_name, is_portable_mode, ENV_DATA_DIR};
+use crate::paths::{daemon_stopped_by_user, data_dir, exe_name, is_portable_mode, ENV_DATA_DIR};
 
 fn propagate_portable_env(cmd: &mut Command) {
     if is_portable_mode() {
@@ -35,6 +35,9 @@ fn configure_detached_process(cmd: &mut Command) {
 /// Spawn a sibling `adm-daemon` binary in detached background mode (`serve [--port <port>]`).
 /// Returns `true` if the sibling binary existed and was spawned.
 pub fn spawn_sibling_daemon(port: Option<u16>) -> bool {
+    if daemon_stopped_by_user() {
+        return false;
+    }
     let bin = exe_name("adm-daemon");
     let Ok(exe) = std::env::current_exe() else {
         return false;

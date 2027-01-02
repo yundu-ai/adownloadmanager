@@ -456,8 +456,11 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
     },
     "schema_version": {
       "type": "integer",
-      "const": 1,
-      "description": "Manifest specification version."
+      "enum": [
+        1,
+        2
+      ],
+      "description": "Manifest specification version (1 = legacy, 2 = microkernel & supply-chain extended)."
     },
     "id": {
       "type": "string",
@@ -497,9 +500,10 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
         "declarative",
         "js",
         "ts",
-        "wasm"
+        "wasm",
+        "sidecar"
       ],
-      "description": "Execution runtime: pure declarative Capture Rule, sandboxed JS/TS (oxc + boa_engine), or Wasm Component (wasmtime WIT)."
+      "description": "Execution runtime: declarative Capture Rule, sandboxed JS/TS (oxc + boa_engine), Wasm Component (wasmtime WIT), or JSON-RPC 2.0 stdio Sidecar."
     },
     "entry": {
       "type": "string",
@@ -534,6 +538,8 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
           "capture",
           "resolve_url",
           "download_hooks",
+          "transfer_executor",
+          "subtitle_provider",
           "publish",
           "ui"
         ]
@@ -549,6 +555,102 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
     "settings_schema": {
       "type": "object",
       "description": "Optional JSON Schema Draft 2020-12 object describing configurable user settings rendered by ADM Desktop."
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "SPDX License Expression (e.g. MIT, Apache-2.0, MIT OR Apache-2.0)."
+    },
+    "engines": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "adm": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SemVer range of compatible ADM host versions (e.g. >=0.1.0)."
+        }
+      }
+    },
+    "wit_version": {
+      "type": "string",
+      "enum": [
+        "0.1.0",
+        "0.2.0"
+      ],
+      "description": "Target WIT package version for Wasm Component plugins."
+    },
+    "provides": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "default": [],
+      "description": "Explicit extension point service names provided by this plugin (e.g. transfer.executor, subtitle.provider)."
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": {},
+      "description": "Required plugin dependencies mapped to SemVer constraint strings."
+    },
+    "optional_dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": {},
+      "description": "Optional plugin dependencies mapped to SemVer constraint strings."
+    },
+    "requires_tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "default": [],
+      "description": "External CLI tools probed at runtime (e.g. yt-dlp, ffmpeg, bilibili-cli)."
+    },
+    "sidecar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "env_allowlist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": []
+        }
+      }
+    },
+    "integrity": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional SHA-256 package integrity digest."
     }
   },
   "allOf": [
@@ -753,6 +855,124 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
         }
       }
     },
+    "browser_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hosts",
+        "path"
+      ],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^\\^",
+          "maxLength": 256
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "rewrite": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "container": {
+          "type": "string"
+        },
+        "attribute": {
+          "type": "string",
+          "pattern": "^data-[a-z-]+$"
+        },
+        "attribute_pattern": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "media_hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "media_path": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "local_video": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "viewer",
+            "filename"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "viewer": {
+              "type": "string"
+            },
+            "filename": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+            },
+            "blob": {
+              "type": "boolean"
+            }
+          }
+        },
+        "projection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "root",
+            "key",
+            "fallback_key",
+            "records",
+            "identity",
+            "fields"
+          ],
+          "properties": {
+            "root": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "fallback_key": {
+              "type": "string"
+            },
+            "records": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "identity": {
+              "type": "string"
+            },
+            "fields": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "capture_rule": {
       "type": "object",
       "additionalProperties": false,
@@ -799,6 +1019,13 @@ export const PLUGIN_SCHEMAS: Record<PluginSchemaName, Record<string, unknown>> =
             "minLength": 1
           },
           "default": []
+        },
+        "browser_actions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/browser_action"
+          }
         },
         "media_regexes": {
           "type": "array",

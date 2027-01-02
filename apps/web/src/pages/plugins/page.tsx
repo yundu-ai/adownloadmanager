@@ -43,6 +43,7 @@ export function PluginHubPage({ plugins, search, onUpdateSearch, onResetFilters 
       { label: "JS Sandbox", value: "js" },
       { label: "TS (oxc + boa)", value: "ts" },
       { label: "Wasm WIT", value: "wasm" },
+      { label: "Sidecar (JSON-RPC)", value: "sidecar" },
     ],
     [t],
   )
@@ -53,6 +54,8 @@ export function PluginHubPage({ plugins, search, onUpdateSearch, onResetFilters 
       { label: "capture", value: "capture" },
       { label: "resolve_url", value: "resolve_url" },
       { label: "download_hooks", value: "download_hooks" },
+      { label: "transfer_executor", value: "transfer_executor" },
+      { label: "subtitle_provider", value: "subtitle_provider" },
       { label: "publish", value: "publish" },
       { label: "ui", value: "ui" },
     ],

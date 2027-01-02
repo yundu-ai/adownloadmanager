@@ -2,7 +2,7 @@
 
 Every official ADM package bundles the three sibling pure-Rust release binaries:
 
-- `adm-desktop` — Dioxus 0.7 Desktop GUI
+- `adm-desktop` — Ironside 0.7 GPU Desktop GUI
 - `adm-daemon` — Single-instance download engine, scheduler, SQLite store, and local IPC daemon/CLI
 - `adm-native-host` — Browser Native Messaging Host bridge (Chrome / Edge / Brave / Opera / Firefox)
 
@@ -32,7 +32,6 @@ ADM-0.1.0-windows-x64-setup.exe /S /D=C:\Tools\ADM
 
 - Running instances of `adm-desktop.exe` / `adm-daemon.exe` are stopped cleanly before binaries are updated.
 - User data (`%LOCALAPPDATA%\ADM\adm.db`, tasks, queues, categories, settings, `ipc_token`, `desktop_ui_prefs.json`) is **strictly preserved** across upgrades and uninstalls.
-- Optional MSI builds for enterprise GPO deployment can also be produced via Dioxus bundler (`dx bundle --platform desktop --package-types msi`) using `apps/desktop/Dioxus.toml`.
 
 ---
 

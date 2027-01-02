@@ -1,0 +1,90 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "official.youtube-chapters",
+  "name": "YouTube Metadata & Chapter Resolver",
+  "version": "0.9.0",
+  "description": "Resolves canonical video titles, channel handles, upload dates, and chapter metadata for YouTube downloads.",
+  "author": "ADM Contributors",
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 70,
+  "host_patterns": ["youtube.com", "*.youtube.com", "youtu.be"],
+  "capabilities": ["capture", "resolve_url"],
+  "permissions": {
+    "network": {
+      "domains": ["www.youtube.com"]
+    }
+  },
+  "capture": {
+    "host_patterns": ["youtube.com", "*.youtube.com", "youtu.be"],
+    "fields": {
+      "video_id": [
+        {
+          "kind": "url_param",
+          "param": "v"
+        },
+        {
+          "kind": "url_regex",
+          "regex": "/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})",
+          "group": 1
+        },
+        {
+          "kind": "global",
+          "path": "ytInitialPlayerResponse",
+          "json_path": "videoDetails.videoId"
+        }
+      ],
+      "channel": [
+        {
+          "kind": "global",
+          "path": "ytInitialPlayerResponse",
+          "json_path": "videoDetails.author"
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": ["ytd-channel-name #text a", "#owner #channel-name a", "link[itemprop='name']"]
+        }
+      ],
+      "title": [
+        {
+          "kind": "global",
+          "path": "ytInitialPlayerResponse",
+          "json_path": "videoDetails.title"
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": ["ytd-watch-metadata h1 yt-formatted-string", "h1.ytd-watch-metadata", "meta[name='title']"]
+        }
+      ],
+      "publish_date": [
+        {
+          "kind": "global",
+          "path": "ytInitialPlayerResponse",
+          "json_path": "microformat.playerMicroformatRenderer.publishDate"
+        }
+      ]
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "include_channel": {
+        "type": "boolean",
+        "title": "Include channel handle",
+        "description": "Prefix filenames with channel name.",
+        "default": true
+      },
+      "prefer_iso_date": {
+        "type": "boolean",
+        "title": "Prefix upload date",
+        "description": "Add YYYY-MM-DD publish date prefix.",
+        "default": false
+      }
+    }
+  }
+}

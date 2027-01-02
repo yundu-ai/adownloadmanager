@@ -1,6 +1,7 @@
 {
   "name": "adownloadmanager",
   "private": false,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @adm/web dev",

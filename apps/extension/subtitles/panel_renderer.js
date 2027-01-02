@@ -12,6 +12,7 @@
       this.moreLangsOpen = false
       this.translateSearch = ""
       this.highlightDownSub = false
+      this.lastNotice = null
     }
 
     applyPreferences(prefs) {
@@ -184,12 +185,25 @@
             .then((resp) => {
               if (resp?.downsubRecommended) {
                 this.highlightDownSub = true
+                this.lastNotice =
+                  "字幕链接已失效：源站未提供该字幕文件，直连与自动兜底均失败，请点击 DownSub 兜底获取。"
                 this.onStateChange()
-              } else {
-                this.onAfterAction()
+                return
               }
+              if (resp?.ok === false) {
+                this.lastNotice = resp?.error
+                  ? `字幕下载失败：${resp.error}`
+                  : "字幕下载失败，请稍后重试。"
+                this.onStateChange()
+                return
+              }
+              this.lastNotice = null
+              this.onAfterAction()
             })
-            .catch(() => {})
+            .catch((err) => {
+              this.lastNotice = `字幕下载失败：${String(err)}`
+              this.onStateChange()
+            })
         })
         actions.appendChild(dlBtn)
       }
@@ -203,12 +217,20 @@
         dsBtn.textContent = "通过 DownSub 下载字幕"
         dsBtn.addEventListener("click", () => {
           this.highlightDownSub = false
+          this.lastNotice = null
           chrome.runtime.sendMessage({ kind: "open_downsub_session", pageUrl, pageTitle }).catch(() => {})
           this.onAfterAction()
         })
         actions.appendChild(dsBtn)
       }
       wrap.appendChild(actions)
+      if (this.lastNotice) {
+        const notice = document.createElement("div")
+        notice.className =
+          "adm-sub-notice bg-amber-950 border border-amber-600 text-amber-200 rounded px-2 py-1 text-[11px] mt-1.5"
+        notice.textContent = this.lastNotice
+        wrap.appendChild(notice)
+      }
       container.appendChild(wrap)
     }
   }

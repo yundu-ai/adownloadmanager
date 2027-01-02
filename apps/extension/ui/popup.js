@@ -141,6 +141,12 @@ function submitMediaDownload(entry, selection, suggestedTitle, isLive = false) {
     .then((resp) => {
       const fb = globalThis.AdmPanelModel?.formatDownloadFeedback(resp, isLive, msg)
       if (fb) showSyncFeedback(fb.text, fb.isError)
+      if (resp?.downsubRecommended && popupSubRenderer) {
+        popupSubRenderer.highlightDownSub = true
+        popupSubRenderer.lastNotice =
+          "字幕链接已失效：源站未提供该字幕文件，直连与自动兜底均失败，请点击 DownSub 兜底获取。"
+        if (lastPopupSubState) renderPopupSubtitles(lastPopupSubState.state, lastPopupSubState.tab)
+      }
       if (isLive && resp?.ok !== false) {
         ui.liveStarted = true
         renderMediaList(lastState?.media || [], activeTab)
@@ -298,7 +304,15 @@ function renderMediaList(mediaItems, tab) {
     const isManifest = globalThis.AdmMediaFilter
       ? AdmMediaFilter.isManifestKind(m.mediaKind)
       : m.mediaKind === "hls" || m.mediaKind === "dash"
-    const isLive = Boolean(m.isLive || ui.probeResult?.is_live)
+    const isSubtitle = globalThis.AdmMediaFilter
+      ? AdmMediaFilter.isSubtitleMediaEntry
+        ? AdmMediaFilter.isSubtitleMediaEntry(m)
+        : AdmMediaFilter.isSubtitleKind(m.mediaKind)
+      : m.mediaKind === "vtt" || m.mediaKind === "srt"
+    const isLive =
+      ui.probeResult && typeof ui.probeResult.is_live === "boolean"
+        ? ui.probeResult.is_live
+        : Boolean(m.isLive)
     const sizeLabel = globalThis.AdmPanelModel?.formatBytesShort(m.sizeBytes) || ""
     const div = document.createElement("div")
     div.className = "item bg-ext-surface rounded-md p-2 mb-2 text-xs"
@@ -315,7 +329,9 @@ function renderMediaList(mediaItems, tab) {
       headEl.appendChild(liveBadge)
     }
     const kindEl = document.createElement("strong")
-    kindEl.textContent = `[${String(m.mediaKind || "MEDIA").toUpperCase()}]`
+    kindEl.textContent = isSubtitle
+      ? `[${String(m.mediaKind || "MEDIA").toUpperCase()} · ${msg("panel_subtitle_badge", "字幕")}]`
+      : `[${String(m.mediaKind || "MEDIA").toUpperCase()}]`
     headEl.appendChild(kindEl)
     headEl.appendChild(document.createTextNode(" "))
     const titleEl = document.createElement("span")
@@ -368,6 +384,9 @@ function renderMediaList(mediaItems, tab) {
     if (isLive) {
       quickBtn.className = BTN_LIVE_CLS
       quickBtn.textContent = `🔴 ${msg("btn_record_live", "Record Live")}`
+    } else if (isSubtitle) {
+      quickBtn.className = BTN_PRIMARY_CLS
+      quickBtn.textContent = msg("btn_download_subtitle", "Download Subtitle")
     } else if (isManifest || m.pairedAudioUrl) {
       quickBtn.className = BTN_PRIMARY_CLS
       quickBtn.textContent = msg("btn_download_remux", "Download & Remux")
@@ -437,6 +456,7 @@ async function refresh() {
     if (state.mode) badge.classList.add(state.mode)
 
     renderCaptureToggle(state.captureEnabled)
+    renderEndpointPanel(state)
 
     const mediaList = state.media || []
     const sig = mediaList
@@ -477,6 +497,20 @@ async function refresh() {
 
 let popupSubRenderer = null
 let lastPopupSubState = null
+let endpointPanel = null
+function renderEndpointPanel(state) {
+  const el = document.getElementById("endpoint-panel")
+  if (!el || !globalThis.AdmEndpointPanel) return
+  if (!endpointPanel) {
+    endpointPanel = new globalThis.AdmEndpointPanel({
+      container: el,
+      msg,
+      onChanged: () => setTimeout(refresh, 350),
+      onFeedback: (text, isError) => showSyncFeedback(text, isError),
+    })
+  }
+  endpointPanel.update(state.endpoints, state.connectionError)
+}
 function renderPopupSubtitles(state, tab) {
   const el = document.getElementById("subtitles")
   if (!el || !globalThis.AdmSubtitlePanelRenderer) return

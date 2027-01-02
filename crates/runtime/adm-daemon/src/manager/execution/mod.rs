@@ -6,3 +6,4 @@ pub mod retry;
 pub(crate) mod spawn;
 pub(crate) mod spawn_media;
 pub(crate) mod workers;
+pub(crate) mod ytdlp_worker;

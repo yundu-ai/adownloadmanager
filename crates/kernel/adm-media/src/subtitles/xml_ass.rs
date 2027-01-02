@@ -18,7 +18,7 @@ pub(crate) fn parse_ttml(raw: &str) -> Result<Vec<SubtitleCue>, SubtitleError> {
                 if name == "tt" {
                     for attr in e.attributes().flatten() {
                         if local_tag_name(attr.key.as_ref()) == "tickRate" {
-                            if let Ok(v) = attr.unescape_value() {
+                            if let Ok(v) = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0) {
                                 if let Ok(rate) = v.parse::<u64>() {
                                     if rate > 0 {
                                         tick_rate = rate;
@@ -33,7 +33,7 @@ pub(crate) fn parse_ttml(raw: &str) -> Result<Vec<SubtitleCue>, SubtitleError> {
                     let mut dur = None;
                     for attr in e.attributes().flatten() {
                         let key = local_tag_name(attr.key.as_ref());
-                        let Ok(val) = attr.unescape_value() else {
+                        let Ok(val) = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0) else {
                             continue;
                         };
                         match key.as_str() {
@@ -65,14 +65,21 @@ pub(crate) fn parse_ttml(raw: &str) -> Result<Vec<SubtitleCue>, SubtitleError> {
             }
             Ok(Event::Text(e)) => {
                 if let Some((_, _, ref mut text)) = active_p {
-                    if let Ok(unescaped) = e.unescape() {
-                        text.push_str(&unescaped);
+                    text.push_str(&e.xml10_content());
+                }
+            }
+            Ok(Event::GeneralRef(e)) => {
+                if let Some((_, _, ref mut text)) = active_p {
+                    if let Ok(Some(ch)) = e.resolve_char_ref() {
+                        text.push(ch);
+                    } else if let Some(s) = quick_xml::escape::resolve_xml_entity(e.as_ref()) {
+                        text.push_str(s);
                     }
                 }
             }
             Ok(Event::CData(e)) => {
                 if let Some((_, _, ref mut text)) = active_p {
-                    text.push_str(&String::from_utf8_lossy(e.as_ref()));
+                    text.push_str(e.as_ref());
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -231,7 +238,6 @@ pub(crate) fn clean_cue_text(raw: &str) -> String {
         .join("\n")
 }
 
-fn local_tag_name(raw: &[u8]) -> String {
-    let s = String::from_utf8_lossy(raw);
-    s.rsplit(':').next().unwrap_or(&s).to_string()
+fn local_tag_name(raw: &str) -> String {
+    raw.rsplit(':').next().unwrap_or(raw).to_string()
 }

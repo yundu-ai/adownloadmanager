@@ -244,6 +244,21 @@ fn validate_entry_artifact(
         return;
     }
 
+    if manifest.runtime == PluginRuntimeKind::Sidecar {
+        let Some(sc) = manifest.sidecar.as_ref() else {
+            report.errors.push(
+                "/sidecar: Sidecar runtime requires a 'sidecar' object with 'command'".to_string(),
+            );
+            return;
+        };
+        if sc.command.trim().is_empty() {
+            report
+                .errors
+                .push("/sidecar/command: must not be empty".to_string());
+        }
+        return;
+    }
+
     let Some(entry) = manifest.entry.as_deref().filter(|s| !s.is_empty()) else {
         return;
     };
@@ -301,11 +316,14 @@ fn validate_entry_artifact(
             }
         }
         PluginRuntimeKind::Wasm => {
+            let has_polyglot_build = has_cargo
+                || root.join("CMakeLists.txt").is_file()
+                || root.join("go.mod").is_file();
             let Ok(bytes) = fs::read(&entry_path) else {
-                if has_cargo && !strict {
+                if has_polyglot_build && !strict {
                     report.warnings.push(format!(
-                        "Wasm entry '{entry}' is not compiled yet (Cargo.toml detected). \
-                         Run 'cargo build --target wasm32-wasip2 --release' and stage the .wasm binary \
+                        "Wasm entry '{entry}' is not compiled yet (source build file detected). \
+                         Build the wasm32-wasip2 Component and stage the .wasm binary \
                          before installing into ADM (use --strict to fail on unbuilt Wasm)."
                     ));
                 } else {
@@ -317,6 +335,20 @@ fn validate_entry_artifact(
             };
             if let Err(err) = validate_wasm_component(&bytes) {
                 report.errors.push(format!("/entry: {err}"));
+            }
+        }
+        PluginRuntimeKind::Sidecar => {
+            let Some(sc) = manifest.sidecar.as_ref() else {
+                report.errors.push(
+                    "/sidecar: Sidecar runtime requires a 'sidecar' object with 'command'"
+                        .to_string(),
+                );
+                return;
+            };
+            if sc.command.trim().is_empty() {
+                report
+                    .errors
+                    .push("/sidecar/command: must not be empty".to_string());
             }
         }
     }

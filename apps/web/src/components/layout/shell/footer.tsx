@@ -154,7 +154,7 @@ export function Footer({ isHome }: { isHome: boolean }) {
 
         <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
           <div className="flex flex-wrap items-center gap-4">
-            <span className="font-mono">&copy; 2026 ADM Contributors · MIT License</span>
+            <span className="font-mono">&copy; 2026 ADM Contributors · MIT + NO CLAUDE License 1.0</span>
             <a
               href={GITHUB_REPO_URL}
               target="_blank"

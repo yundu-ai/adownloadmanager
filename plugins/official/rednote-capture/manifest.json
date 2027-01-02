@@ -1,0 +1,191 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "official.rednote-capture",
+  "name": "rednote Video Capture",
+  "version": "1.1.0",
+  "description": "Names videos by note author and title and records the note ID.",
+  "author": "ADM Contributors",
+  "runtime": "js",
+  "entry": "plugin.js",
+  "priority": 75,
+  "host_patterns": [
+    "xiaohongshu.com",
+    "*.xiaohongshu.com",
+    "xhslink.com"
+  ],
+  "capabilities": [
+    "capture",
+    "transfer_executor"
+  ],
+  "capture": {
+    "host_patterns": [
+      "xiaohongshu.com",
+      "*.xiaohongshu.com",
+      "xhslink.com"
+    ],
+    "fields": {
+      "note_id": [
+        {
+          "kind": "url_regex",
+          "regex": "/(?:explore|red_video|discovery/item)/([a-zA-Z0-9]+)",
+          "group": 1
+        },
+        {
+          "kind": "global",
+          "path": "__INITIAL_STATE__.id"
+        }
+      ],
+      "author": [
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            ".author-wrapper .name",
+            ".author .username",
+            ".author .name"
+          ]
+        },
+        {
+          "kind": "global",
+          "path": "__INITIAL_STATE__.author"
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "meta[name=\"author\"]"
+          ]
+        }
+      ],
+      "title": [
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "#detail-title",
+            ".note-content .title"
+          ]
+        },
+        {
+          "kind": "global",
+          "path": "__INITIAL_STATE__.title"
+        },
+        {
+          "kind": "dom",
+          "scope": "document",
+          "selectors": [
+            "meta[property=\"og:title\"]"
+          ]
+        }
+      ]
+    },
+    "browser_actions": [
+      {
+        "label": "小红书",
+        "media_hosts": [
+          "xhscdn.com"
+        ],
+        "media_path": "^/(stream|video)/",
+        "projection": {
+          "root": "__INITIAL_STATE__",
+          "key": "^/(?:explore|red_video|discovery/item)/(\\w+)",
+          "fallback_key": "note.currentNoteId",
+          "records": [
+            "note.noteDetailMap.$key.note",
+            "noteData.data.noteData"
+          ],
+          "identity": "noteId",
+          "fields": {
+            "id": [
+              "$key",
+              "noteId"
+            ],
+            "author": [
+              "user.nickname"
+            ],
+            "title": [
+              "title",
+              "desc"
+            ]
+          }
+        },
+        "hosts": [
+          "xiaohongshu.com",
+          "*.xiaohongshu.com"
+        ],
+        "path": "^/red_video/([a-f0-9]{24})/?$",
+        "rewrite": "/explore/$1"
+      },
+      {
+        "label": "小红书",
+        "media_hosts": [
+          "xhscdn.com"
+        ],
+        "media_path": "^/(stream|video)/",
+        "projection": {
+          "root": "__INITIAL_STATE__",
+          "key": "^/(?:explore|red_video|discovery/item)/(\\w+)",
+          "fallback_key": "note.currentNoteId",
+          "records": [
+            "note.noteDetailMap.$key.note",
+            "noteData.data.noteData"
+          ],
+          "identity": "noteId",
+          "fields": {
+            "id": [
+              "$key",
+              "noteId"
+            ],
+            "author": [
+              "user.nickname"
+            ],
+            "title": [
+              "title",
+              "desc"
+            ]
+          }
+        },
+        "hosts": [
+          "xiaohongshu.com",
+          "*.xiaohongshu.com"
+        ],
+        "path": "^/(?:explore|discovery/item)/[a-z0-9]+"
+      },
+      {
+        "label": "小红书",
+        "media_hosts": [
+          "xhscdn.com"
+        ],
+        "media_path": "^/(stream|video)/",
+        "projection": {
+          "root": "__INITIAL_STATE__",
+          "key": "^/(?:explore|red_video|discovery/item)/(\\w+)",
+          "fallback_key": "note.currentNoteId",
+          "records": [
+            "note.noteDetailMap.$key.note",
+            "noteData.data.noteData"
+          ],
+          "identity": "noteId",
+          "fields": {
+            "id": [
+              "$key",
+              "noteId"
+            ],
+            "author": [
+              "user.nickname"
+            ],
+            "title": [
+              "title",
+              "desc"
+            ]
+          }
+        },
+        "hosts": [
+          "xhslink.com"
+        ],
+        "path": "^/.+"
+      }
+    ]
+  }
+}

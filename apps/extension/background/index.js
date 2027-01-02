@@ -13,8 +13,10 @@ if (typeof importScripts === "function") {
     "/subtitles/bridge.js",
     "/media/stream_pairing.js",
     "/media/filter.js",
+    "/media/browser_actions.js",
     "/content/bulk_capture.js",
     "/background/proxy_helper.js",
+    "/background/endpoints.js",
     "/background/ipc_transport.js",
   )
 }
@@ -105,21 +107,31 @@ class AdmBridge {
     this.subtitles = new AdmSubtitleBridge(this)
     this.tasks = new Map()
 
-    this.storageReady = loadCaptureEnabled().then((enabled) => {
-      this.captureEnabled = enabled
-      updateCaptureBadge(enabled)
-    })
+    this.endpointsConfig = AdmEndpoints.createDefaultEndpointsConfig()
 
     this.transport = new AdmIpcTransport({
       defaultWsUrl: DEFAULT_WS_URL,
       nativeHost: NATIVE_HOST,
       onEnvelope: (env) => this.onEnvelope(env),
       onConnected: () => this.onConnected(),
-      onDisconnect: () => this.offerManager.releaseAllToBrowser(),
+      onDisconnect: () => {
+        this.offerManager.releaseAllToBrowser()
+        this.captureRules = []
+        this.broadcastSiteRulesToTabs()
+      },
     })
 
+    this.storageReady = Promise.all([loadCaptureEnabled(), AdmEndpoints.loadEndpointsConfig()]).then(
+      ([enabled, endpointsConfig]) => {
+        this.captureEnabled = enabled
+        this.endpointsConfig = endpointsConfig
+        this.transport.setEndpointTarget(AdmEndpoints.getActiveCustomProfile(endpointsConfig))
+        updateCaptureBadge(enabled)
+      },
+    )
+
     this.setupListeners()
-    this.transport.connect()
+    this.storageReady.then(() => this.transport.connect())
   }
 
   get mode() {
@@ -243,6 +255,7 @@ class AdmBridge {
     if (msg.kind === "media_sniffed") {
       this.recordMedia(sender.tab?.id ?? -1, {
         mediaUrl: msg.mediaUrl,
+        pluginId: msg.pluginId,
         mediaKind: msg.mediaKind,
         mime: msg.mime || null,
         pageUrl: msg.pageUrl,
@@ -251,6 +264,7 @@ class AdmBridge {
         preview: msg.preview,
         isDrmHint: !!msg.isDrmHint,
         isLive: !!msg.isLive,
+        isLiveReliable: !!msg.isLiveReliable,
         sizeBytes: typeof msg.sizeBytes === "number" ? msg.sizeBytes : null,
       })
       return false
@@ -320,12 +334,32 @@ class AdmBridge {
         sendResponse({
           mode: this.mode,
           captureEnabled: this.captureEnabled,
+          endpoints: AdmEndpoints.toPublicEndpointsSnapshot(this.endpointsConfig),
+          activeWsUrl: this.transport.wsUrl,
+          connectionError: this.mode === "disconnected" ? this.transport.lastError : null,
           tasks: Array.from(this.tasks.values()),
           media: Array.from(this.tabMedia.get(msg.tabId)?.values() || []),
           subtitles: this.subtitles.getTabState(msg.tabId),
           subtitlePreferences: this.subtitlePreferences,
         }),
       )
+      return true
+    }
+    if (msg.kind === "popup_select_endpoint") {
+      this.replyAsync(this.applyEndpointConfig(AdmEndpoints.selectEndpointTarget(this.endpointsConfig, msg)), sendResponse)
+      return true
+    }
+    if (msg.kind === "popup_save_endpoint") {
+      const res = AdmEndpoints.upsertEndpointProfile(this.endpointsConfig, msg.profile, { activate: true })
+      if (!res.ok) {
+        sendResponse({ ok: false, error: res.error })
+        return false
+      }
+      this.replyAsync(this.applyEndpointConfig(res.config), sendResponse)
+      return true
+    }
+    if (msg.kind === "popup_delete_endpoint") {
+      this.replyAsync(this.applyEndpointConfig(AdmEndpoints.deleteEndpointProfile(this.endpointsConfig, msg.id)), sendResponse)
       return true
     }
     if (msg.kind === "popup_set_capture_enabled") {
@@ -358,6 +392,15 @@ class AdmBridge {
     Promise.resolve(promise)
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: String(err) }))
+  }
+
+  async applyEndpointConfig(nextConfig) {
+    await this.storageReady
+    this.endpointsConfig = await AdmEndpoints.saveEndpointsConfig(nextConfig)
+    this.tasks.clear()
+    this.transport.setEndpointTarget(AdmEndpoints.getActiveCustomProfile(this.endpointsConfig))
+    this.transport.connect()
+    return { ok: true, endpoints: AdmEndpoints.toPublicEndpointsSnapshot(this.endpointsConfig) }
   }
 
   async handleExcludeMediaPanelDomain(domain, sendResponse) {
@@ -448,6 +491,7 @@ class AdmBridge {
   }
 
   broadcastSiteRulesToTabs() {
+    for (const items of this.tabMedia.values()) AdmBrowserActions.prune(items, this.captureRules)
     broadcastConfigToAllTabs({
       kind: "site_rules_updated",
       siteRules: this.siteRules,
@@ -567,9 +611,11 @@ class AdmBridge {
     if (details.type && IGNORED_HEADER_RESOURCE_TYPES.has(details.type)) return
     const { contentType, sizeBytes } = extractMediaHeadersOnce(details.responseHeaders)
     this.subtitles.onHeadersReceived(details, contentType)
+    const hint = (!contentType || /^application\/octet-stream/i.test(contentType)) &&
+      AdmBrowserActions.network(this.captureRules, details.url, details.initiator || details.documentUrl)
     const classified = AdmStreamPairing.classifySniffedCandidate(
       details.url,
-      contentType,
+      hint ? "video/mp4" : contentType,
       "",
       this.mediaPanel,
       sizeBytes,
@@ -578,6 +624,7 @@ class AdmBridge {
     if (!classified) return
     this.recordMedia(details.tabId, {
       mediaUrl: classified.mediaUrl || details.url,
+      pluginId: hint || undefined,
       mediaKind: classified.kind,
       mime: contentType.trim().toLowerCase(),
       pageUrl: details.initiator || "",
@@ -641,6 +688,7 @@ class AdmBridge {
     if (!entry.pageTitle || !entry.pageUrl) {
       await enrichMediaEntryWithTab(tabId, entry)
     }
+    if (entry.pluginId && !this.captureRules.some((r) => r.plugin_id === entry.pluginId)) return
     const merged = mergeTabMediaEntry(this.tabMedia, tabId, entry)
     if (!merged.isNew && !merged.changed) return
     const repaired = AdmStreamPairing.pairTabMediaEntries(this.tabMedia.get(tabId)?.values())

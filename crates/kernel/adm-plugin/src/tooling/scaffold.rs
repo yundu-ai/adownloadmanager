@@ -9,30 +9,106 @@ use crate::manifest::is_valid_plugin_id;
 use crate::{PluginError, Result};
 
 const TPL_DECL_MANIFEST: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/declarative/manifest.json");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/declarative/manifest.json");
 const TPL_TS_MANIFEST: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/ts/manifest.json");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/ts/manifest.json");
 const TPL_TS_ENTRY: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/ts/plugin.ts");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/ts/plugin.ts");
 const TPL_TS_DTS: &str = include_str!("../../../../../schemas/plugin/adm-plugin.d.ts");
 const TPL_JS_MANIFEST: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/js/manifest.json");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/js/manifest.json");
 const TPL_JS_ENTRY: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/js/plugin.js");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/js/plugin.js");
 const TPL_WASM_MANIFEST: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/wasm-rust/manifest.json");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-rust/manifest.json");
 const TPL_WASM_CARGO: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/wasm-rust/Cargo.toml");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-rust/Cargo.toml");
 const TPL_WASM_LIB_RS: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/wasm-rust/src/lib.rs");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-rust/src/lib.rs");
 const TPL_WASM_WIT: &str =
-    include_str!("../../../../../.agents/skills/adm-plugin-authoring/assets/templates/wasm-rust/wit/world.wit");
+    include_str!("../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-rust/wit/world.wit");
+
+const TPL_SIDECAR_MANIFEST: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/sidecar/manifest.json"
+);
+const TPL_SIDECAR_PY: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/sidecar/plugin.py"
+);
+const TPL_WASM_C_MANIFEST: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-c/manifest.json"
+);
+const TPL_WASM_C_CMAKE: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-c/CMakeLists.txt"
+);
+const TPL_WASM_C_SRC: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-c/plugin.c"
+);
+const TPL_WASM_CPP_MANIFEST: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-cpp/manifest.json"
+);
+const TPL_WASM_CPP_CMAKE: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-cpp/CMakeLists.txt"
+);
+const TPL_WASM_CPP_SRC: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-cpp/plugin.cpp"
+);
+const TPL_WASM_GO_MANIFEST: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-go/manifest.json"
+);
+const TPL_WASM_GO_MOD: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-go/go.mod"
+);
+const TPL_WASM_GO_MAIN: &str = include_str!(
+    "../../../../../plugins/adm-plugin-authoring/skills/adm-plugin-authoring/assets/templates/wasm-go/main.go"
+);
+const TPL_WASM_WIT_V2: &str = include_str!("../../../../../wit/adm-plugin/v0.2/world.wit");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScaffoldLanguage {
+    Declarative,
+    Ts,
+    Js,
+    Rust,
+    C,
+    Cpp,
+    Go,
+    Sidecar,
+}
+
+impl ScaffoldLanguage {
+    pub fn parse(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "declarative" | "json" => Ok(Self::Declarative),
+            "ts" | "typescript" => Ok(Self::Ts),
+            "js" | "javascript" => Ok(Self::Js),
+            "rs" | "rust" | "wasm" | "wasm-rust" => Ok(Self::Rust),
+            "c" | "wasm-c" => Ok(Self::C),
+            "cpp" | "c++" | "cxx" | "wasm-cpp" => Ok(Self::Cpp),
+            "go" | "tinygo" | "wasm-go" => Ok(Self::Go),
+            "sidecar" | "python" | "py" => Ok(Self::Sidecar),
+            other => Err(PluginError::InvalidPackage(format!(
+                "Unsupported plugin language '{other}'. Expected: declarative, ts, js, rust, c, cpp, go, sidecar"
+            ))),
+        }
+    }
+
+    pub fn runtime_kind(self) -> PluginRuntimeKind {
+        match self {
+            Self::Declarative => PluginRuntimeKind::Declarative,
+            Self::Ts => PluginRuntimeKind::Ts,
+            Self::Js => PluginRuntimeKind::Js,
+            Self::Rust | Self::C | Self::Cpp | Self::Go => PluginRuntimeKind::Wasm,
+            Self::Sidecar => PluginRuntimeKind::Sidecar,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ScaffoldOptions {
     pub plugin_id: String,
     pub name: String,
     pub runtime: PluginRuntimeKind,
+    pub language: Option<ScaffoldLanguage>,
     pub hosts: Vec<String>,
     pub capabilities: Vec<PluginCapability>,
     pub out_dir: PathBuf,
@@ -79,22 +155,30 @@ pub fn scaffold_plugin(opts: &ScaffoldOptions) -> Result<ScaffoldResult> {
     let mut files_created = Vec::new();
     let mut wasm_lib_name = None;
 
-    let raw_manifest = match opts.runtime {
-        PluginRuntimeKind::Declarative => TPL_DECL_MANIFEST,
-        PluginRuntimeKind::Ts => {
+    let effective_lang = opts.language.unwrap_or(match opts.runtime {
+        PluginRuntimeKind::Declarative => ScaffoldLanguage::Declarative,
+        PluginRuntimeKind::Ts => ScaffoldLanguage::Ts,
+        PluginRuntimeKind::Js => ScaffoldLanguage::Js,
+        PluginRuntimeKind::Wasm => ScaffoldLanguage::Rust,
+        PluginRuntimeKind::Sidecar => ScaffoldLanguage::Sidecar,
+    });
+
+    let raw_manifest = match effective_lang {
+        ScaffoldLanguage::Declarative => TPL_DECL_MANIFEST,
+        ScaffoldLanguage::Ts => {
             let mut ts_src = TPL_TS_ENTRY.to_string();
             append_optional_ts_stubs(&mut ts_src, &capabilities);
             write_relative(&target_dir, "plugin.ts", &ts_src, &mut files_created)?;
             write_relative(&target_dir, "adm-plugin.d.ts", TPL_TS_DTS, &mut files_created)?;
             TPL_TS_MANIFEST
         }
-        PluginRuntimeKind::Js => {
+        ScaffoldLanguage::Js => {
             let mut js_src = TPL_JS_ENTRY.to_string();
             append_optional_js_stubs(&mut js_src, &capabilities);
             write_relative(&target_dir, "plugin.js", &js_src, &mut files_created)?;
             TPL_JS_MANIFEST
         }
-        PluginRuntimeKind::Wasm => {
+        ScaffoldLanguage::Rust => {
             let crate_name = plugin_id.replace('.', "-");
             let lib_name = crate_name.replace('-', "_");
             let cargo = TPL_WASM_CARGO.replacen(
@@ -107,6 +191,28 @@ pub fn scaffold_plugin(opts: &ScaffoldOptions) -> Result<ScaffoldResult> {
             write_relative(&target_dir, "wit/world.wit", TPL_WASM_WIT, &mut files_created)?;
             wasm_lib_name = Some(lib_name);
             TPL_WASM_MANIFEST
+        }
+        ScaffoldLanguage::C => {
+            write_relative(&target_dir, "CMakeLists.txt", TPL_WASM_C_CMAKE, &mut files_created)?;
+            write_relative(&target_dir, "plugin.c", TPL_WASM_C_SRC, &mut files_created)?;
+            write_relative(&target_dir, "wit/world.wit", TPL_WASM_WIT_V2, &mut files_created)?;
+            TPL_WASM_C_MANIFEST
+        }
+        ScaffoldLanguage::Cpp => {
+            write_relative(&target_dir, "CMakeLists.txt", TPL_WASM_CPP_CMAKE, &mut files_created)?;
+            write_relative(&target_dir, "plugin.cpp", TPL_WASM_CPP_SRC, &mut files_created)?;
+            write_relative(&target_dir, "wit/world.wit", TPL_WASM_WIT_V2, &mut files_created)?;
+            TPL_WASM_CPP_MANIFEST
+        }
+        ScaffoldLanguage::Go => {
+            write_relative(&target_dir, "go.mod", TPL_WASM_GO_MOD, &mut files_created)?;
+            write_relative(&target_dir, "main.go", TPL_WASM_GO_MAIN, &mut files_created)?;
+            write_relative(&target_dir, "wit/world.wit", TPL_WASM_WIT_V2, &mut files_created)?;
+            TPL_WASM_GO_MANIFEST
+        }
+        ScaffoldLanguage::Sidecar => {
+            write_relative(&target_dir, "plugin.py", TPL_SIDECAR_PY, &mut files_created)?;
+            TPL_SIDECAR_MANIFEST
         }
     };
 

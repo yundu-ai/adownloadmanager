@@ -8,6 +8,7 @@ use zip::ZipArchive;
 
 use crate::builtins::builtin_packages;
 use crate::manifest::{is_valid_plugin_id, PluginManifest};
+use crate::runtime::sidecar::SidecarSpec;
 use crate::runtime::ts::transpile_typescript;
 use crate::schema::SchemaSuite;
 use crate::{PluginError, Result};
@@ -20,6 +21,7 @@ pub enum EntryPayload {
     None,
     JsSource(String),
     WasmBytes(Vec<u8>),
+    Sidecar(SidecarSpec),
 }
 
 #[derive(Debug, Clone)]
@@ -218,6 +220,33 @@ where
                     return invalid_package(manifest.id, source, root_dir, e.to_string());
                 }
             }
+        }
+        PluginRuntimeKind::Sidecar => {
+            let Some(sc) = manifest.sidecar.as_ref() else {
+                return invalid_package(
+                    manifest.id,
+                    source,
+                    root_dir,
+                    "Sidecar runtime requires a 'sidecar' configuration block in manifest.json"
+                        .to_string(),
+                );
+            };
+            let command = if let Some(ref root) = root_dir {
+                let candidate = root.join(&sc.command);
+                if candidate.exists() {
+                    candidate.to_string_lossy().to_string()
+                } else {
+                    sc.command.clone()
+                }
+            } else {
+                sc.command.clone()
+            };
+            EntryPayload::Sidecar(SidecarSpec {
+                command,
+                args: sc.args.clone(),
+                working_dir: root_dir.clone(),
+                env_allowlist: sc.env_allowlist.clone(),
+            })
         }
     };
 

@@ -29,7 +29,7 @@
   },
   "footer": {
     "closeTitle": "Download ADM for your desktop",
-    "closeLead": "MIT licensed. Native installers and Portable Mode for macOS, Windows and Linux.",
+    "closeLead": "Source-available under the MIT + NO CLAUDE License. Native installers and Portable Mode for macOS, Windows and Linux.",
     "lede": "Pure-Rust multi-segment download manager and audited plugin hub.",
     "product": "Workbench",
     "ecosystem": "Plugins",

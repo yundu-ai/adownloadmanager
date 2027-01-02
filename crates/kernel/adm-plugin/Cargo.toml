@@ -2,7 +2,7 @@
 name = "adm-plugin"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [features]
 default = ["wasm-runtime"]
@@ -33,7 +33,7 @@ tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 wasmtime = { workspace = true, optional = true }
-wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"], optional = true }
+wasmtime-wasi = { version = "52.0", default-features = false, features = ["p2"], optional = true }
 zip = { workspace = true }
 
 [dev-dependencies]

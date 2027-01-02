@@ -56,6 +56,7 @@ pub struct WorkbenchSegmentSlice {
     pub tone: SegmentTone,
     pub is_active: bool,
     pub is_done: bool,
+    pub compact: bool,
     pub stolen_from: Option<u64>,
 }
 
@@ -68,17 +69,20 @@ pub fn derive_workbench_segments(task: &TaskStatusDto) -> Vec<WorkbenchSegmentSl
     let mut ordered: Vec<&SegmentDto> = task.segments.iter().collect();
     ordered.sort_by_key(|s| (s.start, s.id));
 
-    let span = task
-        .total_bytes
-        .filter(|&t| t > 0)
-        .unwrap_or_else(|| {
-            ordered
-                .iter()
-                .map(|s| s.end)
-                .max()
-                .unwrap_or(1)
-        })
-        .max(1) as f64;
+    let max_end = ordered.iter().map(|s| s.end).max().unwrap_or(1);
+    // Media pipelines report per-segment progress as one-byte slots indexed
+    // from zero. Their `total_bytes` belongs to the whole media file, not the
+    // slot timeline, so lay them out by segment index rather than by byte size.
+    let indexed = task.total_bytes.is_some_and(|t| t > max_end)
+        && ordered
+            .iter()
+            .all(|s| s.end.saturating_sub(s.start) == 1);
+    let span = if indexed {
+        max_end
+    } else {
+        task.total_bytes.filter(|&t| t > 0).unwrap_or(max_end)
+    }
+    .max(1) as f64;
 
     // Average speed across active segments to highlight slow tails (warn tone) dynamically.
     let active_speeds: Vec<u64> = ordered
@@ -100,15 +104,16 @@ pub fn derive_workbench_segments(task: &TaskStatusDto) -> Vec<WorkbenchSegmentSl
             let done_len = seg.current.saturating_sub(seg.start).min(seg_len);
             let start_pct = ((seg.start as f64 / span) * 100.0).clamp(0.0, 100.0);
             let end_pct = ((seg.end as f64 / span) * 100.0).clamp(start_pct, 100.0);
-            let width_pct = (end_pct - start_pct).max(1.2);
+            let width_pct = (end_pct - start_pct).max(if indexed { 0.0 } else { 1.2 });
             let filled_ratio_pct = if seg_len == 0 {
                 if is_segment_done(seg) { 100.0 } else { 0.0 }
             } else {
                 ((done_len as f64 / seg_len as f64) * 100.0).clamp(0.0, 100.0)
             };
 
-            let is_done = is_segment_done(seg) || filled_ratio_pct >= 99.95;
-            let is_active = !is_done && is_segment_active(seg);
+            let active_state = is_segment_active(seg);
+            let is_done = is_segment_done(seg) || (!active_state && filled_ratio_pct >= 99.95);
+            let is_active = !is_done && active_state;
             let is_stolen = seg.stolen_from.is_some();
             let is_slow_tail = is_active
                 && !is_stolen
@@ -152,6 +157,7 @@ pub fn derive_workbench_segments(task: &TaskStatusDto) -> Vec<WorkbenchSegmentSl
                 tone,
                 is_active,
                 is_done,
+                compact: indexed,
                 stolen_from: seg.stolen_from,
             }
         })
@@ -211,43 +217,142 @@ pub fn derive_bisect_summary(
     (left, right.to_string())
 }
 
+/// Turn stored daemon trace entries into readable progress messages without hiding any entries.
+pub fn format_trace_line(line: &str, zh: bool) -> String {
+    let Some(rest) = line.trim().strip_prefix("media") else {
+        return line.to_string();
+    };
+    let Some(rest) = rest.trim_start().strip_prefix("stage=") else {
+        return line.to_string();
+    };
+    let phase = rest
+        .split(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("");
+    let counts = parse_progress_fraction(rest);
+    match phase {
+        "downloading" => match counts {
+            Some((done, total)) if total > 0 => {
+                let pct = (done as f64 / total as f64 * 100.0).min(100.0);
+                if zh {
+                    format!("正在下载媒体分片：{done} / {total}（{pct:.1}%）")
+                } else {
+                    format!("Downloading media segments: {done} / {total} ({pct:.1}%)")
+                }
+            }
+            _ => {
+                if zh {
+                    "正在下载媒体分片".to_string()
+                } else {
+                    "Downloading media segments".to_string()
+                }
+            }
+        },
+        "remuxing" => {
+            if zh {
+                "正在无损混流为 MP4".to_string()
+            } else {
+                "Remuxing to MP4 without re-encoding".to_string()
+            }
+        }
+        "completed" => {
+            if zh {
+                "媒体下载与混流已完成".to_string()
+            } else {
+                "Media download and remux completed".to_string()
+            }
+        }
+        _ if rest.starts_with("downloading video") => {
+            if zh {
+                "正在下载视频与音频流".to_string()
+            } else {
+                "Downloading video and audio streams".to_string()
+            }
+        }
+        _ => line.to_string(),
+    }
+}
+
+fn parse_progress_fraction(text: &str) -> Option<(u64, u64)> {
+    let start = text.find(|c: char| c.is_ascii_digit())?;
+    let tail = &text[start..];
+    let slash = tail.find('/')?;
+    let done = tail[..slash].parse().ok()?;
+    let rest = &tail[slash + 1..];
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let total = rest[..end].parse().ok()?;
+    Some((done, total))
+}
+
 /// Derive live trace lines for the bottom terminal card (real daemon trace logs with clean fallbacks).
-pub fn derive_terminal_lines(task: &TaskStatusDto) -> Vec<String> {
+pub fn derive_terminal_lines(task: &TaskStatusDto, zh: bool) -> Vec<String> {
     if !task.trace_logs.is_empty() {
         return task
             .trace_logs
             .iter()
-            .rev()
-            .take(8)
-            .rev()
-            .map(|e| e.line.clone())
+            .map(|e| format_trace_line(&e.line, zh))
             .collect();
     }
     let mut lines = Vec::new();
     if let Some(ref probe) = task.probe_summary {
-        lines.push(format!("probe  GET bytes=0-0 -> {probe}"));
+        if zh {
+            lines.push(format!("探测结果：{probe}"));
+        } else {
+            lines.push(format!("Probe result: {probe}"));
+        }
     } else {
-        lines.push(format!(
-            "probe  target {} ({})",
-            crate::format::display_host(&task.url),
-            crate::format::derive_protocol_summary(task)
-        ));
+        let target = crate::format::display_host(&task.url);
+        let protocol = crate::format::derive_protocol_summary(task);
+        if zh {
+            lines.push(format!("下载目标：{target} · {protocol}"));
+        } else {
+            lines.push(format!("Download target: {target} · {protocol}"));
+        }
     }
     if task.total_splits > 0 {
-        lines.push(format!(
-            "sched  dynamic work-stealing active ({} splits, 4 KiB aligned)",
-            task.total_splits
-        ));
+        if zh {
+            lines.push(format!(
+                "已启用动态多线程分片：共 {} 个分片，按 4 KiB 对齐",
+                task.total_splits
+            ));
+        } else {
+            lines.push(format!(
+                "Dynamic multi-threaded segmenting enabled: {} splits, 4 KiB aligned",
+                task.total_splits
+            ));
+        }
     }
     if let Some(ref actual) = task.actual_checksum {
-        lines.push(format!("hash   verified {actual}"));
+        if zh {
+            lines.push(format!("校验通过：{actual}"));
+        } else {
+            lines.push(format!("Checksum verified: {actual}"));
+        }
     } else if task.expected_checksum.is_some() {
-        lines.push("hash   streaming SHA-256 armed".to_string());
+        lines.push(if zh {
+            "已启用流式 SHA-256 校验".to_string()
+        } else {
+            "Streaming SHA-256 verification enabled".to_string()
+        });
     }
-    lines.push(format!(
-        "store  {} · {} bytes persisted",
-        task.status, task.downloaded_bytes
-    ));
+    let status_label = if crate::format::is_failed_status(&task.status) {
+        if zh { "失败" } else { "Failed" }.to_string()
+    } else {
+        crate::format::derive_status_label(task, zh)
+    };
+    if zh {
+        lines.push(format!(
+            "当前状态：{status_label} · 已保存 {} 字节",
+            task.downloaded_bytes
+        ));
+    } else {
+        lines.push(format!(
+            "Current status: {status_label} · {} bytes saved",
+            task.downloaded_bytes
+        ));
+    }
     lines
 }
 
@@ -271,12 +376,16 @@ fn synthesize_fallback_slice(task: &TaskStatusDto) -> Vec<WorkbenchSegmentSlice>
         tone: SegmentTone::Ok,
         is_active,
         is_done,
+        compact: false,
         stolen_from: None,
     }]
 }
 
 fn is_segment_done(seg: &SegmentDto) -> bool {
     let lower = seg.state.to_ascii_lowercase();
+    if lower.contains("active") || lower.contains("download") || lower.contains("receiv") {
+        return false;
+    }
     lower.contains("done") || lower.contains("complete") || (seg.end > seg.start && seg.current >= seg.end)
 }
 
@@ -359,8 +468,49 @@ mod tests {
         assert_eq!(slices[2].tone, SegmentTone::Steal);
         assert_eq!(slices[2].short_label, "W1*");
         assert_eq!(slices[2].card_title, "W1→Steal");
+        assert!(!slices[0].compact);
 
         let (summary, _) = derive_bisect_summary(&task, &slices, false);
         assert!(summary.contains("W1 bisected S3 tail at 65.5%"));
+    }
+
+    #[test]
+    fn media_segment_indices_use_slot_geometry_without_marking_active_slots_done() {
+        let mut task = sample_task(
+            (0..100)
+                .map(|idx| SegmentDto {
+                    id: idx + 1,
+                    start: idx,
+                    current: if idx < 20 { idx + 1 } else { idx },
+                    end: idx + 1,
+                    state: if idx < 15 {
+                        "completed"
+                    } else if idx < 20 {
+                        "active"
+                    } else {
+                        "pending"
+                    }
+                    .into(),
+                    detail_state: String::new(),
+                    downloaded_bytes: if idx < 15 { 1 } else { 0 },
+                    speed_bps: 0,
+                    stolen_from: None,
+                    worker_id: None,
+                })
+                .collect(),
+        );
+        task.total_bytes = Some(2_678_952_732);
+
+        let slices = derive_workbench_segments(&task);
+
+        assert!((slices[0].width_pct - 1.0).abs() < 0.01);
+        assert!(slices[0].compact);
+        assert!((slices[19].start_pct - 19.0).abs() < 0.01);
+        assert!((slices[19].end_pct - 20.0).abs() < 0.01);
+        assert!(slices[19].is_active);
+        assert!(!slices[19].is_done);
+        assert!(slices[14].is_done);
+        assert!(!slices[20].is_active);
+        assert!(slices[20].filled_ratio_pct.abs() < 0.01);
     }
 }

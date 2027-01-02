@@ -94,7 +94,7 @@ pub struct PipelineContext {
 }
 
 impl PipelineContext {
-    fn build_bridge(&self, rec: &ResolvedPluginRecord) -> PluginHostBridge {
+    pub(crate) fn build_bridge(&self, rec: &ResolvedPluginRecord) -> PluginHostBridge {
         let granted = if rec.package.source == PluginSourceKind::Builtin {
             rec.package
                 .manifest

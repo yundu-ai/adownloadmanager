@@ -295,8 +295,11 @@ const TEST_KEY_DER: &[u8] = &[48, 129, 135, 2, 1, 0, 48, 19, 6, 7, 42, 134, 72, 
 async fn ftps_explicit_auth_tls_and_rfc4217_post_retr_data_tls_download() {
     let cert = CertificateDer::from(TEST_CERT_DER.to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(TEST_KEY_DER.to_vec()));
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let srv_cfg = Arc::new(
-        ServerConfig::builder()
+        ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert.clone()], key)
             .unwrap(),
@@ -304,7 +307,9 @@ async fn ftps_explicit_auth_tls_and_rfc4217_post_retr_data_tls_download() {
     let mut roots = RootCertStore::empty();
     roots.add(cert).unwrap();
     let cli_cfg = Arc::new(
-        ClientConfig::builder()
+        ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth(),
     );

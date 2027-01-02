@@ -131,8 +131,47 @@
     return MANIFEST_KINDS.has(String(kind || "").toLowerCase())
   }
 
+  function isPageMediaKind(kind) {
+    return String(kind || "").toLowerCase() === "ytdlp"
+  }
+
   function isSubtitleKind(kind) {
     return SUBTITLE_KINDS.has(String(kind || "").toLowerCase())
+  }
+
+  function isSubtitleMediaEntry(entry) {
+    if (!entry) return false
+    if (entry.isSubtitle === true) return true
+    if (isSubtitleKind(entry.mediaKind)) return true
+    const mime = String(entry.mime || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase()
+    if (mime === "text/vtt" || mime === "application/x-subrip" || mime === "text/srt") return true
+    const ext = extractUrlExtension(entry.mediaUrl || "")
+    return ext === "vtt" || ext === "srt"
+  }
+
+  function buildSubtitleTrackFromEntry(entry) {
+    const url = String(entry?.mediaUrl || entry?.url || "").trim()
+    const ext = extractUrlExtension(url)
+    const kind = String(entry?.mediaKind || "").toLowerCase()
+    const formatHint = isSubtitleKind(kind) ? kind : isSubtitleKind(ext) ? ext : "vtt"
+    const rawLabel = String(entry?.label || entry?.enrichedTitle || entry?.pageTitle || "").trim()
+    return {
+      id: `media_entry_${formatHint}_${url.slice(-24)}`,
+      url,
+      language: "und",
+      label: rawLabel || `Subtitle (${formatHint.toUpperCase()})`,
+      source_kind: "generic",
+      format_hint: formatHint,
+      is_default: false,
+      is_translatable: false,
+      base_track_id: null,
+      target_language: null,
+      protocol: "generic",
+      headers: entry?.headers && typeof entry.headers === "object" ? { ...entry.headers } : {},
+    }
   }
 
   function isAudioKind(kind, contentType) {
@@ -270,6 +309,19 @@
 
     const urlExt = extractUrlExtension(url)
     const rulesApi = getRulesApi()
+
+    if (ct === "application/x-adm-ytdlp") {
+      return {
+        kind: "ytdlp",
+        category: "stream",
+        isManifest: false,
+        isSubtitle: false,
+        isAudio: false,
+        isDrmHint: false,
+        isLive: false,
+        sizeBytes: null,
+      }
+    }
 
     // 1. Streaming manifests (HLS / DASH) are always eligible and bypass min_size_kb.
     let manifestKind = null
@@ -414,6 +466,7 @@
     if (urlExt && EXT_TO_KIND[urlExt] && !isManifestKind(EXT_TO_KIND[urlExt]))
       return urlExt === "weba" ? "webm" : urlExt === "m2ts" ? "ts" : urlExt
     const kind = String(entry?.mediaKind || "").toLowerCase()
+    if (isPageMediaKind(kind)) return "mp4"
     return kind && !isManifestKind(kind) ? kind : ""
   }
 
@@ -422,7 +475,7 @@
     const rawPreferred = sanitizeBaseName(
       preferredTitle || entry?.enrichedTitle || entry?.enrichedFilename || entry?.filename || "",
     )
-    if (isManifestKind(kind)) {
+    if (isManifestKind(kind) || isPageMediaKind(kind)) {
       if (!rawPreferred) return "video.mp4"
       const manifestExtMatch = rawPreferred.match(/\.(mp4|mkv|webm|ts|mov|flv)$/i)
       const extSuffix = manifestExtMatch ? `.${manifestExtMatch[1].toLowerCase()}` : ".mp4"
@@ -452,7 +505,7 @@
     const mediaUrl = entry?.mediaUrl || ""
     const kind = String(entry?.mediaKind || "").toLowerCase()
     const urlExt = extractUrlExtension(mediaUrl)
-    const manifest = isManifestKind(kind) || (!kind && (urlExt === "m3u8" || urlExt === "mpd"))
+    const manifest = isManifestKind(kind) || isPageMediaKind(kind) || (!kind && (urlExt === "m3u8" || urlExt === "mpd"))
     const headers = options.headers || {}
     const proxyOverride = options.proxyOverride || null
     const filename = buildMediaFilename(
@@ -561,6 +614,8 @@
     normalizeMediaPanelSettings,
     isManifestKind,
     isSubtitleKind,
+    isSubtitleMediaEntry,
+    buildSubtitleTrackFromEntry,
     isAudioKind,
     extractUrlExtension,
     parseContentLengthFromHeaders,

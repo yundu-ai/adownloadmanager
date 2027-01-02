@@ -13,11 +13,18 @@
     return model
   }
 
-  function appendEnrichedHeaderToMenu(containerEl, entry) {
+  function appendEnrichedHeaderToMenu(containerEl, entry, model = null, t = null) {
     if (!containerEl || !entry) return
-    const label = entry.enrichedFilename || entry.enrichedTitle || ""
+    const label = entry.enrichedFilename || entry.enrichedTitle || entry.pageTitle || model?.displayTitle || ""
     const tags = Array.isArray(entry.enrichedTags) ? entry.enrichedTags.filter(Boolean).slice(0, 4) : []
-    if (!label && tags.length === 0) return
+    const meta = []
+    if (model?.downloadKind === "media") {
+      const liveText = typeof t === "function" ? t("panel_live_badge", "LIVE") : "LIVE"
+      const vodText = typeof t === "function" ? t("panel_vod_badge", "点播") : "VOD"
+      meta.push(model.isLive ? `🔴 ${liveText}` : `▶ ${vodText}`)
+    }
+    if (model?.durationLabel) meta.push(`⏱ ${model.durationLabel}`)
+    if (!label && tags.length === 0 && meta.length === 0) return
     const box = document.createElement("div")
     box.className = "adm-enrich-hdr px-1.5 pt-1 pb-1.5 mb-1.5 border-b border-slate-800"
     if (label) {
@@ -25,6 +32,17 @@
       titleEl.className = "adm-enrich-title text-slate-200 text-[11px] font-semibold wrap-break-word"
       titleEl.textContent = label
       box.appendChild(titleEl)
+    }
+    if (meta.length > 0) {
+      const metaRow = document.createElement("div")
+      metaRow.className = "adm-media-meta text-[11px] text-slate-300 mt-1 flex flex-wrap gap-1"
+      for (const text of meta) {
+        const chipEl = document.createElement("span")
+        chipEl.className = "adm-media-meta-item bg-slate-800 text-slate-200 rounded px-1.5 py-0.5"
+        chipEl.textContent = text
+        metaRow.appendChild(chipEl)
+      }
+      box.appendChild(metaRow)
     }
     if (tags.length > 0) {
       const row = document.createElement("div")
@@ -70,7 +88,8 @@
     const isDrm = Boolean(
       prev?.isDrmHint || prev?.drmProtected || entry.isDrmHint || entry.drmProtected || entry.drm_protected,
     )
-    if (!prev) return { ...entry, isDrmHint: isDrm, drmProtected: isDrm }
+    const isLive = typeof entry.isLive === "boolean" ? entry.isLive : Boolean(prev?.isLive)
+    if (!prev) return { ...entry, isDrmHint: isDrm, drmProtected: isDrm, isLive }
     return {
       ...prev,
       ...entry,
@@ -79,7 +98,8 @@
       label: entry.label || prev.label,
       isDrmHint: isDrm,
       drmProtected: isDrm,
-      isLive: Boolean(prev.isLive || entry.isLive),
+      isLive,
+      durationSeconds: entry.durationSeconds ?? prev.durationSeconds ?? null,
       sizeBytes: entry.sizeBytes != null ? entry.sizeBytes : prev.sizeBytes,
       enrichedFilename: entry.enrichedFilename || prev.enrichedFilename || null,
       enrichedTitle: entry.enrichedTitle || prev.enrichedTitle || null,
@@ -111,6 +131,7 @@
           boundBlobUrl,
           isDrmHint: isDrm,
           drmProtected: isDrm,
+          durationSeconds: item.durationSeconds ?? prev?.durationSeconds ?? null,
         })
       }
       // Preserve freshly sniffed local streams that arrived while enrichment was in flight
@@ -192,9 +213,13 @@
       getInspectRules: (fallbackRules) => (matchedCaptureRules.length > 0 ? matchedCaptureRules : fallbackRules || []),
       syncRules(captureRules, allLegacyRules, fallbackRules) {
         noopHost = ""
+        const previous = matchedCaptureRules
         matchedCaptureRules = root.AdmCapture
           ? root.AdmCapture.matchCaptureRulesForHost(location.hostname, captureRules || [], allLegacyRules || [])
           : fallbackRules || []
+        if (previous.some((old) => !matchedCaptureRules.some((next) => old.plugin_id === next.plugin_id))) {
+          captureBuf?.reset()
+        }
         if (hasCaptureTarget) schedule(true)
       },
       markTargetAndSchedule() {
@@ -234,7 +259,7 @@
 
   function resolveSelectedEntryForPanel(panel) {
     const selectorItems = globalThis.AdmPanelModel
-      ? globalThis.AdmPanelModel.buildStreamSelectorItems(panel.mediaItems.values())
+      ? globalThis.AdmPanelModel.buildStreamSelectorItems(panel.mediaItems.values(), panel.probeCache)
       : Array.from(panel.mediaItems.values()).map((entry) => ({
           mediaUrl: entry.mediaUrl,
           mediaKind: entry.mediaKind,

@@ -2,7 +2,7 @@ use adm_media::{
     build_sidx_v0_box, default_media_work_dir, parse_boxes, MediaDownloadOptions, MediaDownloader,
     Mp4Box, RemuxBackend,
 };
-use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
+use aes::cipher::{block_padding::Pkcs7, BlockModeEncrypt, KeyIvInit};
 use reqwest::Client;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,7 +60,7 @@ fn encrypt_aes128(plain: &[u8], key: &[u8; 16], seq: u64) -> Vec<u8> {
     let mut buf = vec![0u8; plain.len() + 16];
     buf[..plain.len()].copy_from_slice(plain);
     cbc::Encryptor::<aes::Aes128>::new(key.into(), &iv.into())
-        .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+        .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
         .unwrap()
         .to_vec()
 }

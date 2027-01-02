@@ -1,4 +1,4 @@
-//! Shared Dioxus 0.7 Cross-Platform UI Library for ADM
+//! Shared Ironside Cross-Platform UI Library for ADM
 //! (macOS, Windows, Linux, iOS, Android, and HarmonyOS NEXT).
 
 pub mod components;
@@ -10,15 +10,15 @@ pub mod transport;
 #[cfg(test)]
 mod tests;
 
-/// Embedded Tailwind CSS v4 bundle with Forest & Pale-Lime OKLCH design tokens.
+/// Embedded Tailwind CSS v4 bundle retained for HarmonyOS NEXT ArkWeb host shells (`adm-ohos`).
 pub const TAILWIND_CSS: &str = include_str!("../assets/tailwind.css");
 
-/// Return the embedded Tailwind CSS stylesheet for host shells.
+/// Return the embedded Tailwind CSS stylesheet for HarmonyOS ArkWeb host shells.
 pub fn workbench_styles() -> String {
     TAILWIND_CSS.to_string()
 }
 
-/// Legacy alias returning the unified Tailwind CSS stylesheet for host shells.
+/// Legacy alias returning the unified Tailwind CSS stylesheet for HarmonyOS ArkWeb host shells.
 pub fn workbench_bundle_css() -> String {
     TAILWIND_CSS.to_string()
 }

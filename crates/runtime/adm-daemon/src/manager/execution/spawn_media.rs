@@ -183,6 +183,7 @@ impl DownloadManager {
                 .resolve_media_filename(&manifest_url, &filename, &headers)
                 .await,
         );
+        let chosen_dir = save_dir_override.as_ref().map(|dir| dir.display().to_string());
         let mut category_override = category_override;
         let task_id = Uuid::new_v4().to_string();
         let plugin_subdir = self
@@ -208,6 +209,9 @@ impl DownloadManager {
             Some(sub) => base_dir.join(sub),
             None => base_dir,
         };
+        if let Some(dir) = chosen_dir.as_deref() {
+            self.remember_download_dir(dir).await;
+        }
         let output_path = dir.join(&filename);
         let resolved_queue = match queue_id.as_deref() {
             Some(sel) => self

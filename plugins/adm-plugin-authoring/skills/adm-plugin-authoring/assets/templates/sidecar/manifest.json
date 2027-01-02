@@ -1,0 +1,54 @@
+{
+  "schema_version": 2,
+  "id": "community.example-sidecar",
+  "name": "Example Sidecar Transfer Executor",
+  "version": "0.1.0",
+  "description": "JSON-RPC 2.0 over stdio sidecar plugin implementing ADM transfer.executor with streaming $/progress and $/cancelRequest.",
+  "author": "ADM Plugin Author",
+  "license": "MIT",
+  "engines": {
+    "adm": ">=0.1.0"
+  },
+  "runtime": "sidecar",
+  "priority": 50,
+  "host_patterns": ["example.com", "*.example.com"],
+  "capabilities": ["transfer_executor"],
+  "provides": ["transfer.executor"],
+  "sidecar": {
+    "command": "python3",
+    "args": ["plugin.py"],
+    "env_allowlist": ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"]
+  },
+  "permissions": {
+    "network": {
+      "domains": ["example.com", "*.example.com"]
+    },
+    "fs": {
+      "plugin_data": true,
+      "download_artifacts": true
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "chunk_size_kb": {
+        "type": "integer",
+        "title": "Download Chunk Size (KiB)",
+        "description": "Streaming read buffer size used by the sidecar executor.",
+        "default": 64,
+        "minimum": 8,
+        "maximum": 1024
+      },
+      "request_timeout_sec": {
+        "type": "integer",
+        "title": "HTTP Request Timeout (s)",
+        "description": "Per-request socket timeout in seconds.",
+        "default": 30,
+        "minimum": 5,
+        "maximum": 300
+      }
+    }
+  }
+}

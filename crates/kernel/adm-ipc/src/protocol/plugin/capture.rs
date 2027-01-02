@@ -90,6 +90,8 @@ pub struct CaptureRuleDto {
     pub media_json_paths: Vec<String>,
     #[serde(default)]
     pub media_regexes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browser_actions: Vec<serde_json::Value>,
     #[serde(default)]
     pub subtitle_url_patterns: Vec<String>,
     #[serde(default)]
@@ -118,6 +120,7 @@ impl CaptureRuleDto {
             response_url_patterns: rule.response_url_patterns.clone(),
             media_json_paths: rule.media_json_paths.clone(),
             media_regexes: rule.media_regexes.clone(),
+            browser_actions: Vec::new(),
             subtitle_url_patterns: rule.subtitle_url_patterns.clone(),
             subtitle_json_paths: rule.subtitle_json_paths.clone(),
             subtitle_regexes: rule.subtitle_regexes.clone(),

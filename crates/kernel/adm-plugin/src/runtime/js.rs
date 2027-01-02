@@ -43,7 +43,8 @@ const FREEZE_INTRINSICS_SCRIPT: &str = r#"
 
 struct JsRequest {
     source: String,
-    hook: HookKind,
+    fn_name: String,
+    loop_limit: u64,
     request: Value,
     bridge: PluginHostBridge,
     resp_tx: mpsc::SyncSender<Result<Option<Value>>>,
@@ -61,7 +62,13 @@ impl JsWorker {
             .spawn(move || {
                 let mut runtime = JsWorkerRuntime::new();
                 while let Ok(req) = req_rx.recv() {
-                    let res = runtime.execute(&req.source, req.hook, &req.request, req.bridge);
+                    let res = runtime.execute(
+                        &req.source,
+                        &req.fn_name,
+                        req.loop_limit,
+                        &req.request,
+                        req.bridge,
+                    );
                     let _ = req.resp_tx.send(res);
                 }
             })
@@ -101,11 +108,32 @@ pub fn invoke_js_hook(
     bridge: PluginHostBridge,
     timeout_ms: u64,
 ) -> Result<Option<Value>> {
+    invoke_js_named_fn(
+        source,
+        hook.js_fn_name(),
+        hook.js_loop_limit(),
+        request,
+        bridge,
+        timeout_ms,
+    )
+}
+
+/// Execute an arbitrary exported extension-point function (e.g. `can_handle_transfer`, `on_subtitle_fetch`)
+/// inside the isolated `boa_engine` sandbox.
+pub fn invoke_js_named_fn(
+    source: &str,
+    fn_name: &str,
+    loop_limit: u64,
+    request: &Value,
+    bridge: PluginHostBridge,
+    timeout_ms: u64,
+) -> Result<Option<Value>> {
     let worker = acquire_worker()?;
     let (resp_tx, resp_rx) = mpsc::sync_channel(1);
     let req = JsRequest {
         source: source.to_string(),
-        hook,
+        fn_name: fn_name.to_string(),
+        loop_limit,
         request: request.clone(),
         bridge,
         resp_tx,
@@ -168,18 +196,19 @@ impl JsWorkerRuntime {
     fn execute(
         &mut self,
         source: &str,
-        hook: HookKind,
+        fn_name: &str,
+        loop_limit: u64,
         request: &Value,
         bridge: PluginHostBridge,
     ) -> Result<Option<Value>> {
         self.ctx
             .runtime_limits_mut()
-            .set_loop_iteration_limit(hook.js_loop_limit());
+            .set_loop_iteration_limit(loop_limit);
         self.ctx
             .runtime_limits_mut()
             .set_recursion_limit(JS_RECURSION_LIMIT);
 
-        let result = self.execute_inner(source, hook, request, bridge);
+        let result = self.execute_inner(source, fn_name, request, bridge);
 
         // Always clean up globalThis after each invocation so plugins cannot leak state across calls.
         self.ctx
@@ -194,7 +223,7 @@ impl JsWorkerRuntime {
     fn execute_inner(
         &mut self,
         source: &str,
-        hook: HookKind,
+        fn_name: &str,
         request: &Value,
         bridge: PluginHostBridge,
     ) -> Result<Option<Value>> {
@@ -209,7 +238,6 @@ impl JsWorkerRuntime {
         let Some(hooks_obj) = hooks_val.as_object() else {
             return Ok(None);
         };
-        let fn_name = hook.js_fn_name();
         let hook_val = hooks_obj
             .get(js_string!(fn_name), &mut self.ctx)
             .map_err(|e| PluginError::Runtime(format!("JS lookup '{fn_name}' failed: {e}")))?;
@@ -261,7 +289,9 @@ impl JsWorkerRuntime {
              on_capture_enrich: typeof on_capture_enrich === 'function' ? on_capture_enrich : globalThis.on_capture_enrich,\n\
              on_resolve_url: typeof on_resolve_url === 'function' ? on_resolve_url : globalThis.on_resolve_url,\n\
              before_download: typeof before_download === 'function' ? before_download : globalThis.before_download,\n\
-             after_download: typeof after_download === 'function' ? after_download : globalThis.after_download\n\
+             after_download: typeof after_download === 'function' ? after_download : globalThis.after_download,\n\
+             can_handle_transfer: typeof can_handle_transfer === 'function' ? can_handle_transfer : globalThis.can_handle_transfer,\n\
+             on_subtitle_fetch: typeof on_subtitle_fetch === 'function' ? on_subtitle_fetch : globalThis.on_subtitle_fetch\n\
              }};\n}})"
         );
         let val = self

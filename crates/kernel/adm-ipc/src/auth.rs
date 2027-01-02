@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -146,7 +146,7 @@ pub fn is_trusted_extension_origin(origin: Option<&str>) -> bool {
 }
 
 /// Verify whether a WebSocket `Origin` header belongs to the native desktop client (ADR-0004 & ADR-0011).
-/// Dioxus desktop and CLI clients connect over native Rust WebSockets with NO `Origin` header.
+/// Native Ironside desktop and CLI clients connect over native Rust WebSockets with NO `Origin` header.
 /// Deprecated Tauri origins and arbitrary `http://localhost:*` / `http://127.0.0.1:*` web origins
 /// are strictly rejected to prevent local web page CSRF.
 pub fn is_trusted_desktop_origin(origin: Option<&str>) -> bool {
@@ -155,7 +155,7 @@ pub fn is_trusted_desktop_origin(origin: Option<&str>) -> bool {
 
 /// Authorize a local WebSocket connection handshake (ADR-0004 & ADR-0011):
 /// - Arbitrary web origins (`http://`, `https://`, `tauri://`, etc.) are always rejected to block CSRF.
-/// - Every client (extensions, native Dioxus desktop, CLI) MUST present the valid local bearer token;
+/// - Every client (extensions, native Ironside desktop, CLI) MUST present the valid local bearer token;
 ///   browser extensions bootstrap the token over OS-authenticated Native Messaging.
 pub fn is_authorized_ws_client(
     origin: Option<&str>,
@@ -252,7 +252,7 @@ mod tests {
             Some(secret),
             secret
         ));
-        // Native Dioxus desktop / CLI client (no Origin header) requires exact token
+        // Native Ironside desktop / CLI client (no Origin header) requires exact token
         assert!(!is_authorized_ws_client(None, None, secret));
         assert!(!is_authorized_ws_client(None, Some("wrong"), secret));
         assert!(is_authorized_ws_client(None, Some(secret), secret));

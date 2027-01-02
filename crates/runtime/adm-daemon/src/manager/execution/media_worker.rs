@@ -18,6 +18,7 @@ use crate::manager::retry::is_retryable_media_error;
 use crate::manager::task_ops::entry_to_stored_task;
 use crate::manager::temp_paths::configured_temp_dir;
 use crate::manager::workers::to_core_conflict_policy;
+use crate::manager::execution::ytdlp_worker::run_ytdlp_media_download;
 use crate::manager::DownloadManager;
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -121,11 +122,18 @@ impl DownloadManager {
                         };
                         entry.status.protocol_label = Some(proto.to_string());
                     }
-                    if ev.stage != last_stage {
-                        last_stage = ev.stage.clone();
+                    // Segment counts change on every tick. Log only phase transitions so the
+                    // activity feed stays readable instead of filling with duplicate progress.
+                    let trace_phase = if ev.stage.starts_with("downloading (") {
+                        "downloading"
+                    } else {
+                        ev.stage.as_str()
+                    };
+                    if trace_phase != last_stage {
+                        last_stage = trace_phase.to_string();
                         let line = format!(
                             "media  stage={} ({}/{} segments)",
-                            ev.stage, ev.downloaded_segments, ev.total_segments
+                            trace_phase, ev.downloaded_segments, ev.total_segments
                         );
                         let event = TaskTraceEventDto {
                             ts_unix_ms: unix_now().saturating_mul(1000),
@@ -209,38 +217,70 @@ impl DownloadManager {
                 let p = cfg.ffmpeg_path.trim();
                 (!p.is_empty()).then(|| PathBuf::from(p))
             };
-            let concurrency = mgr
-                .resolve_effective_connections(&manifest_url, None)
-                .await
-                .clamp(1, 32);
-            let ov = *mgr.live_overrides.lock().unwrap();
-            let mut opts = MediaDownloadOptions::simple(manifest_url, output_path);
-            opts.concurrency = concurrency;
-            opts.remux_backend = backend;
-            opts.headers = headers;
-            opts.conflict_policy = conflict_policy;
-            opts.ffmpeg_path = ffmpeg_path;
-            opts.temp_dir = configured_temp_dir(&cfg.temp_download_dir);
-            opts.live_max_duration_secs = ov
-                .max_duration_secs
-                .unwrap_or_else(|| cfg.live_recording_max_hours.saturating_mul(3600));
-            opts.live_max_bytes = ov
-                .max_bytes
-                .unwrap_or_else(|| cfg.live_recording_max_gb.saturating_mul(1024 * 1024 * 1024));
-            opts.live_poll_interval_override_ms = ov.poll_interval_ms;
-            if let Some(sel) = selection {
-                opts.selected_video_id = sel.video_id;
-                opts.selected_audio_id = sel.audio_id;
-                opts.selected_subtitle_id = sel.subtitle_id;
-                opts.audio_only = sel.audio_only;
-                opts.paired_audio_url = sel.audio_url;
-                opts.paired_audio_headers = sel.audio_headers;
-            }
-            opts.global_limiter = control.global_limiter().cloned();
-            opts.task_limiter = Some(control.task_limiter().clone());
-            let res = media
-                .download_with_control(opts, Some(control.clone()), Some(prog_tx))
-                .await;
+            let plugin_executor = mgr.probe_transfer_executor(&manifest_url, &headers);
+            let res = if let Some((plugin_id, probe)) = plugin_executor {
+                let audio_only = selection.as_ref().is_some_and(|s| s.audio_only);
+                if probe.mode.as_deref() == Some("ytdlp") {
+                    run_ytdlp_media_download(
+                        &mgr,
+                        manifest_url,
+                        output_path,
+                        headers,
+                        proxy_override,
+                        ffmpeg_path,
+                        audio_only,
+                        cancel_flag.clone(),
+                        prog_tx,
+                    )
+                    .await
+                } else {
+                    mgr.run_sidecar_media_download(
+                        plugin_id,
+                        tid_main.clone(),
+                        manifest_url,
+                        output_path,
+                        headers,
+                        proxy_override,
+                        audio_only,
+                        cancel_flag.clone(),
+                        prog_tx,
+                    )
+                    .await
+                }
+            } else {
+                let concurrency = mgr
+                    .resolve_effective_connections(&manifest_url, None)
+                    .await
+                    .clamp(1, 32);
+                let ov = *mgr.live_overrides.lock().unwrap();
+                let mut opts = MediaDownloadOptions::simple(manifest_url, output_path);
+                opts.concurrency = concurrency;
+                opts.remux_backend = backend;
+                opts.headers = headers;
+                opts.conflict_policy = conflict_policy;
+                opts.ffmpeg_path = ffmpeg_path;
+                opts.temp_dir = configured_temp_dir(&cfg.temp_download_dir);
+                opts.live_max_duration_secs = ov
+                    .max_duration_secs
+                    .unwrap_or_else(|| cfg.live_recording_max_hours.saturating_mul(3600));
+                opts.live_max_bytes = ov
+                    .max_bytes
+                    .unwrap_or_else(|| cfg.live_recording_max_gb.saturating_mul(1024 * 1024 * 1024));
+                opts.live_poll_interval_override_ms = ov.poll_interval_ms;
+                if let Some(sel) = selection {
+                    opts.selected_video_id = sel.video_id;
+                    opts.selected_audio_id = sel.audio_id;
+                    opts.selected_subtitle_id = sel.subtitle_id;
+                    opts.audio_only = sel.audio_only;
+                    opts.paired_audio_url = sel.audio_url;
+                    opts.paired_audio_headers = sel.audio_headers;
+                }
+                opts.global_limiter = control.global_limiter().cloned();
+                opts.task_limiter = Some(control.task_limiter().clone());
+                media
+                    .download_with_control(opts, Some(control.clone()), Some(prog_tx))
+                    .await
+            };
             let (status, bytes, resolved_path, live_meta) = match res {
                 Ok(s) => {
                     info!(

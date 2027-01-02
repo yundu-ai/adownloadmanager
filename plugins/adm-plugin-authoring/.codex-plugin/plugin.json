@@ -8,7 +8,7 @@
   },
   "homepage": "https://github.com/yundu-ai/adownloadmanager",
   "repository": "https://github.com/yundu-ai/adownloadmanager",
-  "license": "MIT",
+  "license": "MITNC-1.0",
   "keywords": ["adm", "download-manager", "plugin-authoring", "capture-rule", "wasm", "wit", "json-schema"],
   "skills": "./skills/",
   "interface": {

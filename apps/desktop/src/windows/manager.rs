@@ -1,45 +1,56 @@
+//! Deduplicated multi-window orchestrator mapping `WindowKey` <-> Ironside `WindowHandle` and
+//! coordinating `ApplyOutcome` triggers and `WindowHostCommand` callbacks with `MultiWindowContext`.
+
+use std::collections::HashMap;
+
+use adm_desktop_core::i18n::{Language, tr};
+use adm_desktop_core::prefs::save_prefs;
+use adm_desktop_core::state::{ApplyOutcome, DesktopState};
+use adm_desktop_core::window_types::{WindowHostCommand, WindowKey};
 use adm_ipc::MessageBody;
-use dioxus::desktop::{
-    Config, DesktopContext, LogicalSize, WeakDesktopContext, WindowBuilder, WindowCloseBehaviour,
-};
-use dioxus::prelude::*;
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use ironside_platform::{WindowConfig, WindowController, WindowHandle};
+use crate::host::MultiWindowContext;
 
-use crate::app::IpcHandle;
-use crate::i18n::{tr, Language};
-use crate::prefs::save_prefs;
-use crate::state::{ApplyOutcome, DesktopState};
-use crate::window_ops::show_and_focus_window;
-use crate::windows::complete::{CompleteWindow, CompleteWindowProps};
-use crate::windows::drop_target::{DropTargetWindow, DropTargetWindowProps};
-use crate::windows::offer::{OfferWindow, OfferWindowProps};
-use crate::windows::progress::{format_progress_window_title, ProgressWindow, ProgressWindowProps};
-use crate::windows::{WindowBridge, WindowHostCommand, WindowKey};
+use crate::app::AppEvent;
+use crate::context::AppCtx;
+use crate::windows::complete::CompleteWindow;
+use crate::windows::drop_target::DropTargetWindow;
+use crate::windows::offer::OfferWindow;
+use crate::windows::progress::{ProgressWindow, format_progress_window_title};
 
-enum TrackedWindow {
-    Opening,
-    Open(WeakDesktopContext),
-}
-
-/// Deduplicated native OS multi-window orchestrator for Dioxus 0.7 Desktop.
-/// Holds only `WeakDesktopContext` handles so child windows close and free cleanly.
-#[derive(Clone, Default)]
-pub struct WindowManager {
-    inner: Rc<RefCell<ManagerInner>>,
-}
-
-impl PartialEq for WindowManager {
-    fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.inner, &other.inner)
+/// Pure `WindowConfig` builder for each child window kind (unit-testable without a display server).
+pub fn build_child_window_config(
+    key: &WindowKey,
+    state: &DesktopState,
+    start_minimized: bool,
+) -> WindowConfig {
+    let lang = state.ui.language;
+    let w = tr(lang).windows;
+    match key {
+        WindowKey::Offer(_) => WindowConfig::new(w.offer_title, 520, 460)
+            .with_min_size(460, 400)
+            .with_always_on_top(true),
+        WindowKey::DropTarget => WindowConfig::new(w.drop_title, 240, 176)
+            .with_min_size(220, 156)
+            .with_resizable(false)
+            .with_decorations(false)
+            .with_always_on_top(true),
+        WindowKey::Progress(tid) => {
+            let title = format_progress_window_title(state.tasks.get(tid), lang);
+            WindowConfig::new(title, 480, 320)
+                .with_min_size(420, 260)
+                .with_start_minimized(start_minimized)
+        }
+        WindowKey::Complete(_) => {
+            WindowConfig::new(w.complete_title, 460, 280).with_min_size(400, 240)
+        }
     }
 }
 
 #[derive(Default)]
-struct ManagerInner {
-    windows: HashMap<WindowKey, TrackedWindow>,
-    pending_close: HashSet<WindowKey>,
+pub struct WindowManager {
+    key_to_handle: HashMap<WindowKey, WindowHandle>,
+    handle_to_key: HashMap<WindowHandle, WindowKey>,
 }
 
 impl WindowManager {
@@ -47,377 +58,194 @@ impl WindowManager {
         Self::default()
     }
 
-    pub fn is_tracked(&self, key: &WindowKey) -> bool {
-        let mut guard = self.inner.borrow_mut();
-        match guard.windows.get(key) {
-            Some(TrackedWindow::Opening) => true,
-            Some(TrackedWindow::Open(weak)) => {
-                if weak.upgrade().is_some() {
-                    true
-                } else {
-                    guard.windows.remove(key);
-                    false
-                }
-            }
-            None => false,
-        }
+    pub fn open_count(&self) -> usize {
+        self.key_to_handle.len()
     }
 
-    pub fn mark_closed(&self, key: &WindowKey) {
-        let mut guard = self.inner.borrow_mut();
-        guard.windows.remove(key);
-        guard.pending_close.remove(key);
+    pub fn is_open(&self, key: &WindowKey) -> bool {
+        self.key_to_handle.contains_key(key)
     }
 
-    pub fn close(&self, key: &WindowKey) {
-        let existing = {
-            let mut guard = self.inner.borrow_mut();
-            match guard.windows.remove(key) {
-                Some(TrackedWindow::Opening) => {
-                    guard.pending_close.insert(key.clone());
-                    None
-                }
-                Some(TrackedWindow::Open(weak)) => {
-                    guard.pending_close.remove(key);
-                    weak.upgrade()
-                }
-                None => {
-                    guard.pending_close.remove(key);
-                    None
-                }
-            }
-        };
-        if let Some(win) = existing {
-            win.close();
-        }
+    /// Track a newly opened handle directly (used by unit tests and `open_or_focus`).
+    pub fn track(&mut self, key: WindowKey, handle: WindowHandle) {
+        self.key_to_handle.insert(key.clone(), handle);
+        self.handle_to_key.insert(handle, key);
     }
 
-    pub fn close_all(&self) {
-        let live: Vec<DesktopContext> = {
-            let mut guard = self.inner.borrow_mut();
-            let drained: Vec<(WindowKey, TrackedWindow)> = guard.windows.drain().collect();
-            let mut open_wins = Vec::new();
-            for (key, entry) in drained {
-                match entry {
-                    TrackedWindow::Opening => {
-                        guard.pending_close.insert(key);
-                    }
-                    TrackedWindow::Open(weak) => {
-                        if let Some(w) = weak.upgrade() {
-                            open_wins.push(w);
-                        }
-                    }
-                }
-            }
-            open_wins
-        };
-        for win in live {
-            win.close();
-        }
-    }
-
-    pub fn open_offer(&self, host: &DesktopContext, bridge: &WindowBridge, offer_id: String) {
-        let key = WindowKey::Offer(offer_id.clone());
-        let lang = bridge.snapshot().ui.language;
-        let title = tr(lang).windows.offer_title.to_string();
-        let bridge_c = bridge.clone();
-        self.open_or_focus(
-            host,
-            key,
-            move || {
-                let dom = VirtualDom::new_with_props(
-                    OfferWindow,
-                    OfferWindowProps {
-                        bridge: bridge_c,
-                        offer_id,
-                    },
-                );
-                let wb = WindowBuilder::new()
-                    .with_title(title)
-                    .with_inner_size(LogicalSize::new(540.0, 580.0))
-                    .with_min_inner_size(LogicalSize::new(460.0, 440.0))
-                    .with_always_on_top(true)
-                    .with_resizable(true);
-                (dom, child_config(wb))
-            },
-            false,
-        );
-    }
-
-    pub fn open_drop_target(&self, host: &DesktopContext, bridge: &WindowBridge) {
-        let key = WindowKey::DropTarget;
-        let lang = bridge.snapshot().ui.language;
-        let title = tr(lang).windows.drop_title.to_string();
-        let bridge_c = bridge.clone();
-        self.open_or_focus(
-            host,
-            key,
-            move || {
-                let dom = VirtualDom::new_with_props(
-                    DropTargetWindow,
-                    DropTargetWindowProps { bridge: bridge_c },
-                );
-                let wb = WindowBuilder::new()
-                    .with_title(title)
-                    .with_inner_size(LogicalSize::new(220.0, 156.0))
-                    .with_min_inner_size(LogicalSize::new(220.0, 156.0))
-                    .with_always_on_top(true)
-                    .with_decorations(false)
-                    .with_resizable(false);
-                (dom, child_config(wb))
-            },
-            false,
-        );
-    }
-
-    pub fn sync_drop_target(&self, host: &DesktopContext, bridge: &WindowBridge, enabled: bool) {
-        if enabled {
-            if !self.is_tracked(&WindowKey::DropTarget) {
-                self.open_drop_target(host, bridge);
-            }
-        } else {
-            self.close(&WindowKey::DropTarget);
-        }
-    }
-
-    pub fn open_progress(
-        &self,
-        host: &DesktopContext,
-        bridge: &WindowBridge,
-        task_id: String,
-        start_minimized: bool,
-    ) {
-        let key = WindowKey::Progress(task_id.clone());
-        let snap = bridge.snapshot();
-        let lang = snap.ui.language;
-        let title = snap
-            .tasks
-            .get(&task_id)
-            .map(|t| format_progress_window_title(t, lang))
-            .unwrap_or_else(|| tr(lang).windows.progress_title.to_string());
-        let bridge_c = bridge.clone();
-        self.open_or_focus(
-            host,
-            key,
-            move || {
-                let dom = VirtualDom::new_with_props(
-                    ProgressWindow,
-                    ProgressWindowProps {
-                        bridge: bridge_c,
-                        task_id,
-                    },
-                );
-                let wb = WindowBuilder::new()
-                    .with_title(title)
-                    .with_inner_size(LogicalSize::new(540.0, 460.0))
-                    .with_min_inner_size(LogicalSize::new(440.0, 340.0))
-                    .with_always_on_top(false)
-                    .with_resizable(true);
-                (dom, child_config(wb))
-            },
-            start_minimized,
-        );
-    }
-
-    pub fn open_complete(&self, host: &DesktopContext, bridge: &WindowBridge, task_id: String) {
-        let key = WindowKey::Complete(task_id.clone());
-        let snap = bridge.snapshot();
-        let lang: Language = snap.ui.language;
-        let filename = snap
-            .tasks
-            .get(&task_id)
-            .map(|t| t.filename.as_str())
-            .unwrap_or("");
-        let title = if filename.is_empty() {
-            tr(lang).windows.complete_title.to_string()
-        } else {
-            format!("{} — {filename}", tr(lang).windows.complete_title)
-        };
-        let bridge_c = bridge.clone();
-        self.open_or_focus(
-            host,
-            key,
-            move || {
-                let dom = VirtualDom::new_with_props(
-                    CompleteWindow,
-                    CompleteWindowProps {
-                        bridge: bridge_c,
-                        task_id,
-                    },
-                );
-                let wb = WindowBuilder::new()
-                    .with_title(title)
-                    .with_inner_size(LogicalSize::new(470.0, 350.0))
-                    .with_min_inner_size(LogicalSize::new(410.0, 300.0))
-                    .with_always_on_top(false)
-                    .with_resizable(true);
-                (dom, child_config(wb))
-            },
-            false,
-        );
-    }
-
-    fn open_or_focus(
-        &self,
-        host: &DesktopContext,
+    /// Opens a real OS child window via Ironside's `MultiWindowContext`, or focuses the existing
+    /// instance if `key` is already open.
+    pub fn open_or_focus(
+        &mut self,
+        ctx: &AppCtx,
+        host: &mut MultiWindowContext<'_, AppEvent>,
         key: WindowKey,
-        build: impl FnOnce() -> (VirtualDom, Config),
         start_minimized: bool,
     ) {
-        let existing_live = {
-            let mut guard = self.inner.borrow_mut();
-            guard.pending_close.remove(&key);
-            match guard.windows.get(&key) {
-                Some(TrackedWindow::Opening) => return,
-                Some(TrackedWindow::Open(weak)) => {
-                    if let Some(win) = weak.upgrade() {
-                        Some(win)
-                    } else {
-                        guard.windows.remove(&key);
-                        None
-                    }
-                }
-                None => None,
-            }
-        };
-
-        if let Some(win) = existing_live {
-            if !start_minimized {
-                show_and_focus_window(&win);
-            }
+        if let Some(&existing) = self.key_to_handle.get(&key) {
+            let _ = host.show_window(existing);
+            let _ = host.focus_window(existing);
             return;
         }
-
-        self.inner
-            .borrow_mut()
-            .windows
-            .insert(key.clone(), TrackedWindow::Opening);
-
-        let (dom, cfg) = build();
-        let pending = host.new_window(dom, cfg);
-        let mgr = self.clone();
-        spawn(async move {
-            if let Ok(win) = pending.try_resolve().await {
-                let should_close = {
-                    let mut guard = mgr.inner.borrow_mut();
-                    if guard.pending_close.remove(&key) {
-                        guard.windows.remove(&key);
-                        true
-                    } else {
-                        guard
-                            .windows
-                            .insert(key.clone(), TrackedWindow::Open(Rc::downgrade(&win)));
-                        false
-                    }
-                };
-                if should_close {
-                    win.close();
-                } else if start_minimized {
-                    win.set_minimized(true);
-                } else {
-                    show_and_focus_window(&win);
-                }
-            } else {
-                mgr.mark_closed(&key);
+        let st = ctx.state.get();
+        let cfg = build_child_window_config(&key, &st, start_minimized);
+        let opened = match &key {
+            WindowKey::Offer(offer_id) => {
+                host.open_window(cfg, OfferWindow::new(ctx.clone(), offer_id.clone()))
             }
-        });
+            WindowKey::DropTarget => host.open_window(cfg, DropTargetWindow::new(ctx.clone())),
+            WindowKey::Progress(tid) => {
+                host.open_window(cfg, ProgressWindow::new(ctx.clone(), tid.clone()))
+            }
+            WindowKey::Complete(tid) => {
+                host.open_window(cfg, CompleteWindow::new(ctx.clone(), tid.clone()))
+            }
+        };
+        if let Ok(handle) = opened {
+            self.track(key, handle);
+        }
     }
-}
 
-fn child_config(window: WindowBuilder) -> Config {
-    let mut cfg = Config::new()
-        .with_window(window)
-        .with_close_behaviour(WindowCloseBehaviour::WindowCloses)
-        .with_exits_when_last_window_closes(false);
-    if adm_platform::is_portable_mode() {
-        cfg = cfg.with_data_directory(adm_platform::data_dir().join("webview"));
+    pub fn close(&mut self, host: &mut MultiWindowContext<'_, AppEvent>, key: &WindowKey) {
+        if let Some(handle) = self.key_to_handle.remove(key) {
+            self.handle_to_key.remove(&handle);
+            let _ = host.close_window(handle);
+        }
     }
-    cfg
-}
 
-/// Apply reducer window lifecycle triggers (new/resolved offers, auto progress, auto complete).
-pub fn apply_window_outcome(
-    mgr: &WindowManager,
-    host: &DesktopContext,
-    bridge: &WindowBridge,
-    state: &DesktopState,
-    outcome: &ApplyOutcome,
-) {
-    for offer_id in &outcome.opened_offer_ids {
-        mgr.open_offer(host, bridge, offer_id.clone());
-    }
-    for offer_id in &outcome.resolved_offer_ids {
-        mgr.close(&WindowKey::Offer(offer_id.clone()));
-    }
-    if state.settings.auto_open_progress_window && !state.settings.silent_download_mode {
-        let start_min = state.prefs.progress_start_minimized;
-        for tid in &outcome.started_progress_task_ids {
-            mgr.open_progress(host, bridge, tid.clone(), start_min);
+    pub fn drag(&self, host: &MultiWindowContext<'_, AppEvent>, key: &WindowKey) {
+        if let Some(&handle) = self.key_to_handle.get(key)
+            && let Some(ctrl) = host.controller(handle)
+        {
+            let _ = ctrl.drag_window();
         }
     }
-    if state.prefs.show_complete_window && !state.settings.silent_download_mode {
-        for tid in &outcome.completed_task_ids {
-            mgr.open_complete(host, bridge, tid.clone());
-        }
-    }
-}
 
-/// Process host-bound commands emitted by independent child windows.
-pub fn dispatch_host_command(
-    cmd: WindowHostCommand,
-    state: &mut Signal<DesktopState>,
-    ipc: &IpcHandle,
-    desktop: &DesktopContext,
-    mgr: &WindowManager,
-) {
-    match cmd {
-        WindowHostCommand::FocusMainWindow => {
-            show_and_focus_window(desktop);
+    pub fn sync_drop_target(
+        &mut self,
+        ctx: &AppCtx,
+        host: &mut MultiWindowContext<'_, AppEvent>,
+        enabled: bool,
+    ) {
+        if enabled {
+            if !self.is_open(&WindowKey::DropTarget) {
+                self.open_or_focus(ctx, host, WindowKey::DropTarget, false);
+            }
+        } else if self.is_open(&WindowKey::DropTarget) {
+            self.close(host, &WindowKey::DropTarget);
         }
-        WindowHostCommand::HideDropTarget => {
-            mgr.close(&WindowKey::DropTarget);
-            let next_settings = {
-                let mut st = state.write();
-                st.settings.drop_target_enabled = false;
-                st.settings.clone()
-            };
-            ipc.send(MessageBody::UpdateSettings {
-                settings: next_settings,
-            });
+    }
+
+    /// Refreshes OS titles for all open independent Progress windows and processes lifecycle
+    /// transitions emitted by the state reducer.
+    pub fn apply_outcome(
+        &mut self,
+        ctx: &AppCtx,
+        host: &mut MultiWindowContext<'_, AppEvent>,
+        state: &DesktopState,
+        outcome: &ApplyOutcome,
+    ) {
+        // Refresh titles of any open progress windows.
+        let lang: Language = state.ui.language;
+        for (key, &handle) in &self.key_to_handle {
+            if let WindowKey::Progress(tid) = key {
+                let title = format_progress_window_title(state.tasks.get(tid), lang);
+                let _ = host.set_window_title(handle, &title);
+            }
         }
-        WindowHostCommand::ToggleSpeedLimiter => {
-            let (enabled, limit_kbps) = {
-                let mut st = state.write();
-                st.settings.speed_limiter_enabled = !st.settings.speed_limiter_enabled;
-                (
-                    st.settings.speed_limiter_enabled,
-                    st.settings.global_speed_limit_kbps,
-                )
-            };
-            ipc.send(MessageBody::SetGlobalSpeedLimiter {
-                enabled,
-                limit_kbps,
-            });
+
+        for offer_id in &outcome.opened_offer_ids {
+            self.open_or_focus(ctx, host, WindowKey::Offer(offer_id.clone()), false);
         }
-        WindowHostCommand::SetProgressStartMinimized(enabled) => {
-            let prefs = {
-                let mut st = state.write();
-                st.prefs.progress_start_minimized = enabled;
-                st.prefs.clone()
-            };
-            save_prefs(&prefs);
+        for offer_id in &outcome.resolved_offer_ids {
+            self.close(host, &WindowKey::Offer(offer_id.clone()));
         }
-        WindowHostCommand::SelectTaskInMain(tid) => {
-            state.write().select_single(&tid);
+        if state.settings.auto_open_progress_window {
+            let start_min = state.prefs.progress_start_minimized;
+            for tid in &outcome.started_progress_task_ids {
+                self.open_or_focus(ctx, host, WindowKey::Progress(tid.clone()), start_min);
+            }
         }
-        WindowHostCommand::DismissDuplicate(pending_id) => {
-            state
-                .write()
-                .pending_duplicates
-                .retain(|d| d.pending_id != pending_id);
+        if state.prefs.show_complete_window && !state.settings.silent_download_mode {
+            for tid in &outcome.completed_task_ids {
+                self.close(host, &WindowKey::Progress(tid.clone()));
+                self.open_or_focus(ctx, host, WindowKey::Complete(tid.clone()), false);
+            }
         }
-        WindowHostCommand::WindowClosed(key) => {
-            mgr.mark_closed(&key);
+    }
+
+    pub fn dispatch_host_command(
+        &mut self,
+        ctx: &AppCtx,
+        host: &mut MultiWindowContext<'_, AppEvent>,
+        cmd: WindowHostCommand,
+    ) {
+        match cmd {
+            WindowHostCommand::FocusMainWindow => {
+                if let Some(primary) = host.primary_handle() {
+                    let _ = host.show_window(primary);
+                    let _ = host.focus_window(primary);
+                }
+            }
+            WindowHostCommand::HideDropTarget => {
+                self.close(host, &WindowKey::DropTarget);
+                let settings = ctx.update_state(|st| {
+                    st.settings.drop_target_enabled = false;
+                    st.settings.clone()
+                });
+                ctx.ipc.send(MessageBody::UpdateSettings { settings });
+            }
+            WindowHostCommand::ToggleSpeedLimiter => {
+                let (enabled, limit_kbps) = ctx.update_state(|st| {
+                    st.settings.speed_limiter_enabled = !st.settings.speed_limiter_enabled;
+                    (
+                        st.settings.speed_limiter_enabled,
+                        st.settings.global_speed_limit_kbps,
+                    )
+                });
+                ctx.ipc.send(MessageBody::SetGlobalSpeedLimiter {
+                    enabled,
+                    limit_kbps,
+                });
+            }
+            WindowHostCommand::SetProgressStartMinimized(enabled) => {
+                let prefs = ctx.update_state(|st| {
+                    st.prefs.progress_start_minimized = enabled;
+                    st.prefs.clone()
+                });
+                save_prefs(&prefs);
+            }
+            WindowHostCommand::SelectTaskInMain(tid) => {
+                ctx.update_state(|st| st.select_single(&tid));
+            }
+            WindowHostCommand::DismissDuplicate(pending_id) => {
+                ctx.update_state(|st| {
+                    st.pending_duplicates.retain(|d| d.pending_id != pending_id);
+                });
+            }
+            WindowHostCommand::WindowClosed(key) => {
+                if let Some(handle) = self.key_to_handle.remove(&key) {
+                    self.handle_to_key.remove(&handle);
+                }
+            }
+        }
+    }
+
+    pub fn on_window_closed(&mut self, handle: WindowHandle) {
+        if let Some(key) = self.handle_to_key.remove(&handle) {
+            self.key_to_handle.remove(&key);
+        }
+    }
+
+    pub fn take_all_handles(&mut self) -> Vec<WindowHandle> {
+        let handles: Vec<WindowHandle> = self.handle_to_key.keys().copied().collect();
+        self.key_to_handle.clear();
+        self.handle_to_key.clear();
+        handles
+    }
+
+    pub fn close_all(&mut self, host: &mut MultiWindowContext<'_, AppEvent>) {
+        for handle in self.take_all_handles() {
+            let _ = host.close_window(handle);
         }
     }
 }

@@ -255,6 +255,20 @@ describe("ADM Cross-Platform Split Video + Audio Stream Pairing", () => {
     const disc = panelModel.formatDownloadFeedback({ ok: false, error: "Error: ADM daemon disconnected" }, false, t)
     assert.equal(disc.isError, true)
     assert.match(disc.text, /not connected/i)
+    const subDone = panelModel.formatDownloadFeedback(
+      { ok: true, accepted: true, subtitle: true, taskId: "t1", fallbackUsed: null },
+      false,
+      t,
+    )
+    assert.equal(subDone.isError, false)
+    assert.match(subDone.text, /Subtitle downloaded/i)
+    const subInvalid = panelModel.formatDownloadFeedback(
+      { ok: false, subtitle: true, downsubRecommended: true, error: "subtitle link unavailable" },
+      false,
+      t,
+    )
+    assert.equal(subInvalid.isError, true)
+    assert.match(subInvalid.text, /DownSub/)
   })
 
   it("wires media/stream_pairing.js consistently across Chromium, Firefox, Popup, and build.mjs", () => {

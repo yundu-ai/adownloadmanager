@@ -4,7 +4,7 @@
   "detectedOs": "已为你匹配当前系统的推荐版本",
   "recommendedDesc": "已根据你当前操作系统自动匹配最优原生安装包，内置纯 Rust 多段引擎与无损封装，开箱即用无需额外安装 FFmpeg。",
   "recommendedCta": "下载 {{label}}",
-  "recommendedTrust": "MIT 开源免费 · 原生构建 · 附带 SHA256SUMS.txt 校验文件",
+  "recommendedTrust": "MIT + NO CLAUDE License 1.0 源码可用 · 原生构建 · 附带 SHA256SUMS.txt 校验文件",
   "metaFilename": "安装包文件",
   "metaFormat": "格式",
   "metaSize": "体积",

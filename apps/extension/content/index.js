@@ -49,6 +49,7 @@
     const nextKey = computeSpaRouteKey(location.href)
     if (nextKey === lastSpaRouteKey) return
     lastSpaRouteKey = nextKey
+    syncBrowserActions()
     lastDomTracksSig = ""
     lastSubtitlePayloadSig = ""
     reportedDomUrls.clear()
@@ -124,16 +125,20 @@
       }
     }
     const ogTitle = document.head?.querySelector('meta[property="og:title"]')?.getAttribute("content") || ""
-    return (document.title || ogTitle || "").trim()
+    return (ogTitle || document.title || "").trim()
   }
 
   function reportSniffedMedia(entryInput, bypassFilter = false) {
     if (!entryInput || !entryInput.mediaUrl) return
+    if (browserActions.some((a) => a.local_video)) return
     let mediaUrl = entryInput.mediaUrl
     let mediaKind = entryInput.mediaKind || ""
     let isDrmHint = !!entryInput.isDrmHint
-    let isLive = !!entryInput.isLive
+    const hasExplicitLiveHint = typeof entryInput.isLive === "boolean"
+    let isLive = hasExplicitLiveHint ? entryInput.isLive : false
     let sizeBytes = typeof entryInput.sizeBytes === "number" ? entryInput.sizeBytes : null
+    const rawDuration = Number(entryInput.durationSeconds)
+    let durationSeconds = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : null
     const mime = entryInput.mime || entryInput.contentType || null
     let label = entryInput.label || null
     let trackMeta = null
@@ -159,14 +164,15 @@
       mediaUrl = classified.mediaUrl || mediaUrl
       mediaKind = classified.kind
       isDrmHint = isDrmHint || classified.isDrmHint
-      isLive = isLive || classified.isLive
+      // The page-world sniffer receives the full manifest head; the preview forwarded here is truncated.
+      if (!hasExplicitLiveHint) isLive = isLive || classified.isLive
       if (sizeBytes == null && classified.sizeBytes != null) sizeBytes = classified.sizeBytes
       trackMeta = classified.trackMeta || null
       if (!label && trackMeta?.label) label = trackMeta.label
     }
     if (!mediaKind) return
 
-    const sig = `${mediaKind}|${sizeBytes ?? ""}|${isLive ? 1 : 0}|${isDrmHint ? 1 : 0}|${label || ""}`
+    const sig = `${mediaKind}|${sizeBytes ?? ""}|${durationSeconds ?? ""}|${isLive ? 1 : 0}|${hasExplicitLiveHint ? 1 : 0}|${isDrmHint ? 1 : 0}|${label || ""}`
     const prevSig = reportedMediaSigs.get(mediaUrl)
     if (prevSig === sig) return
     reportedMediaSigs.set(mediaUrl, sig)
@@ -177,6 +183,7 @@
 
     const entry = {
       mediaUrl,
+      pluginId: entryInput.pluginId,
       mediaKind,
       mime,
       pageUrl: location.href,
@@ -188,6 +195,8 @@
       preview: entryInput.preview || null,
       isDrmHint,
       isLive,
+      isLiveReliable: hasExplicitLiveHint,
+      durationSeconds,
       sizeBytes,
     }
     window.__adm_floating_bar__?.addMedia(entry)
@@ -294,8 +303,40 @@
       scheduleDomMediaScan()
     }
     captureEnricher?.syncRules(captureRules, allRules, matchedRules)
+    syncBrowserActions()
     pushRulesToMainWorld()
   }
+
+  let browserActions = []
+  function syncBrowserActions() {
+    if (!globalThis.AdmBrowserActions) return
+    const rules = captureEnricher?.getRules() || []
+    const panel = window.__adm_floating_bar__
+    if (AdmBrowserActions.prune(panel?.mediaItems, rules)) {
+      panel.updateTrackingState()
+      panel.scheduleRefreshPosition()
+      if (panel.menuOpen) panel.scheduleMenuRender()
+    }
+    browserActions = AdmBrowserActions.select(rules, location.href)
+    globalThis.AdmLocalVideo?.sync(browserActions.find((a) => a.local_video)?.local_video)
+    if (browserActions.length) emitActions([...liveVideos].find((v) => !v.paused && !v.ended))
+  }
+
+  function emitActions(video) {
+    for (const action of browserActions) {
+      try {
+        const page = AdmBrowserActions.page(action, location.href, video)
+        if (page) reportSniffedMedia({ pluginId: action.pluginId, mediaUrl: page.url, mediaKind: "ytdlp", label: page.label,
+          mime: "application/x-adm-ytdlp" })
+        if (AdmBrowserActions.media([action], video?.currentSrc, true)) {
+          reportSniffedMedia({ pluginId: action.pluginId, mediaUrl: video.currentSrc, mediaKind: "mp4", mime: "video/mp4" })
+        }
+      } catch {}
+    }
+  }
+  document.addEventListener("playing", ({ target }) => {
+    if (target.tagName === "VIDEO" && browserActions.length) emitActions(target)
+  }, true)
 
   function pushElementLink(el, raw) {
     const tag = el.tagName

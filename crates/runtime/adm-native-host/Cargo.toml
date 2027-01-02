@@ -2,6 +2,7 @@
 name = "adm-native-host"
 version.workspace = true
 edition.workspace = true
+license-file.workspace = true
 
 [dependencies]
 adm-platform = { path = "../../kernel/adm-platform" }

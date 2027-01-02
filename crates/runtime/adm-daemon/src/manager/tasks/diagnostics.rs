@@ -84,6 +84,11 @@ impl DownloadManager {
                 (!saved.is_empty()).then(|| saved.to_string())
             }
         };
+        if ext_id.is_none() && targets.iter().any(|b| *b != BrowserKind::Firefox) {
+            return Err(
+                "Chromium extension ID is required to install the native host for Chrome, Edge, Brave or Opera; open the browser's extensions page and enter ADM's 32-character extension ID".to_string(),
+            );
+        }
 
         for browser in targets {
             let manifest_path = current_native_host_manifest_path(browser);

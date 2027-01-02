@@ -46,6 +46,12 @@ describe("ADM Extension Draggable Panel UX & Douyin Anti-Mismatch Pairing", () =
     const store = new Map()
     const elements = new Map()
     const barRect = { left: 900, top: 24, right: 1040, bottom: 56, width: 140, height: 32 }
+    const windowListeners = new Map()
+    const dispatchWindow = (type, ev = {}) => {
+      for (const fn of windowListeners.get(type) || []) {
+        fn({ stopPropagation() {}, preventDefault() {}, ...ev })
+      }
+    }
 
     function mkStub(cls) {
       const listeners = new Map()
@@ -151,8 +157,14 @@ describe("ADM Extension Draggable Panel UX & Douyin Anti-Mismatch Pairing", () =
         addEventListener() {},
         removeEventListener() {},
       },
-      addEventListener() {},
-      removeEventListener() {},
+      addEventListener(type, fn) {
+        if (!windowListeners.has(type)) windowListeners.set(type, [])
+        windowListeners.get(type).push(fn)
+      },
+      removeEventListener(type, fn) {
+        const list = windowListeners.get(type)
+        if (list) windowListeners.set(type, list.filter((item) => item !== fn))
+      },
       chrome: { i18n: { getMessage: () => "" }, runtime: { sendMessage: async () => ({}) } },
     }
     sandbox.window = sandbox
@@ -176,8 +188,8 @@ describe("ADM Extension Draggable Panel UX & Douyin Anti-Mismatch Pairing", () =
       clientY: 36,
       target: btnEl,
     })
-    barEl.dispatch("pointermove", { pointerId: 1, clientX: 220, clientY: 336 })
-    barEl.dispatch("pointerup", { pointerId: 1, clientX: 220, clientY: 336 })
+    dispatchWindow("pointermove", { pointerId: 1, clientX: 220, clientY: 336 })
+    dispatchWindow("pointerup", { pointerId: 1, clientX: 220, clientY: 336 })
 
     assert.deepEqual(bar.customPos, { left: 200, top: 324 })
     assert.equal(hostEl.style.left, "200px")

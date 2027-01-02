@@ -43,7 +43,7 @@ jobs:
       - name: Install Linux Desktop Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
       - name: Verify Cargo Workspace Metadata
         run: cargo metadata --no-deps --format-version 1 > /dev/null
       - name: Run Rust Workspace Tests

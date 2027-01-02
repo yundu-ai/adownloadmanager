@@ -1,17 +1,22 @@
-use adm_core::{finalize_part_file, TwoTierLimiter};
+use adm_core::{TwoTierLimiter, finalize_part_file};
 use reqwest::header::HeaderMap;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tokio::sync::{broadcast, Semaphore};
+use std::sync::atomic::Ordering;
+use tokio::sync::{Semaphore, broadcast};
 use tracing::info;
 
-use crate::hls::{decrypt_aes128_cbc, parse_m3u8, HlsError, HlsMediaPlaylist, HlsPlaylist};
+use crate::hls::{HlsError, HlsMediaPlaylist, HlsPlaylist, decrypt_aes128_cbc, parse_m3u8};
 use crate::remux::{remux_single_stream_with_options, remux_video_audio_with_options};
 
 use super::fetch::{fetch_bytes_retry, fetch_text_retry};
 use super::fragment_store::FragmentStore;
+pub use super::hls_validation::detect_hls_drm_method;
+use super::hls_validation::{
+    validate_hls_init_section, validate_hls_segment, validate_saved_hls_init_section,
+    validate_saved_hls_segment,
+};
 use super::tracker::{AbortOnDrop, ProgressTracker};
 use super::{
     MediaDownloadOptions, MediaDownloadSummary, MediaDownloader, MediaPipelineError,
@@ -101,9 +106,13 @@ impl MediaDownloader {
 
                 let a_pl = if let Some(rend) = chosen_audio {
                     if let Some(a_url) = &rend.url {
-                        let a_text =
-                            fetch_text_retry(&self.client, a_url, headers, opts.max_segment_retries)
-                                .await?;
+                        let a_text = fetch_text_retry(
+                            &self.client,
+                            a_url,
+                            headers,
+                            opts.max_segment_retries,
+                        )
+                        .await?;
                         match parse_m3u8(&a_text, a_url)? {
                             HlsPlaylist::Media(pl) => Some((a_url.clone(), pl)),
                             _ => None,
@@ -127,9 +136,13 @@ impl MediaDownloader {
                         })
                         .and_then(|(_, r)| r.url.as_deref());
                     if let Some(s_url) = chosen_sub {
-                        let s_text =
-                            fetch_text_retry(&self.client, s_url, headers, opts.max_segment_retries)
-                                .await?;
+                        let s_text = fetch_text_retry(
+                            &self.client,
+                            s_url,
+                            headers,
+                            opts.max_segment_retries,
+                        )
+                        .await?;
                         match parse_m3u8(&s_text, s_url)? {
                             HlsPlaylist::Media(pl) => Some(pl),
                             _ => None,
@@ -158,7 +171,15 @@ impl MediaDownloader {
             || audio_pl.as_ref().is_some_and(|(_, p)| p.is_live())
         {
             return self
-                .record_hls_live(video_pl, audio_pl, opts, headers, pctrl, progress_tx, limiter)
+                .record_hls_live(
+                    video_pl,
+                    audio_pl,
+                    opts,
+                    headers,
+                    pctrl,
+                    progress_tx,
+                    limiter,
+                )
                 .await;
         }
 
@@ -192,16 +213,7 @@ impl MediaDownloader {
                 let v_out = if let Some(ref v_pl) = video_pl {
                     total_segs += self
                         .fetch_hls_media_to_disk(
-                            v_pl,
-                            "v",
-                            &v_raw,
-                            &store,
-                            opts,
-                            headers,
-                            pctrl,
-                            &tracker,
-                            0,
-                            limiter,
+                            v_pl, "v", &v_raw, &store, opts, headers, pctrl, &tracker, 0, limiter,
                         )
                         .await?;
                     Some(v_raw.as_path())
@@ -211,15 +223,7 @@ impl MediaDownloader {
                 let a_out = if let Some(ref a_pl) = audio_pl {
                     total_segs += self
                         .fetch_hls_media_to_disk(
-                            a_pl,
-                            "a",
-                            &a_raw,
-                            &store,
-                            opts,
-                            headers,
-                            pctrl,
-                            &tracker,
-                            v_segs,
+                            a_pl, "a", &a_raw, &store, opts, headers, pctrl, &tracker, v_segs,
                             limiter,
                         )
                         .await?;
@@ -253,7 +257,15 @@ impl MediaDownloader {
         tracker.stop_flag.store(true, Ordering::Relaxed);
         let _ = ticker.await;
 
-        let (v_opt, a_opt, s_opt) = fetch_res?;
+        let (v_opt, a_opt, s_opt) = match fetch_res {
+            Ok(outputs) => outputs,
+            Err(e) => {
+                if matches!(&e, MediaPipelineError::Unsupported(_)) {
+                    let _ = std::fs::remove_dir_all(store.work_dir());
+                }
+                return Err(e);
+            }
+        };
 
         if let Some(tx) = &progress_tx {
             let _ = tx.send(tracker.snapshot(0, "remuxing".into()));
@@ -333,7 +345,9 @@ impl MediaDownloader {
 
         if let Some(map_url) = &pl.init_map_url {
             let init_key = format!("{prefix}_init");
-            if store.completed_fragment_len(&init_key).is_none() {
+            if store.completed_fragment_len(&init_key).is_some() {
+                validate_saved_hls_init_section(&store.fragment_path(&init_key))?;
+            } else {
                 let init_bytes = fetch_bytes_retry(
                     &self.client,
                     map_url,
@@ -345,6 +359,7 @@ impl MediaDownloader {
                     Some(limiter),
                 )
                 .await?;
+                validate_hls_init_section(&init_bytes)?;
                 store.write_fragment(&init_key, &init_bytes)?;
             }
             concat_keys.push(init_key);
@@ -395,6 +410,7 @@ impl MediaDownloader {
 
             // Resume fast-path: skip Media Fragments already safely persisted on disk.
             if let Some(existing_len) = store.completed_fragment_len(&frag_key) {
+                validate_saved_hls_segment(&store.fragment_path(&frag_key), prefix, i)?;
                 tracker.mark_precompleted(seg_idx, existing_len);
                 continue;
             }
@@ -415,6 +431,7 @@ impl MediaDownloader {
             let trk = tracker.clone();
             let seg_limiter = limiter.clone();
             let frag_store = store.clone();
+            let seg_prefix = prefix.to_string();
 
             tasks.0.push(tokio::spawn(async move {
                 let _permit = permit;
@@ -455,6 +472,10 @@ impl MediaDownloader {
                 } else {
                     raw
                 };
+                if let Err(e) = validate_hls_segment(&seg_prefix, i, &plain) {
+                    trk.mark_failed(seg_idx);
+                    return Err(e);
+                }
                 if let Err(e) = frag_store.write_fragment(&frag_key, &plain) {
                     trk.mark_failed(seg_idx);
                     return Err(e.into());
@@ -475,26 +496,4 @@ impl MediaDownloader {
             .await?;
         Ok(pl.segments.len())
     }
-}
-
-pub fn detect_hls_drm_method(pl: &HlsMediaPlaylist) -> Option<String> {
-    for seg in &pl.segments {
-        if let Some(k) = &seg.key {
-            let kf = k.keyformat.as_deref().unwrap_or("").to_ascii_lowercase();
-            if kf.contains("com.apple.streamingkeydelivery") {
-                return Some("FairPlay".into());
-            }
-            if kf.contains("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed") {
-                return Some("Widevine".into());
-            }
-            if kf.contains("9a04f079-9840-4286-ab92-e65be0885f95") {
-                return Some("PlayReady".into());
-            }
-            let m = k.method.trim().to_ascii_uppercase();
-            if m.starts_with("SAMPLE-AES") || m.contains("FAIRPLAY") || m.contains("WIDEVINE") {
-                return Some(k.method.clone());
-            }
-        }
-    }
-    None
 }

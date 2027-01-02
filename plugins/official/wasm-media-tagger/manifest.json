@@ -1,0 +1,41 @@
+{
+  "$schema": "../../../schemas/plugin/manifest.schema.json",
+  "schema_version": 1,
+  "id": "official.wasm-media-tagger",
+  "name": "Wasm Faststart & Metadata Tagger",
+  "version": "0.4.2",
+  "description": "WebAssembly Component Model (WIT) post-download hook that injects clean MP4 tags and faststart atoms.",
+  "author": "ADM Contributors",
+  "runtime": "wasm",
+  "entry": "plugin.wasm",
+  "priority": 20,
+  "host_patterns": ["*"],
+  "capabilities": ["download_hooks"],
+  "permissions": {
+    "fs": {
+      "download_artifacts": true
+    },
+    "process": {
+      "programs": ["ffmpeg"]
+    }
+  },
+  "settings_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enable_faststart": {
+        "type": "boolean",
+        "title": "Enable MP4 +faststart",
+        "description": "Move moov atom to the front for instant web playback.",
+        "default": true
+      },
+      "write_source_comment": {
+        "type": "boolean",
+        "title": "Embed source URL comment",
+        "description": "Store the originating page URL inside container metadata.",
+        "default": false
+      }
+    }
+  }
+}

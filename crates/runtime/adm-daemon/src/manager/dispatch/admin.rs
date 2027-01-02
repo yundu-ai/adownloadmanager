@@ -149,16 +149,22 @@ impl DownloadManager {
             MessageBody::BatchChangeSaveDir {
                 task_ids,
                 target_dir,
-            } => match self.batch_change_save_dir(task_ids, target_dir).await {
-                Ok(moved) => MessageBody::Ack {
-                    ok: true,
-                    message: Some(format!("moved {moved} tasks")),
-                },
-                Err(message) => MessageBody::Error {
-                    code: "batch_change_save_dir_failed".into(),
-                    message,
-                },
-            },
+            } => {
+                let remembered_dir = target_dir.clone();
+                match self.batch_change_save_dir(task_ids, target_dir).await {
+                    Ok(moved) => {
+                        self.remember_download_dir(&remembered_dir).await;
+                        MessageBody::Ack {
+                            ok: true,
+                            message: Some(format!("moved {moved} tasks")),
+                        }
+                    }
+                    Err(message) => MessageBody::Error {
+                        code: "batch_change_save_dir_failed".into(),
+                        message,
+                    },
+                }
+            }
             MessageBody::ExportTasks {
                 format,
                 task_ids,
@@ -369,13 +375,19 @@ impl DownloadManager {
             MessageBody::ListCategories => MessageBody::CategoryList {
                 categories: self.list_categories(),
             },
-            MessageBody::UpsertCategory { category } => match self.upsert_category(category) {
-                Ok(categories) => MessageBody::CategoryList { categories },
-                Err(message) => MessageBody::Error {
-                    code: "category_upsert_failed".into(),
-                    message,
-                },
-            },
+            MessageBody::UpsertCategory { category } => {
+                let remembered_dir = category.save_dir.clone();
+                match self.upsert_category(category) {
+                    Ok(categories) => {
+                        self.remember_download_dir(&remembered_dir).await;
+                        MessageBody::CategoryList { categories }
+                    }
+                    Err(message) => MessageBody::Error {
+                        code: "category_upsert_failed".into(),
+                        message,
+                    },
+                }
+            }
             MessageBody::DeleteCategory { id } => match self.delete_category(&id) {
                 Ok(categories) => MessageBody::CategoryList { categories },
                 Err(message) => MessageBody::Error {

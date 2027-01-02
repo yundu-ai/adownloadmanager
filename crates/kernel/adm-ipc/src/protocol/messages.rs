@@ -394,6 +394,8 @@ pub enum MessageBody {
     },
     /// Broadcast to bring an already-running `adm-desktop` window to the foreground.
     FocusGui,
+    /// Pause active work and shut down the `adm-daemon` process after acknowledging.
+    ShutdownDaemon,
     GetDiagnostics,
     DiagnosticsReport { report: HealthDiagnosticsDto },
     InstallNativeHost {

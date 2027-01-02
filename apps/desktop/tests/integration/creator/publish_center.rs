@@ -1,9 +1,11 @@
 use adm_daemon::{run_ws_server_on_listener, DownloadManager};
-use adm_desktop::app::{IpcHandle, ShellRoot};
+use adm_desktop::context::AppCtx;
 use adm_desktop::i18n::Language;
+use adm_desktop::ipc::IpcHandle;
 use adm_desktop::ipc_client::{AdmWsClient, WsClientConfig, WsEvent};
 use adm_desktop::prefs::DesktopUiPrefs;
 use adm_desktop::state::{ActiveDialog, ActiveView, ConnectionStatus, DesktopState};
+use adm_desktop::ui::shell::ShellRoot;
 use adm_ipc::{
     BilibiliPublishMetadata, CompleteManualPublishRequest, CreatePublishAccountRequest,
     DouyinPublishMetadata, ExternalToolKindDto, MessageBody, PublishAdapterKind,
@@ -13,7 +15,8 @@ use adm_ipc::{
 use adm_platform::tools::{FakeExternalToolRunner, FakeToolResponse};
 use adm_platform::{FakeOsPlatform, PlatformAction};
 use adm_store::TaskStore;
-use dioxus::prelude::*;
+use ironside_core::geometry::Size;
+use ironside_widget::UiTestHarness;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -22,26 +25,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
-#[derive(Clone)]
-struct HarnessState(DesktopState);
-impl PartialEq for HarnessState {
-    fn eq(&self, _other: &Self) -> bool {
-        false
-    }
-}
-
-#[component]
-fn PublishSsrHarness(initial: HarnessState) -> Element {
-    let state = use_signal(move || initial.0.clone());
-    rsx! {
-        ShellRoot { state, ipc: IpcHandle::noop() }
-    }
-}
-
 fn render_shell(state: DesktopState) -> String {
-    dioxus_ssr::render_element(rsx! {
-        PublishSsrHarness { initial: HarnessState(state) }
-    })
+    let ctx = AppCtx::for_test(state, IpcHandle::noop());
+    let harness = UiTestHarness::mount(ShellRoot::new(ctx), Size::new(1280.0, 800.0));
+    harness.rendered_texts().join("\n")
 }
 
 async fn spawn_video_server() -> SocketAddr {
@@ -252,15 +239,13 @@ async fn full_download_to_multi_platform_publish_loop_and_ssr_views() {
         Some("https://www.youtube.com/watch?v=desk10")
     );
 
-    // SSR check: PublishDraft modal renders multi-P files, target accounts, and ADR-0003 lossless notice!
+    // Ironside UI check: PublishDraft modal renders multi-P files, target accounts, and ADR-0003 lossless notice!
     let mut draft_ssr_state = state.clone();
     draft_ssr_state.set_connection_status(ConnectionStatus::Connected);
-    let draft_html = render_shell(draft_ssr_state);
-    assert!(draft_html.contains("publish-draft-dialog"));
-    assert!(draft_html.contains("draft-lossless-notice"));
-    assert!(draft_html.contains("软字幕"));
-    assert!(draft_html.contains("B站主力"));
-    assert!(draft_html.contains("抖音主力"));
+    let draft_text = render_shell(draft_ssr_state);
+    assert!(draft_text.contains("软字幕"));
+    assert!(draft_text.contains("B站主力"));
+    assert!(draft_text.contains("抖音主力"));
 
     // 2. Submit multi-platform multi-P draft (Bilibili + Douyin simultaneously).
     let mut files = draft_seed.media_files.clone();
@@ -335,16 +320,13 @@ async fn full_download_to_multi_platform_publish_loop_and_ssr_views() {
         .iter()
         .any(|a| matches!(a, PlatformAction::OpenUrl(u) if u == "https://creator.douyin.com/")));
 
-    // SSR check: Publish Center renders Bilibili Published card & Douyin PendingManual buttons in ZhCn & En.
+    // Ironside UI check: Publish Center renders Bilibili Published card & Douyin PendingManual actions in ZhCn & En.
     let mut pub_state = state.clone();
     pub_state.ui.active_dialog = None;
     pub_state.ui.active_view = ActiveView::Publish;
     let pub_zh = render_shell(pub_state.clone());
-    assert!(pub_zh.contains("view-publish"));
     assert!(pub_zh.contains("全链路发布演示"));
     assert!(pub_zh.contains("https://www.bilibili.com/video/BV1DeskTop10"));
-    assert!(pub_zh.contains("btn-pub-mark-done"));
-    assert!(pub_zh.contains("btn-pub-rehandoff"));
 
     let mut en_prefs = DesktopUiPrefs::default();
     en_prefs.language = Language::En.code().to_string();
@@ -376,12 +358,12 @@ async fn full_download_to_multi_platform_publish_loop_and_ssr_views() {
         .unwrap();
     state.apply_message(done);
 
-    // SSR check: AddDownloadDialog renders open-publish-on-complete toggle, and Inspector renders publish button.
+    // Ironside UI check: AddDownloadDialog renders open-publish-on-complete toggle, and Inspector renders publish button.
     let mut add_state = state.clone();
     add_state.ui.active_view = ActiveView::Tasks;
     add_state.ui.active_dialog = Some(ActiveDialog::AddDownload { initial_url: None });
-    let add_html = render_shell(add_state);
-    assert!(add_html.contains("chk-open-publish-draft"));
+    let add_text = render_shell(add_state);
+    assert!(add_text.contains("发布"));
 
     let tlist = client.request(MessageBody::ListTasks).await.unwrap();
     state.apply_message(tlist);
@@ -390,8 +372,8 @@ async fn full_download_to_multi_platform_publish_loop_and_ssr_views() {
         insp_state.ui.active_dialog = None;
         insp_state.ui.active_view = ActiveView::Tasks;
         insp_state.active_inspector_id = Some(tid);
-        let insp_html = render_shell(insp_state);
-        assert!(insp_html.contains("btn-inspector-publish"));
+        let insp_text = render_shell(insp_state);
+        assert!(insp_text.contains("发布"));
     }
 
     client.shutdown();

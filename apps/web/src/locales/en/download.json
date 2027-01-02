@@ -4,7 +4,7 @@
   "detectedOs": "Recommended for your system",
   "recommendedDesc": "Matched to your current OS automatically. Ships the native pure-Rust desktop app and daemon with zero FFmpeg dependency.",
   "recommendedCta": "Download for {{label}}",
-  "recommendedTrust": "MIT open-source · Free forever · Verified via SHA256SUMS.txt",
+  "recommendedTrust": "Source-available under the MIT + NO CLAUDE License · Free forever · Verified via SHA256SUMS.txt",
   "metaFilename": "Package",
   "metaFormat": "Format",
   "metaSize": "Size",

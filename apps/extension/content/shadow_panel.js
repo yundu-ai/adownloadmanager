@@ -7,6 +7,12 @@
   const MAX_PROBE_CACHE = 32
   const PANEL_POS_STORAGE_KEY = "__adm_panel_pos_v1__"
   const DRAG_THRESHOLD_PX = 5
+  let isTopFrame = true
+  try {
+    isTopFrame = typeof window.top === "undefined" || window.top === window
+  } catch {
+    isTopFrame = false
+  }
 
   function loadSavedPosition() {
     try {
@@ -114,15 +120,38 @@
       const shadow = host.attachShadow({ mode: "open" })
       const css = globalThis.AdmExtensionTailwindCss || ""
       shadow.innerHTML = `
-        <style>${css}</style>
-        <div class="adm-wrap group relative inline-flex flex-col items-end [&.align-left]:items-start [&.open-up]:flex-col-reverse">
+        <style>${css}
+          :host { font-size: 14px; line-height: 1.45; }
+          .adm-wrap { position: relative; display: inline-block; font-size: 14px; }
+          .adm-bar { display: inline-flex; align-items: stretch; border-radius: 8px; }
+          .adm-drag-handle { padding: 0 7px !important; font-size: 13px !important; }
+          .adm-btn { padding: 6px 12px !important; font-size: 13px !important; line-height: 1.3 !important; gap: 6px !important; }
+          .adm-hide-btn { padding: 0 9px !important; font-size: 15px !important; }
+          .adm-toast {
+            position: absolute; top: calc(100% + 6px); right: 0; white-space: nowrap;
+            padding: 6px 10px !important; font-size: 12px !important; z-index: 2;
+          }
+          .adm-wrap.align-left .adm-toast { right: auto; left: 0; }
+          .adm-wrap.open-up .adm-toast { top: auto; bottom: calc(100% + 6px); }
+          .adm-menu {
+            position: absolute; top: calc(100% + 6px); right: 0;
+            width: 380px; min-width: 320px; max-width: min(440px, calc(100vw - 16px));
+            max-height: 420px; padding: 10px !important; font-size: 13px !important;
+            line-height: 1.45 !important; box-sizing: border-box; z-index: 1;
+          }
+          .adm-wrap.align-left .adm-menu { right: auto; left: 0; }
+          .adm-wrap.open-up .adm-menu { top: auto; bottom: calc(100% + 6px); }
+          .adm-menu button, .adm-menu select, .adm-menu input { font-size: 13px !important; }
+          .adm-menu .adm-item { padding: 8px 10px !important; font-size: 13px !important; line-height: 1.45 !important; }
+        </style>
+        <div class="adm-wrap group">
           <div class="adm-bar group/bar inline-flex items-stretch rounded-md overflow-hidden shadow-lg border border-white/20 select-none touch-none [&.dragging]:cursor-grabbing [&.dragging]:opacity-90 [&.dragging]:shadow-2xl">
-            <button class="adm-drag-handle bg-slate-900/90 text-slate-400 border-0 border-r border-white/15 px-1.5 text-xs cursor-grab inline-flex items-center leading-none touch-none select-none hover:bg-slate-900 hover:text-slate-50 group-[.dragging]/bar:cursor-grabbing" type="button" title="" aria-label="Drag">⋮⋮</button>
-            <button class="adm-btn bg-linear-to-br from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white border-0 px-2.5 py-1.5 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap [&.live]:from-red-600 [&.live]:to-red-700 [&.live]:hover:from-red-700 [&.live]:hover:to-red-800 [&.drm]:bg-none [&.drm]:bg-slate-600 [&.drm]:text-slate-300 [&.drm]:cursor-not-allowed group-[.dragging]/bar:cursor-grabbing" type="button">⬇ ADM</button>
-            <button class="adm-hide-btn bg-slate-900/85 text-slate-300 border-0 border-l border-white/20 px-2 text-[13px] font-bold cursor-pointer leading-none hover:bg-slate-900 hover:text-white" type="button" title="">×</button>
+            <button class="adm-drag-handle bg-slate-900/90 text-slate-400 border-0 border-r border-white/15 cursor-grab inline-flex items-center leading-none touch-none select-none hover:bg-slate-900 hover:text-slate-50 group-[.dragging]/bar:cursor-grabbing" type="button" title="" aria-label="Drag">⋮⋮</button>
+            <button class="adm-btn bg-linear-to-br bg-black from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white border-0 font-semibold cursor-pointer inline-flex items-center whitespace-nowrap [&.live]:from-red-600 [&.live]:to-red-700 [&.live]:hover:from-red-700 [&.live]:hover:to-red-800 [&.drm]:bg-none [&.drm]:bg-slate-600 [&.drm]:text-slate-300 [&.drm]:cursor-not-allowed group-[.dragging]/bar:cursor-grabbing" type="button">⬇ ADM</button>
+            <button class="adm-hide-btn bg-slate-900/85 text-slate-300 border-0 border-l border-white/20 font-bold cursor-pointer leading-none hover:bg-slate-900 hover:text-white" type="button" title="">×</button>
           </div>
-          <div class="adm-toast hidden [&.show]:block mt-1 group-[.open-up]:mt-0 group-[.open-up]:mb-1 bg-green-900 text-green-100 border border-green-500 rounded-md px-2.5 py-1 text-[11px] font-semibold shadow-md [&.error]:bg-red-900 [&.error]:text-red-200 [&.error]:border-red-500"></div>
-          <div class="adm-menu hidden [&.open]:block mt-1 group-[.open-up]:mt-0 group-[.open-up]:mb-1 min-w-[260px] max-w-[360px] max-h-[340px] overflow-y-auto bg-slate-900 text-slate-50 border border-slate-700 rounded-lg shadow-2xl p-2"></div>
+          <div class="adm-toast hidden [&.show]:block bg-green-900 text-green-100 border border-green-500 rounded-md font-semibold shadow-md [&.error]:bg-red-900 [&.error]:text-red-200 [&.error]:border-red-500"></div>
+          <div class="adm-menu hidden [&.open]:block overflow-y-auto bg-slate-900 text-slate-50 border border-slate-700 rounded-lg shadow-2xl"></div>
         </div>
       `
       this.hostEl = host
@@ -201,14 +230,9 @@
         origLeft = rect.left
         origTop = rect.top
         moved = false
-        if (typeof this.barEl.setPointerCapture === "function") {
-          try {
-            this.barEl.setPointerCapture(pointerId)
-          } catch {}
-        }
       })
 
-      this.barEl.addEventListener("pointermove", (ev) => {
+      window.addEventListener("pointermove", (ev) => {
         if (pointerId === null || ev.pointerId !== pointerId) return
         const dx = ev.clientX - startX
         const dy = ev.clientY - startY
@@ -217,6 +241,13 @@
           moved = true
           this.isDragging = true
           this.barEl.classList.add("dragging")
+          // Capture only after a real drag starts. Capturing on pointerdown retargets
+          // pointerup (and therefore click) to the bar, so the ADM button never receives it.
+          if (typeof this.barEl.setPointerCapture === "function") {
+            try {
+              this.barEl.setPointerCapture(pointerId)
+            } catch {}
+          }
           if (this.menuOpen) this.closeMenu()
         }
         ev.preventDefault()
@@ -234,8 +265,8 @@
         this.applyFixedCoords(clamped.left, clamped.top, null)
       })
 
-      this.barEl.addEventListener("pointerup", finishDrag)
-      this.barEl.addEventListener("pointercancel", finishDrag)
+      window.addEventListener("pointerup", finishDrag)
+      window.addEventListener("pointercancel", finishDrag)
     }
 
     resetCustomPosition() {
@@ -601,10 +632,10 @@
             pageUrl: location.href,
             mediaPanelSettings: this.mediaPanelSettings,
             hiddenForSession: this.hiddenForSession,
-            hasTargetElement: Boolean(target),
+            hasTargetElement: Boolean(target) || isTopFrame,
             mediaCount: this.mediaItems.size + subCount,
           })
-        : !this.hiddenForSession && Boolean(target) && (this.mediaItems.size > 0 || subCount > 0)
+        : !this.hiddenForSession && (Boolean(target) || isTopFrame) && (this.mediaItems.size > 0 || subCount > 0)
 
       if (!visible) {
         if (this.hostEl && this.lastUi.visible) {
@@ -635,14 +666,21 @@
               )
             : this.customPos
           this.applyFixedCoords(clamped.left, clamped.top, null)
-        } else {
+        } else if (target) {
           const rect = target.getBoundingClientRect()
           this.applyFixedCoords(null, Math.max(8, rect.top + 8), Math.max(8, window.innerWidth - rect.right + 8))
+        } else {
+          this.applyFixedCoords(null, 16, 16)
         }
       }
       if (this.menuOpen) this.updateMenuPlacement()
 
-      const values = Array.from(this.mediaItems.values())
+      const rawValues = Array.from(this.mediaItems.values())
+      const presentation = globalThis.AdmMediaPresentation
+      const effectiveValues = presentation
+        ? rawValues.map((entry) => presentation.resolveSelectedEntryForPresentation(entry, this.probeCache))
+        : rawValues
+      const values = presentation ? presentation.filterVisibleMediaEntries(effectiveValues) : effectiveValues
       const ui = globalThis.AdmPanelModel?.computeFloatingButtonAppearance(values, this.subtitleState, t) || {
         allDrm: false,
         anyLive: false,
@@ -677,10 +715,10 @@
       }
       this.flushPair()
       this.refreshPosition()
-      const { selected } = this.resolveSelectedEntry()
+      const { selectorItems, selected } = this.resolveSelectedEntry()
       const hasSubs = (this.subtitleState.tracks || []).length > 0
       if (!selected && !hasSubs) return
-      if (selected && this.autoBestQuality && !selected.isDrmHint && this.mediaItems.size === 1 && !hasSubs) {
+      if (selected && this.autoBestQuality && !selected.isDrmHint && selectorItems.length === 1 && !hasSubs) {
         this.startDownload(selected, null, selected.pageTitle, !!selected.isLive)
         return
       }
@@ -736,10 +774,14 @@
           if (resp?.ok && resp.result) {
             probeResult = resp.result
             this.setProbeCache(selected.mediaUrl, probeResult)
-            if (probeResult.is_live) {
-              selected.isLive = true
-              this.scheduleRefreshPosition()
+            const stored = this.mediaItems.get(selected.mediaUrl)
+            for (const target of [selected, stored]) {
+              if (!target) continue
+              if (typeof probeResult.is_live === "boolean") target.isLive = probeResult.is_live
+              const duration = Number(probeResult.duration_secs)
+              if (Number.isFinite(duration) && duration > 0) target.durationSeconds = duration
             }
+            this.scheduleRefreshPosition()
             if (globalThis.AdmSubtitles) {
               const mSubs = globalThis.AdmSubtitles.mapManifestProbeSubtitles(probeResult)
               if (mSubs.length > 0) {
@@ -769,7 +811,7 @@
           }
 
       bodyWrap.textContent = ""
-      globalThis.AdmEnrichmentView?.appendEnrichedHeaderToMenu?.(bodyWrap, selected)
+      globalThis.AdmEnrichmentView?.appendEnrichedHeaderToMenu?.(bodyWrap, selected, model, t)
       if (model.drmProtected) {
         this.barBtn.classList.add("drm")
         this.lastUi.allDrm = true
@@ -848,7 +890,8 @@
           item.isLive && model.items.length === 1
             ? "adm-item live-primary w-full bg-red-600 hover:bg-red-700 text-white font-semibold border-0 rounded px-2 py-1.5 mb-1 text-xs cursor-pointer block text-center wrap-break-word"
             : "adm-item w-full text-left bg-transparent text-slate-200 hover:bg-slate-800 hover:text-sky-400 border-0 rounded px-2 py-1.5 text-xs cursor-pointer block wrap-break-word"
-        btn.textContent = item.label
+        btn.textContent =
+          globalThis.AdmMediaPresentation?.formatPanelItemLabel?.(item, t) || item.label
         btn.addEventListener("click", () => {
           const attachments = this.subRenderer?.getCompanionAttachments(this.subtitlePreferences) || null
           const sel = item.selection
@@ -914,6 +957,11 @@
         })
         .then((resp) => {
           const fb = globalThis.AdmPanelModel?.formatDownloadFeedback(resp, isLive, t)
+          if (resp?.downsubRecommended) {
+            if (fb) this.showToast(fb.text, true)
+            this.revealSubtitleFallback()
+            return
+          }
           if (fb) this.showToast(fb.text, fb.isError)
         })
         .catch((err) => {
@@ -921,7 +969,21 @@
           if (fb) this.showToast(fb.text, true)
         })
     }
+
+    async revealSubtitleFallback() {
+      if (this.subRenderer) this.subRenderer.highlightDownSub = true
+      if (!this.menuEl) return
+      if (!this.menuOpen) {
+        this.menuOpen = true
+        this.refreshPosition()
+        this.updateMenuPlacement()
+        this.menuEl.classList.add("open")
+      }
+      await this.renderMenu()
+    }
   }
 
-  window.__adm_floating_bar__ = new AdmMediaFloatingBar()
+  // Only the top document owns the overlay so the bar can be dragged across the full viewport,
+  // including when the actual <video> lives inside a cross-origin iframe.
+  if (isTopFrame) window.__adm_floating_bar__ = new AdmMediaFloatingBar()
 })()

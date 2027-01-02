@@ -1,5 +1,5 @@
 use adm_ipc::{Envelope, MessageBody, PROTOCOL_VERSION};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::manager::duplicates::DirectDownloadInput;
 use crate::manager::offers::OfferResponseInput;
@@ -40,6 +40,17 @@ impl DownloadManager {
                 }
             }
             MessageBody::Ping => MessageBody::Pong,
+            MessageBody::ShutdownDaemon => {
+                self.stop_all_tasks().await;
+                if let Err(error) = adm_platform::mark_daemon_stopped_by_user() {
+                    warn!(%error, "failed to persist daemon stop marker");
+                }
+                self.request_shutdown();
+                MessageBody::Ack {
+                    ok: true,
+                    message: Some("daemon shutdown requested".into()),
+                }
+            }
             MessageBody::OfferDownload(req) => self.handle_offer_download(req).await,
             MessageBody::RespondDownloadOffer {
                 offer_id,
@@ -335,8 +346,14 @@ impl DownloadManager {
                 expected_checksum,
                 force_sync_without_validator,
                 ignore_quota,
-            } => match self
-                .update_task_properties(UpdateTaskPropertiesInput {
+            } => {
+                let remembered_dir = save_dir
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|dir| !dir.is_empty())
+                    .map(str::to_owned);
+                match self
+                    .update_task_properties(UpdateTaskPropertiesInput {
                     task_id,
                     url,
                     filename,
@@ -350,16 +367,22 @@ impl DownloadManager {
                     ignore_quota,
                 })
                 .await
-            {
-                Ok(()) => MessageBody::Ack {
-                    ok: true,
-                    message: Some("task properties updated".into()),
-                },
-                Err(message) => MessageBody::Error {
-                    code: "update_task_properties_failed".into(),
-                    message,
-                },
-            },
+                {
+                    Ok(()) => {
+                        if let Some(dir) = remembered_dir.as_deref() {
+                            self.remember_download_dir(dir).await;
+                        }
+                        MessageBody::Ack {
+                            ok: true,
+                            message: Some("task properties updated".into()),
+                        }
+                    }
+                    Err(message) => MessageBody::Error {
+                        code: "update_task_properties_failed".into(),
+                        message,
+                    },
+                }
+            }
             MessageBody::VerifyTaskChecksum {
                 task_id,
                 expected_checksum,

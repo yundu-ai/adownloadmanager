@@ -6,6 +6,7 @@ pub mod offers;
 pub mod plugins;
 pub mod publish;
 pub mod queues;
+mod settings_history;
 pub mod subtitles;
 pub mod tasks;
 pub mod tools;
@@ -20,8 +21,9 @@ pub(crate) use tasks::{ops as task_ops, relocate, routing, temp_paths};
 
 use adm_core::{DownloadControl, DownloadEngine, ProxyConfig, ResolvedProxy, TokenBucketLimiter};
 use adm_ipc::{
-    filter_non_sensitive_headers, ConflictPolicy, Envelope, MediaSelectionDto, QueueCompletionAction,
-    QueueDto, QueueScheduleDto, QueueType, SubtitleAttachmentsConfigDto, TaskStatusDto,
+    filter_non_sensitive_headers, ConflictPolicy, Envelope, MediaSelectionDto,
+    QueueCompletionAction, QueueDto, QueueScheduleDto, QueueType, SubtitleAttachmentsConfigDto,
+    TaskStatusDto,
     DEFAULT_MAIN_QUEUE_MAX_CONCURRENT, DEFAULT_MAX_RETRIES, DEFAULT_RETRY_INTERVAL_SECS,
     DEFAULT_SYNC_INTERVAL_MINS, MAIN_QUEUE_ID, REDACTED_SECRET,
 };
@@ -133,6 +135,7 @@ impl DownloadManager {
         if settings.download_dir.trim().is_empty() {
             settings.download_dir = download_dir.display().to_string();
         }
+        settings_history::initialize_download_history(&store, &mut settings);
         std::fs::create_dir_all(&settings.download_dir)?;
 
         let proxy = proxy_config_from_settings(&settings);
@@ -362,6 +365,10 @@ impl DownloadManager {
         self.shutdown_notify.clone()
     }
 
+    pub fn request_shutdown(&self) {
+        self.shutdown_notify.notify_one();
+    }
+
     pub async fn resolved_proxy_label(&self) -> String {
         self.resolved_proxy().await.display_label()
     }
@@ -374,6 +381,7 @@ impl DownloadManager {
         // Preserve stored secrets if a client sent back redacted placeholders (ADR-0005).
         {
             let prev = self.settings.read().await;
+            settings_history::merge_download_history(&prev, &mut next);
             if next.proxy_password == REDACTED_SECRET {
                 next.proxy_password = prev.proxy_password.clone();
             }
@@ -488,8 +496,5 @@ impl DownloadManager {
     }
 }
 
-#[cfg(test)]
-mod property_tests;
-
-#[cfg(test)]
-mod property_state_tests;
+#[cfg(test)] mod property_tests;
+#[cfg(test)] mod property_state_tests;

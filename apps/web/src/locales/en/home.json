@@ -1,11 +1,11 @@
 {
   "pillVersion": "v0.1.1",
-  "pillNote": "9 Rust crates",
+  "pillNote": "14 Rust crates",
   "h1": "Rust download manager for desktop",
   "lead": "ADM splits files across 8 work-stealing connections, remuxes HLS and DASH streams to MP4 in pure Rust, and runs natively on macOS, Windows and Linux.",
   "heroSecondaryAction": "Inspect desktop workbench",
   "workbenchTitle": "Desktop download workbench for queues and logs",
-  "workbenchLead": "Dioxus desktop talks to adm-daemon over authenticated local WebSocket. Select a task to inspect byte ranges or SHA-256 checks.",
+  "workbenchLead": "Ironside desktop talks to adm-daemon over authenticated local WebSocket. Select a task to inspect byte ranges or SHA-256 checks.",
   "workbenchLink": "View release packages",
   "workbenchResetSegments": "Reset segments",
   "workbenchSimulateSteal": "Simulate work-stealing",

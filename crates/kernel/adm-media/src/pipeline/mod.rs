@@ -2,6 +2,7 @@ mod dash_fetch;
 pub(crate) mod fetch;
 pub mod fragment_store;
 pub(crate) mod hls_fetch;
+mod hls_validation;
 mod live;
 mod paired_fetch;
 mod tracker;
