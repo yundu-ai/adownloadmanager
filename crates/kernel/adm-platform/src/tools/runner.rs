@@ -7,6 +7,24 @@ use std::time::{Duration, Instant};
 use super::{ExternalToolRunner, ToolInvocation, ToolLineCallback, ToolOutput};
 use crate::os::PlatformError;
 
+fn read_lossy_lines<R: BufRead>(mut reader: R, mut on_line: impl FnMut(&str)) {
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        match reader.read_until(b'\n', &mut raw) {
+            Ok(0) => break,
+            Ok(_) => {
+                while raw.last().is_some_and(|b| matches!(*b, b'\n' | b'\r')) {
+                    raw.pop();
+                }
+                let line = String::from_utf8_lossy(&raw);
+                on_line(&line);
+            }
+            Err(_) => break,
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct RealExternalToolRunner;
 
@@ -52,30 +70,28 @@ impl ExternalToolRunner for RealExternalToolRunner {
             let out_acc = stdout_buf.clone();
             let out_handle = stdout_pipe.map(|pipe| {
                 scope.spawn(move || {
-                    let reader = BufReader::new(pipe);
-                    for line in reader.lines().map_while(Result::ok) {
+                    read_lossy_lines(BufReader::new(pipe), |line| {
                         if let Some(cb) = on_line {
-                            cb(&line);
+                            cb(line);
                         }
                         let mut guard = out_acc.lock().unwrap();
-                        guard.push_str(&line);
+                        guard.push_str(line);
                         guard.push('\n');
-                    }
+                    });
                 })
             });
 
             let err_acc = stderr_buf.clone();
             let err_handle = stderr_pipe.map(|pipe| {
                 scope.spawn(move || {
-                    let reader = BufReader::new(pipe);
-                    for line in reader.lines().map_while(Result::ok) {
+                    read_lossy_lines(BufReader::new(pipe), |line| {
                         if let Some(cb) = on_line {
-                            cb(&line);
+                            cb(line);
                         }
                         let mut guard = err_acc.lock().unwrap();
-                        guard.push_str(&line);
+                        guard.push_str(line);
                         guard.push('\n');
-                    }
+                    });
                 })
             });
 
@@ -124,5 +140,24 @@ impl ExternalToolRunner for RealExternalToolRunner {
             timed_out,
             cancelled,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_lossy_lines;
+    use std::io::Cursor;
+
+    #[test]
+    fn read_lossy_lines_continues_after_invalid_utf8() {
+        let input = b"first\n\xff\xfe[\x80] second\r\nthird\n";
+        let mut lines = Vec::new();
+
+        read_lossy_lines(Cursor::new(input), |line| lines.push(line.to_string()));
+
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], "first");
+        assert!(lines[1].ends_with("second"));
+        assert_eq!(lines[2], "third");
     }
 }
